@@ -151,6 +151,7 @@ func filled[T any](f *filler) *T {
 type fidelityRecords struct {
 	user      *access.User
 	session   *access.Session
+	browser   *access.Browser
 	passkey   *access.PasskeyCredential
 	key       *access.Key
 	token     *access.OneTimeToken
@@ -179,6 +180,9 @@ func writeFilled(t *testing.T, s DirectStore) *fidelityRecords {
 	r.session = filled[access.Session](f)
 	r.session.UserID = r.user.ID
 	check(t, "CreateSession", s.CreateSession(ctx, r.session))
+	r.browser = filled[access.Browser](f)
+	r.browser.UserID = r.user.ID
+	check(t, "CreateBrowser", s.CreateBrowser(ctx, *r.browser))
 	r.passkey = filled[access.PasskeyCredential](f)
 	r.passkey.UserID, r.passkey.RawFlags = r.user.ID, 0x1D
 	r.passkey.UserPresent, r.passkey.UserVerified, r.passkey.BackupEligible, r.passkey.BackupState = access.DecodePasskeyFlags(0x1D)
@@ -226,6 +230,8 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	check(t, "OneTimeTokenByHash", err)
 	failure, _, err := s.AuthFailure(ctx, w.failure.FailureRef)
 	check(t, "AuthFailure", err)
+	browser, _, err := s.BrowserByHash(ctx, w.browser.TokenHash)
+	check(t, "BrowserByHash", err)
 	passkeys, err := s.PasskeysByUserID(ctx, w.user.ID)
 	check(t, "PasskeysByUserID", err)
 	entries, err := s.ListLog(ctx, account.LogRange{Limit: logPage})
@@ -241,6 +247,7 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	}{
 		{w.user, user},
 		{w.session, session},
+		{w.browser, &browser},
 		{w.key, key},
 		{w.token, &token},
 		{w.failure, &failure},

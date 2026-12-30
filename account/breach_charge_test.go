@@ -240,7 +240,7 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 				before := aliceHash(t, f)
 				_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(tc.pw))
 				tc.check(t, err)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword, false); found {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword); found {
 					t.Errorf("the password's record after its current password verified = %+v, want it cleared", rec)
 				}
 				if !aliceHash(t, f).Equal(before) {

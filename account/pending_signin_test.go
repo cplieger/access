@@ -69,13 +69,17 @@ func (f *sfFixture) nextStep() time.Time {
 	return next
 }
 
-// knownDevice is a device cookie for name's user sealed by a secure sign-in.
+// knownDevice is the cookie of a browser name's user has just signed in on.
 func (f *sfFixture) knownDevice(name string) access.Secret {
 	u, found, err := f.mem.UserByUsername(context.Background(), name)
 	if err != nil || !found {
 		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
 	}
-	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), u.RecoveryGeneration, access.Secret{})
+	token, err := storeBrowser(context.Background(), f.mem, u)
+	if err != nil {
+		panic(fmt.Sprintf("knownDevice(%q): %v", name, err))
+	}
+	return token
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.
@@ -304,7 +308,7 @@ func TestStepOneSettles(t *testing.T) {
 		f.failN(t, clientAt(1), "alice@home", 3)
 		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
-		if rec, found := record(t, f.mem, f.svc, "alice@home", false); found {
+		if rec, found := record(t, f.mem, f.svc, "alice@home"); found {
 			t.Errorf("password record after a pending step 1 = %+v, want none: an abandoned second step costs the password nothing", rec)
 		}
 	})
@@ -316,7 +320,7 @@ func TestStepOneSettles(t *testing.T) {
 		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
 			t.Fatalf("PasswordLogin = %v, want ErrEnrolNeedsKnownDevice", err)
 		}
-		if _, found := record(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := record(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("a refusal after a correct password left the failure record")
 		}
 	})
@@ -357,19 +361,18 @@ func TestStepOneSettles(t *testing.T) {
 			t.Errorf("the 11th wrong post after ten pending = %v, want the IP budget full", err)
 		}
 	})
-	t.Run("pending_leaves_the_device_budget_whole", func(t *testing.T) {
+	t.Run("pending_leaves_a_known_browsers_tries_whole", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 10, Window: time.Hour} }})
+		f := newSF(t, account.Rules{}, pwOptions{})
 		totpUser(t, f)
 		c := clientAt(1)
 		c.Device = f.knownDevice("alice@home")
-		for range 10 {
+		for range 20 {
 			out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 			pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		}
-		f.failN(t, c, "alice@home", 10)
-		if _, err := f.step1(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, ratelimit.ErrRefused) {
-			t.Errorf("the 11th wrong post after ten pending = %v, want the device budget full", err)
+		if n := triesOn(t, f.mem, c.Device); n != 0 {
+			t.Errorf("tries after twenty right passwords that asked for a code = %d, want 0", n)
 		}
 	})
 	t.Run("pending_keeps_earlier_untrusted_failures", func(t *testing.T) {

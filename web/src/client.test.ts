@@ -145,7 +145,7 @@ describe("app-defined methods, rights and purposes", () => {
   const me = fixture("MeResponse") as {
     user: object;
     session: object;
-    methods: { locks: object[] };
+    methods: object;
   };
   const rights = [{ name: "moderate", counts: true }];
   const user = { ...(fixture("UserView") as object), rights };
@@ -161,7 +161,7 @@ describe("app-defined methods, rights and purposes", () => {
     ...me,
     user: account,
     session: { ...me.session, method: "agent" },
-    methods: { ...me.methods, locks: me.methods.locks.map((l) => ({ ...l, method: "agent" })) },
+    methods: { ...me.methods, locks: ["agent"] },
   };
 
   it.each<[string, unknown, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
@@ -194,8 +194,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(79);
-    expect(jsonRoutes).toHaveLength(79);
+    expect(methods).toHaveLength(82);
+    expect(jsonRoutes).toHaveLength(82);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)

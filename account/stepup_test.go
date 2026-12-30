@@ -46,7 +46,7 @@ func TestStepUpPassword(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, oldToken := p.signedInVia(t, u, access.MethodPasskey)
 		p.failStepUps(t, localClient, pr, 3)
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 3 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 3 {
 			t.Fatalf("untrusted record after three wrong step-ups = %+v, want count 3", rec)
 		}
 		before := time.Now()
@@ -70,10 +70,8 @@ func TestStepUpPassword(t *testing.T) {
 		if next.SessionID != pr.SessionID || next.Method != access.MethodPassword || !next.AuthTime.Equal(is.Session.AuthTime) {
 			t.Errorf("rotated principal = %+v, want session %s re-proved by password at %v", next, pr.SessionID, is.Session.AuthTime)
 		}
-		for _, trusted := range []bool{false, true} {
-			if rec, found := record(t, p.mem, p.svc, "alice@home", trusted); found {
-				t.Errorf("record (trusted %t) = %+v after the step-up, want none", trusted, rec)
-			}
+		if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+			t.Errorf("record = %+v after the step-up, want none", rec)
 		}
 		up := eventsOf(p.events, account.EventSteppedUp)
 		want := account.EventActor{SessionID: pr.SessionID, UserID: u.ID}
@@ -86,8 +84,8 @@ func TestStepUpPassword(t *testing.T) {
 		if _, err := p.stepUp(t.Context(), cookie, next, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("wrong step-up with the issued device cookie = %v", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", true); rec.Count != 1 {
-			t.Errorf("trusted record after a wrong step-up with the issued cookie = %+v, want count 1", rec)
+		if n := triesOn(t, p.mem, is.DeviceCookie); n != 1 {
+			t.Errorf("tries on the browser after a wrong step-up with the issued cookie = %d, want 1", n)
 		}
 	})
 	t.Run("wrong_password_keeps_session", func(t *testing.T) {
@@ -111,7 +109,7 @@ func TestStepUpPassword(t *testing.T) {
 		p := newPW(t, pwOptions{})
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-		seedLock(t, p.mem, p.svc, "alice@home", false, false)
+		seedLock(t, p.mem, p.svc, "alice@home", false)
 		zero := p.counted.zeroCompared()
 		_, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
 		if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.MethodLocked {
@@ -157,7 +155,7 @@ func TestStepUpPassword(t *testing.T) {
 		if _, err := p.stepUp(t.Context(), localClient, pr, goodPassword); !errors.Is(err, account.ErrSessionGone) {
 			t.Errorf("step-up of a session ended after its verify = %v, want ErrSessionGone", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("record after the refused success Update = %+v, want the attempt still counted", rec)
 		}
 		if got := eventsOf(p.events, account.EventSteppedUp); len(got) != 0 {
@@ -204,16 +202,21 @@ func TestStepUpLimitsAccountAndDevice(t *testing.T) {
 		_, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
 		refusedIn(t, err, "account")
 	})
-	t.Run("device_window_refuses", func(t *testing.T) {
+	t.Run("a_known_browser_ends_after_ten", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 2, Window: time.Hour} }})
+		p := newPW(t, pwOptions{})
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		known := localClient
+		known.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-		p.failStepUps(t, trusted, pr, 2)
-		_, err := p.stepUp(t.Context(), trusted, pr, goodPassword)
-		refusedIn(t, err, "device")
+		p.failStepUps(t, known, pr, access.BrowserFailures)
+		if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+			t.Errorf("record = %+v, want the ten counted on the browser alone", rec)
+		}
+		p.failStepUps(t, known, pr, 1)
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
+			t.Errorf("record after the eleventh = %+v, want it counted as a new browser's", rec)
+		}
 	})
 }
 
@@ -262,7 +265,7 @@ func TestStepUpLockedRefusedBeforeLimiter(t *testing.T) {
 			p := newPW(t, pwOptions{limiter: oneAttempt})
 			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-			seedLock(t, p.mem, p.svc, "alice@home", false, false)
+			seedLock(t, p.mem, p.svc, "alice@home", false)
 			if full {
 				fill(t, p.limiter, u)
 			}
@@ -309,7 +312,7 @@ func TestStepUpCountsWhileAllowanceSpent(t *testing.T) {
 		t.Fatalf("untrusted sign-in with the allowance spent = %v, want the untrusted refusal", err)
 	}
 	p.failStepUps(t, clientAt(2), pr, 1)
-	if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+	if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 		t.Errorf("untrusted record after a wrong step-up with the allowance spent = %+v, want count 1", rec)
 	}
 	compared := p.counted.verified()
@@ -324,7 +327,10 @@ func TestStepUpCountsWhileAllowanceSpent(t *testing.T) {
 	}
 }
 
-func TestStepUpFailuresShareTrustedLock(t *testing.T) {
+// TestEachKnownBrowserHasItsOwnTries: ten failures on one browser, by sign-in
+// and step-up together, end that one alone, so a stolen cookie locks no other
+// browser of its person.
+func TestEachKnownBrowserHasItsOwnTries(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
@@ -332,18 +338,15 @@ func TestStepUpFailuresShareTrustedLock(t *testing.T) {
 	laptop.Device = p.deviceCookie(t, laptop, "alice@home", goodPassword)
 	phone.Device = p.deviceCookie(t, phone, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-	p.failN(t, laptop, "alice@home", 60)
-	p.failStepUps(t, phone, pr, 40)
-	if rec, _ := record(t, p.mem, p.svc, "alice@home", true); !rec.Locked || rec.Count != account.FailureCap {
-		t.Errorf("trusted record = %+v, want locked at count %d", rec, account.FailureCap)
+	p.failN(t, laptop, "alice@home", 6)
+	p.failStepUps(t, laptop, pr, 4)
+	if n, m := triesOn(t, p.mem, laptop.Device), triesOn(t, p.mem, phone.Device); n != access.BrowserFailures || m != 0 {
+		t.Errorf("tries = %d on the laptop and %d on the phone, want %d and 0", n, m, access.BrowserFailures)
 	}
-	if rec, found := record(t, p.mem, p.svc, "alice@home", false); found {
-		t.Errorf("untrusted record = %+v, want none", rec)
+	if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+		t.Errorf("record = %+v, want none", rec)
 	}
-	if _, err := p.login(t.Context(), laptop, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-		t.Errorf("trusted sign-in from the laptop after the shared lock = %v, want ErrInvalidCredentials", err)
-	}
-	if _, err := p.stepUp(t.Context(), phone, pr, goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-		t.Errorf("trusted step-up from the phone after the shared lock = %v, want ErrInvalidCredentials", err)
+	if _, err := p.stepUp(t.Context(), phone, pr, goodPassword); err != nil {
+		t.Errorf("a step-up from the phone = %v, want it to pass", err)
 	}
 }

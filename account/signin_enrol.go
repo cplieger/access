@@ -74,7 +74,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 // which keeps the attempt's charges; a panic in the clear cancels it, as
 // the match earned.
 func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, err error) {
-	res, err := s.stepAttempt(c, entry)()
+	res, err := s.stepAttempt(ctx, c, entry)()
 	if err != nil {
 		return recoveryMatch{}, err
 	}
@@ -83,15 +83,15 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	if err != nil {
 		return recoveryMatch{}, err
 	}
-	permit, err := s.admitCount(ctx, res, !res.Trusted(), held)
+	permit, err := s.admitCount(ctx, res, !res.Known(), held)
 	if err != nil {
 		return recoveryMatch{}, err
 	}
 	defer permit.end()
-	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
+	t := s.tallyOf(res, entry.user.ID, entry.user.Username, access.MethodRecoveryCode)
 	unconfirmed, err := s.countUpdate(ctx, &permit.counted, func(tx Tx) error {
 		var countErr error
-		m, countErr = s.countRecoveryIn(ctx, tx, entry, ref)
+		m, countErr = s.countRecoveryIn(ctx, tx, entry, &t)
 		return countErr
 	})
 	if s.hooks.codeCounted != nil {
@@ -118,7 +118,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	var refused error
 	clearErr := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		var clearErr error
-		refused, clearErr = s.clearRecoveryIn(ctx, tx, j, r, entry, &m, ref)
+		refused, clearErr = s.clearRecoveryIn(ctx, tx, j, r, entry, &m, &t)
 		return clearErr
 	})
 	if clearErr != nil {
@@ -133,13 +133,13 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 }
 
 // clearRecoveryIn is a match's change: the ticket's re-check, then
-// resetFailures on ref with m's LockedAt once the user's recovery code still
+// resetFailures on t with m's LockedAt once the user's recovery code still
 // has m's hash (one replaced or deleted since the count is
 // access.ErrTokenInvalid, so a stale code clears no newer code's count),
 // then the step m opens, NextEnrol or a temporary password's
 // NextSetCredential, and its methods for the user this write read at step 1's page;
 // refused is an empty set's answer, which still commits the reset.
-func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, m *recoveryMatch, ref FailureRef) (refused, err error) {
+func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, m *recoveryMatch, t *tally) (refused, err error) {
 	u, err := s.ticketUserIn(ctx, tx, entry)
 	if err != nil {
 		return nil, err
@@ -151,12 +151,12 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	case !found || rec.Hash.Key() != m.hash.Key():
 		return nil, refuse(access.ErrTokenInvalid)
 	}
-	reenabled, err := resetFailures(ctx, tx, ref, m.lockedAt)
+	reenabled, err := resetFailures(ctx, tx, t, m.lockedAt)
 	if err != nil {
 		return nil, err
 	}
 	at, actor := s.signInActor(u, nil)
-	j.addReenabled(reenabled, ref, at, actor)
+	j.addReenabled(reenabled, t.ref, at, actor)
 	m.next = NextEnrol
 	if !entry.ticket.temporary.IsZero() {
 		m.next = NextSetCredential
@@ -166,8 +166,8 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 }
 
 // countRecoveryIn is matchRecoveryCode's Update: the ticket's re-check, the
-// stored code (none ends the ticket) and one count on ref.
-func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, entry *pending, ref FailureRef) (m recoveryMatch, err error) {
+// stored code (none ends the ticket) and one count on t.
+func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, entry *pending, t *tally) (m recoveryMatch, err error) {
 	u, err := s.ticketUserIn(ctx, tx, entry)
 	if err != nil {
 		return recoveryMatch{}, err
@@ -179,7 +179,7 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, entry *pending, re
 	case !found:
 		return recoveryMatch{}, refuse(access.ErrTokenInvalid)
 	}
-	if m.lockedAt, err = s.addFailure(ctx, tx, ref); err != nil {
+	if m.lockedAt, err = s.addFailure(ctx, tx, t); err != nil {
 		return recoveryMatch{}, err
 	}
 	m.hash = rec.Hash
@@ -293,7 +293,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
-			limit:    s.stepAttempt(c, &entry),
+			limit:    s.stepAttempt(ctx, c, &entry),
 		},
 		prepare: func(*ratelimit.Reservation) error {
 			var drawErr error
@@ -513,7 +513,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
-			limit:    s.stepAttempt(c, &entry),
+			limit:    s.stepAttempt(ctx, c, &entry),
 		},
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error

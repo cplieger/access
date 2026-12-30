@@ -13,7 +13,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 )
 
@@ -145,7 +144,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	p.enrol(t, alice, dev)
 	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	bobClient := localClient // a known device, which a first enrolment needs
-	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), 0, access.Secret{})
+	bobClient.Device = knownCookie(t, p.mem, bob)
 	carol := passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 	temp, err := p.svc.SetTemporaryPassword(t.Context(), socket, carol.ID, account.TemporaryPasswordOptions{})
 	if err != nil {

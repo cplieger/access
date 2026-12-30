@@ -4,14 +4,13 @@ import (
 	"testing"
 
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/ratelimit"
 )
 
-// TestDeviceCookieEveryFullSessionPath holds every path that creates a
-// session to returning a device cookie the limiter trusts for the
-// signed-in account, whatever its limiter reservation was: an IP-only one
-// (password setup, invite acceptance) included.
-func TestDeviceCookieEveryFullSessionPath(t *testing.T) {
+// TestEverySignInRemembersItsBrowser holds every path that creates a session to
+// storing the browser it came from and answering its cookie, whatever its
+// limiter reservation was: an IP-only one (password setup, invite acceptance)
+// included.
+func TestEverySignInRemembersItsBrowser(t *testing.T) {
 	t.Parallel()
 	for _, p := range creationPaths() {
 		t.Run(p.name, func(t *testing.T) {
@@ -23,16 +22,15 @@ func TestDeviceCookieEveryFullSessionPath(t *testing.T) {
 			if err != nil || in.User == nil {
 				t.Fatalf("creating call = %+v, %v; want a session", in, err)
 			}
-			if in.DeviceCookie.IsZero() {
-				t.Fatal("no device cookie returned")
+			b := browserOf(t, f.mem, in.DeviceCookie)
+			if b == nil || b.UserID != in.User.ID || b.Failures != 0 {
+				t.Fatalf("the cookie's browser = %+v, want one of %s with no failed try", b, in.User.Username)
 			}
-			res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(localClient.IP()), Account: ratelimit.UserKey(in.User.ID), Device: in.DeviceCookie})
-			if err != nil {
-				t.Fatalf("Attempt: %v", err)
+			if b.LastIP != localClient.IP().String() || b.LastIP == "" || !b.FirstUsed.Equal(b.LastUsed) || b.LastUsed.IsZero() {
+				t.Errorf("the browser = %+v, want its first and last use now, from %s", b, localClient.IP())
 			}
-			defer res.Cancel()
-			if !res.Trusted() {
-				t.Errorf("the device cookie is not trusted for %s", in.User.Username)
+			if in.Session.BrowserID != b.ID {
+				t.Errorf("Session.BrowserID = %q, want %q", in.Session.BrowserID, b.ID)
 			}
 		})
 	}

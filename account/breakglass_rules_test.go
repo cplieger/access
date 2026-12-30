@@ -237,14 +237,15 @@ func TestTemporaryPasswordAsThePath(t *testing.T) {
 		name   string
 		r      account.Rules
 		o      pwOptions
-		locked []bool // the trust contexts the password's record is locked in
+		locked bool // the password is locked for new browsers
+		known  bool // root has a known browser
 		holds  bool
 	}{
 		{name: "live", r: ruled(), holds: true},
 		{name: "rule_on", r: ruled(onRule), holds: true},
 		{name: "rule_on_totp_off", r: ruled(onRule, offTOTP)},
-		{name: "locked_in_one_context", r: ruled(), locked: []bool{false}, holds: true},
-		{name: "locked_in_both", r: ruled(), locked: []bool{false, true}},
+		{name: "locked_beside_a_known_browser", r: ruled(), locked: true, known: true, holds: true},
+		{name: "locked_with_no_known_browser", r: ruled(), locked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -253,14 +254,11 @@ func TestTemporaryPasswordAsThePath(t *testing.T) {
 			if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, root.ID, account.TemporaryPasswordOptions{}); err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
 			}
-			for _, trusted := range tc.locked {
-				rec := account.FailureCount{
-					Name: account.FailureName(f.svc, "root@home"), Method: access.MethodPassword, Trusted: trusted,
-					Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
-				}
-				if err := f.mem.PutAuthFailure(t.Context(), rec); err != nil {
-					t.Fatalf("PutAuthFailure: %v", err)
-				}
+			if tc.locked {
+				lockPassword(t, f.mem, f.svc, root)
+			}
+			if tc.known {
+				knownCookie(t, f.mem, root)
 			}
 			f.set(tc.r)
 			lacking, err := f.svc.BreakGlass(t.Context(), f.mem)

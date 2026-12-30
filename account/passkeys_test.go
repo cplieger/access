@@ -761,82 +761,58 @@ func TestStepUpPasskeyRefusals(t *testing.T) {
 
 func TestPasskeyDeviceCookie(t *testing.T) {
 	t.Parallel()
-	// One failure fills a device's bucket, so a cookie whose device ID is
-	// kept is refused at once and a fresh device is admitted.
-	oneFailure := func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	type env struct {
 		p     *pkFixture
 		u     *access.User
 		dev   *accesstest.PasskeyDevice
-		spent access.Secret // a device cookie of alice's whose bucket is full
+		known access.Secret // the cookie of a browser of alice's on which three tries failed
 	}
 	setup := func(t *testing.T) env {
-		p := newPK(t, pwOptions{limiter: oneFailure})
+		p := newPK(t, pwOptions{})
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
-		cookie := p.deviceCookie(t, localClient, "alice@home", goodPassword)
-		c := localClient
-		c.Device = cookie
-		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("wrong password on the device = %v", err)
-		}
-		if _, err := p.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
-			t.Fatalf("a second attempt on the spent device = %v, want refused", err)
-		}
-		return env{p: p, u: u, dev: dev, spent: cookie}
-	}
-	// keeps reports whether cookie names the spent device: a password
-	// attempt carrying it is refused by that device's bucket.
-	keeps := func(t *testing.T, e env, cookie access.Secret) bool {
-		t.Helper()
-		if cookie.IsZero() {
-			t.Fatal("no device cookie was returned")
-		}
-		c := localClient
-		c.Device = cookie
-		_, err := e.p.login(t.Context(), c, "alice@home", goodPassword)
-		return errors.Is(err, ratelimit.ErrRefused)
+		known := knownCookie(t, p.mem, u)
+		setTries(t, p.mem, known, 3)
+		return env{p: p, u: u, dev: dev, known: known}
 	}
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		e := setup(t)
-		c := localClient
-		c.Device = e.spent
+		c, was := localClient, browserOf(t, e.p.mem, e.known)
+		c.Device = e.known
 		in, err := e.p.signIn(t.Context(), t, c, e.dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
 		}
-		if !keeps(t, e, in.DeviceCookie) {
-			t.Error("the sign-in's device cookie names a new device, want the presented one kept")
-		}
+		requireSameBrowser(t, e.p.mem, was, e.known, in.DeviceCookie)
 	})
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
 		e := setup(t)
-		c := localClient
-		c.Device = e.spent
+		c, was := localClient, browserOf(t, e.p.mem, e.known)
+		c.Device = e.known
 		pr, _ := e.p.signedInVia(t, e.u, access.MethodPassword)
 		is, err := e.p.stepUpPasskey(t, c, pr, e.dev)
 		if err != nil {
 			t.Fatalf("passkey step-up = %v", err)
 		}
-		if !keeps(t, e, is.DeviceCookie) {
-			t.Error("the step-up's device cookie names a new device, want the presented one kept")
-		}
+		requireSameBrowser(t, e.p.mem, was, e.known, is.DeviceCookie)
 	})
 	t.Run("another_accounts_cookie", func(t *testing.T) {
 		t.Parallel()
 		e := setup(t)
-		passwordUser(t, e.p.mem, e.p.hasher, "bob@home", goodPassword)
+		bob := passwordUser(t, e.p.mem, e.p.hasher, "bob@home", goodPassword)
 		c := localClient
-		c.Device = e.p.deviceCookie(t, localClient, "bob@home", goodPassword)
+		c.Device = knownCookie(t, e.p.mem, bob)
 		in, err := e.p.signIn(t.Context(), t, c, e.dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
 		}
-		if keeps(t, e, in.DeviceCookie) {
-			t.Error("bob's cookie presented on alice's sign-in kept a spent device of alice's")
+		requireOtherBrowser(t, e.p.mem, e.known, in.DeviceCookie)
+		requireOtherBrowser(t, e.p.mem, c.Device, in.DeviceCookie)
+		if b := browserOf(t, e.p.mem, c.Device); b == nil || b.UserID != bob.ID {
+			t.Errorf("bob's browser after alice signed in on it = %+v, want it still his", b)
 		}
 	})
 }
@@ -847,22 +823,18 @@ func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, u, dev)
-	lockPassword(t, p.mem, p.svc, u, false)
-	trusted := account.FailureCount{Name: account.FailureName(p.svc, u.Username), Method: access.MethodPassword, Trusted: true, Count: 3}
-	if err := p.mem.PutAuthFailure(t.Context(), trusted); err != nil {
-		t.Fatalf("PutAuthFailure: %v", err)
-	}
-	beforeU, _ := record(t, p.mem, p.svc, "alice@home", false)
-	beforeT, _ := record(t, p.mem, p.svc, "alice@home", true)
+	lockPassword(t, p.mem, p.svc, u)
+	known := knownCookie(t, p.mem, u)
+	setTries(t, p.mem, known, 3)
+	beforeU, _ := record(t, p.mem, p.svc, "alice@home")
 	if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
 		t.Fatalf("passkey sign-in = %v", err)
 	}
-	afterU, foundU := record(t, p.mem, p.svc, "alice@home", false)
-	afterT, foundT := record(t, p.mem, p.svc, "alice@home", true)
+	afterU, foundU := record(t, p.mem, p.svc, "alice@home")
 	if !foundU || !afterU.Locked || afterU.Count != beforeU.Count || !afterU.LockedAt.Equal(beforeU.LockedAt) {
 		t.Errorf("untrusted record after the passkey sign-in = %+v, want %+v unchanged", afterU, beforeU)
 	}
-	if !foundT || afterT.Count != beforeT.Count || afterT.Locked {
-		t.Errorf("trusted record after the passkey sign-in = %+v, want %+v unchanged", afterT, beforeT)
+	if n := triesOn(t, p.mem, known); n != 3 {
+		t.Errorf("tries on another browser after the passkey sign-in = %d, want its 3", n)
 	}
 }

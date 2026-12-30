@@ -371,7 +371,7 @@ func TestPasswordSignInSetsDeviceCookie(t *testing.T) {
 	if days180 := 180 * 24 * 60 * 60; device.MaxAge != days180 || !device.HttpOnly || device.SameSite != http.SameSiteLaxMode {
 		t.Errorf("device cookie %+v, want HttpOnly, Lax, Max-Age %d", device, days180)
 	}
-	e.requireTrustedDevice(t, "alice@home", device)
+	e.requireKnownBrowser(t, "alice@home", device)
 }
 
 func TestGoClientBodyRoundTrips(t *testing.T) {

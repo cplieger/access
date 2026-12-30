@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -50,7 +51,6 @@ func newHost(t *testing.T) *host {
 		t.Fatal(err)
 	}
 	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), limits)
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +283,37 @@ func TestALostSecondFactor(t *testing.T) {
 	h.secret(t, "relink-oidc", "bob@home", "--keep-keys")
 	if u, _, err := h.store.UserByID(t.Context(), bob.ID); err != nil || !u.OIDC.IsZero() {
 		t.Errorf("the link = %+v, %v; want it gone", u.OIDC, err)
+	}
+}
+
+// Whoever only forgot their password is told that their programs stop with it.
+func TestATemporaryPasswordSaysWhichKeysEnd(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		keys  int
+		flags []string
+		says  string // empty: nothing about keys
+	}{
+		"none":    {},
+		"one":     {keys: 1, says: "Their API key has ended"},
+		"several": {keys: 3, says: "Their 3 API keys have ended"},
+		"kept":    {keys: 3, flags: []string{"--keep-keys"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHost(t)
+			h.user(t, "alice@home", true)
+			bob := h.user(t, "bob@home", false, access.RightView)
+			for i := range tc.keys {
+				if err := h.store.CreateAPIKey(t.Context(), &access.Key{UserID: bob.ID, Label: fmt.Sprint(i), KeyHash: access.NewHash(fmt.Sprint("key", i)), Rights: []string{access.RightView}, CreatedAt: time.Now()}); err != nil {
+					t.Fatalf("CreateAPIKey: %v", err)
+				}
+			}
+			code, out, say := h.run(t, append([]string{"temporary-password", "bob@home"}, tc.flags...)...)
+			if code != 0 || out == "" || !strings.Contains(say, tc.says) || strings.Contains(say, "API key") != (tc.says != "") {
+				t.Errorf("temporary-password = %d, %q; want %q about the keys", code, say, tc.says)
+			}
+		})
 	}
 }
 

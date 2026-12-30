@@ -20,9 +20,9 @@ func storeFailure(t testing.TB, s account.Store, svc *account.Service, f account
 }
 
 // failureOf is name's record of method in one trust context.
-func failureOf(t testing.TB, s account.Store, svc *account.Service, name string, m access.Method, trusted bool) (account.FailureCount, bool) {
+func failureOf(t testing.TB, s account.Store, svc *account.Service, name string, m access.Method) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m, Trusted: trusted})
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m})
 	if err != nil {
 		t.Fatalf("AuthFailure: %v", err)
 	}
@@ -49,10 +49,10 @@ func requireReenabled(t *testing.T, f *sfFixture, u *access.User, m access.Metho
 		t.Fatalf("method_locked events = %+v, want the sweep's one for %s", evs, m)
 	}
 	evs := eventsOf(f.events, account.EventMethodReenabled)
-	if len(evs) != 1 || evs[0].Method != m || evs[0].Trusted || evs[0].UserID != u.ID || evs[0].Actor != actor {
+	if len(evs) != 1 || evs[0].Method != m || evs[0].UserID != u.ID || evs[0].Actor != actor {
 		t.Errorf("method_reenabled events = %+v, want one of %s, untrusted, for user %d by %+v", evs, m, u.ID, actor)
 	}
-	if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); found {
+	if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m); found {
 		t.Errorf("%s record after the success = %+v, want the lock its own count set gone", m, rec)
 	}
 }
@@ -61,7 +61,7 @@ func requireReenabled(t *testing.T, f *sfFixture, u *access.User, m access.Metho
 // lockedAt at Count 0 and no method_reenabled.
 func requireKeptLock(t *testing.T, f *sfFixture, m access.Method, lockedAt time.Time) {
 	t.Helper()
-	rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false)
+	rec, found := failureOf(t, f.mem, f.svc, "alice@home", m)
 	if !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(lockedAt) {
 		t.Errorf("%s record after the success = %+v (found %t), want the other attempt's lock at %v kept at Count 0", m, rec, found, lockedAt)
 	}
@@ -70,18 +70,14 @@ func requireKeptLock(t *testing.T, f *sfFixture, m access.Method, lockedAt time.
 	}
 }
 
-// requireOwnRecordsOnly requires no recorded call to read or write a
-// failure record of the untrusted context, nor to delete both contexts.
-func requireOwnRecordsOnly(t *testing.T, fs *faultStore) {
+// requireNoRecordTouched requires no recorded call to read or write a failure
+// record, which new browsers share.
+func requireNoRecordTouched(t *testing.T, fs *faultStore) {
 	t.Helper()
 	for _, c := range fs.recorded() {
 		switch c.name {
-		case "DeleteAuthFailures":
-			t.Errorf("the trusted success called DeleteAuthFailures(%s), which removes both trust contexts", c.arg)
-		case "AuthFailure", "PutAuthFailure", "DeleteAuthFailure":
-			if !c.ref.Trusted {
-				t.Errorf("the trusted success called %s(%+v) on the untrusted context", c.name, c.ref)
-			}
+		case "DeleteAuthFailures", "PutAuthFailure", "DeleteAuthFailure":
+			t.Errorf("the known browser's success called %s(%+v)", c.name, c.ref)
 		}
 	}
 }
@@ -196,23 +192,24 @@ func TestOwnContextReset(t *testing.T) {
 		if _, err := p.login(t.Context(), trusted, "alice@home", goodPassword); err != nil {
 			t.Fatalf("trusted right password = %v, want a sign-in", err)
 		}
-		if rec, found := record(t, p.mem, p.svc, "alice@home", false); !found || rec.Count != 5 || rec.Locked {
+		if rec, found := record(t, p.mem, p.svc, "alice@home"); !found || rec.Count != 5 || rec.Locked {
 			t.Errorf("untrusted record after the trusted success = %+v (found %t), want its count of 5 kept", rec, found)
 		}
 	})
-	t.Run("guard:untrusted_code_keeps_the_trusted_count", func(t *testing.T) {
+	t.Run("guard:a_new_browsers_code_keeps_the_known_ones_count", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: true, Count: 5}, "alice@home")
+		known := f.knownDevice("alice@home")
+		setTries(t, f.mem, known, 5)
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Fatalf("SignInWithCode = %v", err)
 		}
-		if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodTOTP, true); !found || rec.Count != 5 || rec.Locked {
-			t.Errorf("trusted TOTP record after an untrusted success = %+v (found %t), want its count of 5 kept", rec, found)
+		if n := triesOn(t, f.mem, known); n != 5 {
+			t.Errorf("tries on the known browser after a new one's success = %d, want its 5 kept", n)
 		}
 	})
-	t.Run("touches_only_its_own_context", func(t *testing.T) {
+	t.Run("a_known_browser_touches_no_record", func(t *testing.T) {
 		t.Parallel()
 		for _, m := range []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode} {
 			t.Run(string(m), func(t *testing.T) {
@@ -222,9 +219,7 @@ func TestOwnContextReset(t *testing.T) {
 				u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				trusted := clientAt(1)
 				trusted.Device = f.knownDevice("alice@home")
-				for _, isTrusted := range []bool{false, true} {
-					storeFailure(t, f.mem, f.svc, account.FailureCount{Method: m, Trusted: isTrusted, Count: 5}, "alice@home")
-				}
+				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: m, Count: 5}, "alice@home")
 				var run func() error
 				switch m {
 				case access.MethodPassword:
@@ -249,11 +244,8 @@ func TestOwnContextReset(t *testing.T) {
 				if err := run(); err != nil {
 					t.Fatalf("the trusted %s step = %v, want it to pass", m, err)
 				}
-				requireOwnRecordsOnly(t, fs)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, true); found {
-					t.Errorf("trusted %s record after its success = %+v, want it gone", m, rec)
-				}
-				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); !found || rec.Count != 5 {
+				requireNoRecordTouched(t, fs)
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m); !found || rec.Count != 5 {
 					t.Errorf("untrusted %s record after the trusted success = %+v (found %t), want its count of 5 kept", m, rec, found)
 				}
 			})

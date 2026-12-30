@@ -21,6 +21,9 @@ const (
 	// LogDetailOldCookie is a session that ended because a cookie from before
 	// its last change came back: somebody had a copy.
 	LogDetailOldCookie = "old_cookie"
+	// LogDetailBrowserFailures is a known browser that ended by ten failed tries
+	// in a row. Nobody was signed out by it.
+	LogDetailBrowserFailures = "failures"
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).
 	LogDetailSignedInAgain = "signed_in_again"

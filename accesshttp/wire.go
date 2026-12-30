@@ -602,17 +602,12 @@ type PendingLinkResponse struct {
 	Fresh bool `json:"fresh"`
 }
 
-// MethodLockView is one locked method, per trust context.
-type MethodLockView struct {
-	Method    access.Method `json:"method"`
-	Untrusted bool          `json:"untrusted"`
-	Trusted   bool          `json:"trusted"`
-}
-
 // MethodsView is what a user can sign in with.
 type MethodsView struct {
-	TOTP  TOTPView         `json:"totp"`
-	Locks []MethodLockView `json:"locks"` // [] when none
+	TOTP TOTPView `json:"totp"`
+	// Locks are the methods locked for browsers the account does not know; []
+	// when none.
+	Locks []access.Method `json:"locks"`
 	// StepUp is account.Methods.StepUp: what step-up may offer, in that
 	// order, never null.
 	StepUp            []access.Method `json:"step_up"`
@@ -747,6 +742,22 @@ type SessionView struct {
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
 	TrustedDevice    bool          `json:"trusted_device"`
+	// BrowserID is the browser it was signed in on, absent for none. No
+	// BrowserView has it once the account knows that browser no more.
+	BrowserID string `json:"browser_id,omitempty"`
+}
+
+// BrowserView is one browser the account knows, never its cookie's hash.
+type BrowserView struct {
+	FirstUsed time.Time `json:"first_used"`
+	// LastUsed is the last completed sign-in or step-up on it.
+	LastUsed  time.Time `json:"last_used"`
+	ID        string    `json:"id"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	// LastIP is where that one came from.
+	LastIP   string `json:"last_ip,omitempty"`
+	SignedIn bool   `json:"signed_in"`
+	Current  bool   `json:"current"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -834,7 +845,6 @@ type LogEntryView struct {
 	UserID          Number              `json:"user_id,omitempty"`
 	KeyID           Number              `json:"key_id,omitempty"`
 	PasskeyID       Number              `json:"passkey_id,omitempty"`
-	Trusted         bool                `json:"trusted,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -990,7 +1000,12 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, TrustedDevice: s.TrustedDevice,
+		BrowserID: s.BrowserID,
 	}
+}
+
+func browserView(b *account.ListedBrowser) BrowserView {
+	return BrowserView{ID: b.ID, UserAgent: b.UserAgent, LastIP: b.LastIP, FirstUsed: b.FirstUsed, LastUsed: b.LastUsed, SignedIn: b.SignedIn, Current: b.Current}
 }
 
 // keyView is k at now without its hashes, counting its rights that count;
@@ -1034,7 +1049,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: Number(ev.UserID), SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
-		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Trusted: ev.Trusted, Detail: e.Detail,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Detail: e.Detail,
 		Actor: LogActorView{
 			UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
@@ -1050,10 +1065,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 }
 
 func methodsView(m *account.Methods) MethodsView {
-	locks := make([]MethodLockView, 0, len(m.Locks))
-	for _, l := range m.Locks {
-		locks = append(locks, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
-	}
+	locks := append([]access.Method{}, m.Locks...)
 	return MethodsView{
 		Password:          m.HasPassword,
 		PasskeyCount:      Count(m.PasskeyCount),

@@ -178,6 +178,12 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "revokeOtherSessions",
     call: (c) => c.revokeOtherSessions(),
   },
+  authBrowsers: { method: "browsers", call: (c) => c.browsers() },
+  authBrowserForget: { method: "forgetBrowser", call: (c) => c.forgetBrowser("7") },
+  authBrowsersForgetOthers: {
+    method: "forgetOtherBrowsers",
+    call: (c) => c.forgetOtherBrowsers(),
+  },
   authKeys: { method: "keys", call: (c) => c.keys() },
   authKeyCreate: { method: "createKey", call: (c, b) => c.createKey(b) },
   authKeyRename: { method: "renameKey", call: (c, b) => c.renameKey(7, b) },

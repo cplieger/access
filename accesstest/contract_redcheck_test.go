@@ -300,7 +300,7 @@ var variants = map[string]variant{
 		make:  brokenTx(func(v vtx) account.Tx { return labelDropsPreviousStore{v} }),
 		fails: []string{"rule_23_key_secrets/label_write"}, only: true,
 	},
-	"failure-delete-both-contexts": {
+	"failure-delete-every-method": {
 		make:  brokenTx(func(v vtx) account.Tx { return failureDeleteBothStore{v} }),
 		fails: []string{"rule_15_failure_records/delete_one"}, only: true,
 	},
@@ -319,6 +319,18 @@ var variants = map[string]variant{
 	"sweep-unordered": {
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
 		fails: []string{"rule_05_update/sweep_beside_update"},
+	},
+	"browser-update-keeps-hash": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserKeepsHashStore{v} }),
+		fails: []string{"rule_31_browsers/one_hash"},
+	},
+	"browser-deleted-by-anybody": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserAnyUserStore{v} }),
+		fails: []string{"rule_31_browsers/own_user"}, only: true,
+	},
+	"browser-ended-by-age-alone": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserAgeStore{v} }),
+		fails: []string{"rule_31_browsers/ended"}, only: true,
 	},
 	"settles-again": {
 		make:  brokenTx(func(v vtx) account.Tx { return settlesAgainStore{v} }),
@@ -1177,12 +1189,12 @@ func (s labelDropsPreviousStore) UpdateAPIKeyLabel(ctx context.Context, ref acce
 		})
 }
 
-// failureDeleteBothStore's one-record delete removes the record in both
-// trust contexts.
+// failureDeleteBothStore's one-record delete removes the name's record of
+// every method.
 type failureDeleteBothStore struct{ vtx }
 
 func (s failureDeleteBothStore) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
-	return s.DeleteAuthFailures(ctx, ref.Name, []access.Method{ref.Method})
+	return s.DeleteAuthFailures(ctx, ref.Name, []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode})
 }
 
 // failureDeleteAbsentStore refuses a one-record delete of an absent record.

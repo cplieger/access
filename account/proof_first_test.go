@@ -187,7 +187,7 @@ func proofSettles(t *testing.T, ended bool) {
 			t.Fatalf("SetPassword with its work stopped after the right current password = %v, want access.ErrHashBusy", err)
 		}
 		stop.disarm()
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("the failure record stayed after the right current password verified")
 		}
 		if !p.verifies(t, u, goodPassword) {

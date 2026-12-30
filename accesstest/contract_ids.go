@@ -298,6 +298,7 @@ type namedCall struct {
 type seeded struct {
 	user    *access.User
 	session *access.Session
+	browser access.Browser
 	passkey *access.PasskeyCredential
 	key     *access.Key
 	token   access.OneTimeToken
@@ -309,6 +310,8 @@ func seedRows(t *testing.T, s DirectStore) *seeded {
 	sd.session, sd.passkey, sd.key = newSession(sd.user.ID, epoch), newPasskey(sd.user.ID), newKey(sd.user.ID)
 	sd.token = newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustSession(t, s, sd.session)
+	sd.browser = newBrowser(sd.user.ID, epoch)
+	check(t, "CreateBrowser", s.CreateBrowser(t.Context(), sd.browser))
 	mustPasskey(t, s, sd.passkey)
 	mustKey(t, s, sd.key)
 	mustToken(t, s, sd.token)
@@ -419,6 +422,19 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	pref := access.PasskeyRef{ID: sd.passkey.ID, UserID: sd.user.ID}
 	kref := access.KeyRef{ID: sd.key.ID, UserID: sd.user.ID}
 	return []namedCall{
+		{func(ctx context.Context) error { return tx.CreateBrowser(ctx, newBrowser(sd.user.ID, epoch)) }, "CreateBrowser"},
+		{func(ctx context.Context) error { _, _, err := tx.BrowserByHash(ctx, sd.browser.TokenHash); return err }, "BrowserByHash"},
+		{func(ctx context.Context) error {
+			_, _, err := tx.BrowserByID(ctx, access.BrowserRef{ID: sd.browser.ID, UserID: sd.user.ID})
+			return err
+		}, "BrowserByID"},
+		{func(ctx context.Context) error { _, err := tx.BrowsersByUserID(ctx, sd.user.ID); return err }, "BrowsersByUserID"},
+		{func(ctx context.Context) error { _, err := tx.EndedBrowsers(ctx, epoch, 10); return err }, "EndedBrowsers"},
+		{func(ctx context.Context) error {
+			b := sd.browser
+			b.Failures = 3
+			return tx.UpdateBrowser(ctx, b)
+		}, "UpdateBrowser"},
 		{func(ctx context.Context) error { return tx.CreatePasskey(ctx, newPasskey(sd.user.ID)) }, "CreatePasskey"},
 		{func(ctx context.Context) error { _, err := tx.PasskeysByUserID(ctx, sd.user.ID); return err }, "PasskeysByUserID"},
 		{func(ctx context.Context) error {
@@ -492,6 +508,9 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { return tx.DeleteSession(ctx, refOf(sd.session)) }, "DeleteSession"},
 		{func(ctx context.Context) error { return tx.DeleteSessionByHash(ctx, sd.session.TokenHash) }, "DeleteSessionByHash"},
 		{func(ctx context.Context) error { _, err := tx.DeleteUserSessions(ctx, sd.user.ID, ""); return err }, "DeleteUserSessions"},
+		{func(ctx context.Context) error {
+			return tx.DeleteBrowser(ctx, access.BrowserRef{ID: sd.browser.ID, UserID: sd.user.ID})
+		}, "DeleteBrowser"},
 		{func(ctx context.Context) error {
 			return tx.DeletePasskey(ctx, access.PasskeyRef{ID: sd.passkey.ID, UserID: sd.user.ID})
 		}, "DeletePasskey"},

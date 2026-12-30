@@ -59,7 +59,7 @@ func TestOIDCSignInCallback(t *testing.T) {
 	if len(audits) != 1 || audits[0].Kind != "oidc.callback.success" || audits[0].UserID != e.user(t, "alice@home").ID || audits[0].SessionID == "" {
 		t.Errorf("audits %+v, want one oidc.callback.success for alice's session", audits)
 	}
-	e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
+	e.requireKnownBrowser(t, "alice@home", cookieNamed(w, device))
 }
 
 // TestRecoverMounted: authOIDCStartRecover answers the provider URL, and
@@ -140,7 +140,7 @@ func TestCallbackRedirects(t *testing.T) {
 		if sc.MaxAge != 0 {
 			t.Errorf("session cookie Max-Age %d, want one the browser drops when it closes", sc.MaxAge)
 		}
-		e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
+		e.requireKnownBrowser(t, "alice@home", cookieNamed(w, device))
 	})
 	t.Run("link", func(t *testing.T) {
 		e := newEnv(t, trustLimits)

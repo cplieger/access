@@ -139,13 +139,9 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 // check, the identity equal to the user's non-zero link (else
 // ErrInvalidCredentials), the rights synced where SyncRights applies, ending
 // the user's other sessions on a change, then a rotation by hash to
-// MethodOIDC and proof's sign-in time, with a device cookie that keeps the
-// ID of c.Device when that is valid for the user.
+// MethodOIDC and proof's sign-in time, with the browser's cookie.
 func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
-	var (
-		user *access.User
-		rot  rotated
-	)
+	var rot rotated
 	limits := sessionCaps(ctx, begun, c, access.MethodOIDC)
 	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(ctx, tx, begun.oidc.Binding, admitsClaims(proof.claims))
@@ -163,8 +159,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 		if syncErr := s.stepUpSyncIn(ctx, tx, j, &r.Provisioning, u, sess.ID, proof.claims); syncErr != nil {
 			return syncErr
 		}
-		user = u
-		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), hash, access.MethodOIDC, proof.at); err != nil {
+		if rot, err = s.rotateKnown(ctx, tx, c, u, limits.onto(sess, proof.at), hash, access.MethodOIDC, proof.at); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
@@ -174,8 +169,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	device := s.deviceCookie(user, c)
-	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
+	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: rot.issued()}, nil
 }
 
 // stepUpSyncIn syncs u's rights to p's mapping of claims inside tx where p's

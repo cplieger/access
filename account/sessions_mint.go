@@ -3,8 +3,6 @@ package account
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,7 +22,8 @@ const maxUserAgentBytes = 256
 // once and outside any transaction; store fills its user and writes it.
 type draft struct {
 	token     access.Secret
-	presented access.Hash // Client.Presented, the session a full sign-in replaces
+	browser   access.Secret // the browser's cookie, once stored (rememberIn)
+	presented access.Hash   // Client.Presented, the session a full sign-in replaces
 	session   access.Session
 	caps      caps
 }
@@ -42,18 +41,17 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		return draft{}, err
 	}
 	token, hash := access.GenerateSessionToken()
-	id := make([]byte, 16)
-	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	now := s.now()
 	authTime := now
 	if op.method == access.MethodOIDC {
 		authTime = proofTime(op.authTime, now)
 	}
 	d := draft{token: token, presented: c.Presented, session: access.Session{
-		ID:           hex.EncodeToString(id),
+		ID:           newID(),
 		TokenHash:    hash,
 		AuthMethod:   op.method,
 		UserAgent:    sanitizeUserAgent(c.UserAgent),
+		LastIP:       ipText(c),
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
@@ -61,12 +59,17 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 
 		TrustedDevice: c.TrustedDevice,
 	}}
-	if ip := c.IP(); ip.IsValid() {
-		d.session.LastIP = ip.String()
-	}
 	d.caps = sessionCaps(ctx, &r, c, op.method)
 	d.limit(p.Timeouts)
 	return d, nil
+}
+
+// ipText is c's address, empty for an unknown one.
+func ipText(c Client) string {
+	if ip := c.IP(); ip.IsValid() {
+		return ip.String()
+	}
+	return ""
 }
 
 // proofTime is the AuthTime of a session a proof signs in or steps up: at,
@@ -273,7 +276,8 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 
 // complete runs op's admission, prepare and Rules.SessionCaps, then one
 // change holding op.in, op.pend, op.bind, op.fill and the session write. A
-// completed sign-in succeeds the reservation and gets deviceCookie's cookie.
+// completed sign-in succeeds the reservation and gives its browser a cookie
+// (rememberIn).
 // A pend refusal answering as a wrong secret, an Update error, or a commit
 // whose op.in gave no user fails it. Every other exit cancels it unless a
 // check in prepare settled it first, a panic included: a prepare error, a
@@ -312,7 +316,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	if res != nil {
 		res.Succeed()
 	}
-	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user, c)}}, nil
+	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: d.browser}}, nil
 }
 
 // reserved is op.reserve's slot, or why there is none; nil for an op that holds
@@ -370,14 +374,8 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 	return completion{Pending: minted}, nil
 }
 
-// deviceCookie is the device cookie a completed sign-in or step-up of u from
-// c answers. It seals u's RecoveryGeneration, which knownFor compares.
-func (s *Service) deviceCookie(u *access.User, c Client) access.Secret {
-	return s.limiter.DeviceCookie(ratelimit.UserKey(u.ID), u.RecoveryGeneration, c.Device)
-}
-
 // accountKey is u's limiter key: its ID, or, for a draft that is no user
-// yet, its name, on which no device is trusted.
+// yet, its name, on which no browser is known.
 func accountKey(u *access.User) ratelimit.Account {
 	if u.ID == 0 {
 		return ratelimit.NameKey(u.Username)
@@ -402,7 +400,7 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 		if entry, refused, holdErr = op.hold(tx, j, u, full); holdErr != nil || entry != nil || refused != nil {
 			return holdErr
 		}
-		if completeErr := s.completeIn(ctx, tx, j, r, op, d, u); completeErr != nil {
+		if completeErr := s.completeIn(ctx, tx, j, r, c, op, d, u); completeErr != nil {
 			return completeErr
 		}
 		if saveErr := s.saveFirst(ctx, tx, c, op, u); saveErr != nil {
@@ -420,7 +418,7 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 // completeIn is writeSession's part after op.pend let u's sign-in complete:
 // op.bind, then d's session (storeSession), or for a user who waits for
 // approval and an op.credentialOnly write op.announce's entries alone.
-func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error {
+func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, c Client, op *sessionOp, d *draft, u *access.User) error {
 	sess := &d.session
 	if op.sessionless(u) {
 		sess = nil
@@ -431,7 +429,7 @@ func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		}
 	}
 	if sess != nil {
-		return s.storeSession(ctx, tx, j, r, op, d, u)
+		return s.storeSession(ctx, tx, j, r, c, op, d, u)
 	}
 	if op.announce != nil {
 		op.announce(j, u, nil)
@@ -460,12 +458,18 @@ func (op *sessionOp) hold(tx Tx, j *journal, u *access.User, full error) (entry 
 	return entry, refused, nil
 }
 
-// storeSession is writeSession's session write for u: op.fill, d's session
-// with the replacement and the evictions, and the entries.
-func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error {
+// storeSession is writeSession's session write for u: op.fill, c's browser
+// (rememberIn), d's session with the replacement and the evictions, and the
+// entries.
+func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules, c Client, op *sessionOp, d *draft, u *access.User) error {
 	if op.fill != nil {
 		op.fill(&d.session)
 	}
+	browser, err := s.rememberIn(ctx, tx, c, u)
+	if err != nil {
+		return err
+	}
+	d.browser, d.session.BrowserID = browser.cookie, browser.id
 	replaced, evicted, err := d.store(ctx, tx, r, u.ID)
 	if err != nil {
 		return err

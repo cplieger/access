@@ -64,7 +64,7 @@ func loadUser(t *testing.T, f *sfFixture, name string) loaded {
 	u := passwordUser(t, f.mem, f.hasher, name, goodPassword)
 	storeTOTP(t, f.mem, u)
 	storeRecoveryCode(t, f.mem, u)
-	lockPassword(t, f.mem, f.svc, u, false)
+	lockPassword(t, f.mem, f.svc, u)
 	_, key := f.keyPrincipalFor(t, nil, u, time.Time{}, nil)
 	return loaded{user: u, passkey: addPasskey(t, f.mem, u, f.rp.ID()), key: key, session: putSession(t, f.mem, liveSession(t, u))}
 }
@@ -128,7 +128,7 @@ func TestSetTemporaryPassword(t *testing.T) {
 		if n := len(sessionsOf(t, f.mem, l.user.ID)); n != 0 {
 			t.Errorf("sessions = %d, want none", n)
 		}
-		if _, locked := record(t, f.mem, f.svc, "alice@home", false); locked {
+		if _, locked := record(t, f.mem, f.svc, "alice@home"); locked {
 			t.Error("the password lock survived the issue")
 		}
 		evs := f.events.all()
@@ -246,7 +246,7 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		mustOwner(t, f.mem, "root@home")
 		setMode(t, f.mem, account.SSOOnly)
 		l := loadUser(t, f, "alice@home")
-		lockMethod(t, f, "alice@home", access.MethodTOTP, false)
+		lockMethod(t, f, "alice@home", access.MethodTOTP)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v, want nil", err)
@@ -254,7 +254,7 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		// NIST SP 800-63B-4 sec. 3.2.2: a kept method keeps its lock, since
 		// nothing bound it again.
 		for _, m := range []access.Method{access.MethodPassword, access.MethodTOTP} {
-			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); !found || !rec.Locked {
+			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m); !found || !rec.Locked {
 				t.Errorf("the dormant %s's record after the issue = %+v (found %t), want its lock kept", m, rec, found)
 			}
 		}
@@ -397,7 +397,7 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 		{name: "live", expires: time.Hour, want: true},
 		{name: "owner_nothing_to_set", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, expires: time.Hour, owner: true},
 		{name: "nothing_to_set", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, expires: time.Hour},
-		{name: "locked_in_both_contexts", expires: time.Hour, locked: true},
+		{name: "locked_with_no_known_browser", expires: time.Hour, locked: true},
 		{name: "expired", expires: -time.Second, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -409,17 +409,8 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 				u = mustOwner(t, f.mem, "ann@home")
 			}
 			now := time.Now()
-			for _, trusted := range []bool{false, true} {
-				if !tc.locked {
-					break
-				}
-				rec := account.FailureCount{
-					Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
-					Count: account.FailureCap, Locked: true, LockedAt: now.Truncate(time.Millisecond),
-				}
-				if err := f.mem.PutAuthFailure(t.Context(), rec); err != nil {
-					t.Fatalf("PutAuthFailure: %v", err)
-				}
+			if tc.locked {
+				lockPassword(t, f.mem, f.svc, u)
 			}
 			if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temp"), CreatedAt: now, ExpiresAt: now.Add(tc.expires)}); err != nil {
 				t.Fatalf("SetTemporaryPassword: %v", err)

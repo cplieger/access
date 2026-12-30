@@ -53,11 +53,12 @@ func addPasskey(t testing.TB, s account.Store, u *access.User, rp string) access
 	return cred
 }
 
-// lockPassword locks u's password record in one trust context.
-func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User, trusted bool) {
+// lockPassword locks u's password for new browsers. Without a known one
+// (knownCookie) it then signs u in nowhere.
+func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User) {
 	t.Helper()
 	rec := account.FailureCount{
-		Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
+		Name: account.FailureName(svc, u.Username), Method: access.MethodPassword,
 		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
 	}
 	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
@@ -65,11 +66,10 @@ func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access
 	}
 }
 
-// countPassword stores one counted, unlocked password failure of u in the
-// trusted or untrusted context.
-func countPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User, trusted bool) {
+// countPassword stores one counted, unlocked password failure of u.
+func countPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User) {
 	t.Helper()
-	rec := account.FailureCount{Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted, Count: 1}
+	rec := account.FailureCount{Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Count: 1}
 	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
@@ -258,23 +258,23 @@ func TestLastMethodUsable(t *testing.T) {
 		want error
 	}{
 		{name: "passkey_removal_all_usable", run: func(t *testing.T) error { return removePasskey(t, full, nil) }},
-		{name: "password_locked_in_both_contexts", want: account.ErrLastMethod, run: func(t *testing.T) error {
+		{name: "password_locked_with_no_known_browser", want: account.ErrLastMethod, run: func(t *testing.T) error {
+			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) { lockPassword(t, p.mem, p.svc, u) })
+		}},
+		{name: "password_locked_and_the_known_browser_ended", want: account.ErrLastMethod, run: func(t *testing.T) error {
 			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) {
-				lockPassword(t, p.mem, p.svc, u, false)
-				lockPassword(t, p.mem, p.svc, u, true)
+				lockPassword(t, p.mem, p.svc, u)
+				setTries(t, p.mem, knownCookie(t, p.mem, u), access.BrowserFailures)
 			})
 		}},
-		{name: "password_counted_unlocked_in_both_contexts", run: func(t *testing.T) error {
+		{name: "password_counted_unlocked", run: func(t *testing.T) error {
+			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) { countPassword(t, p.mem, p.svc, u) })
+		}},
+		{name: "password_locked_beside_a_known_browser", run: func(t *testing.T) error {
 			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) {
-				countPassword(t, p.mem, p.svc, u, false)
-				countPassword(t, p.mem, p.svc, u, true)
+				lockPassword(t, p.mem, p.svc, u)
+				knownCookie(t, p.mem, u)
 			})
-		}},
-		{name: "password_locked_untrusted_only", run: func(t *testing.T) error {
-			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) { lockPassword(t, p.mem, p.svc, u, false) })
-		}},
-		{name: "password_locked_trusted_only", run: func(t *testing.T) error {
-			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) { lockPassword(t, p.mem, p.svc, u, true) })
 		}},
 		{name: "password_not_usable", want: account.ErrLastMethod, run: func(t *testing.T) error {
 			return removePasskey(t, with(func(e *lastMethodEnv) { e.rules.MethodUsable = usableExcept(access.MethodPassword) }), nil)

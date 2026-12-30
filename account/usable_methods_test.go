@@ -68,22 +68,22 @@ func TestUsableMethods(t *testing.T) {
 	full := heldMethods{password: true, passkeys: []string{rpID, rpID, foreignRP}, issuer: usableIssuer}
 	state := countedUnder{RPID: rpID, OIDCIssuer: usableIssuer}
 	all := access.MethodAvailability{PasskeyCount: 2, HasPassword: true, OIDCEnabled: true, OIDCLinked: true}
-	locked := func(contexts ...bool) func(*testing.T, *pwFixture, *access.User) {
+	// locked locks the password for new browsers; known gives the user a known one.
+	locked := func(known bool) func(*testing.T, *pwFixture, *access.User) {
 		return func(t *testing.T, p *pwFixture, u *access.User) {
-			for _, trusted := range contexts {
-				lockPassword(t, p.mem, p.svc, u, trusted)
+			lockPassword(t, p.mem, p.svc, u)
+			if known {
+				knownCookie(t, p.mem, u)
 			}
 		}
 	}
-	// totpUnder gives the user an authenticator app sealed under sealer and
-	// locks its codes in contexts.
-	totpUnder := func(sealer *access.Sealer, contexts ...bool) func(*testing.T, *pwFixture, *access.User) {
-		return func(t *testing.T, p *pwFixture, u *access.User) {
-			sealTOTP(t, p.mem, sealer, u)
-			for _, trusted := range contexts {
-				storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, u.Username)
-			}
-		}
+	// totpUnder gives the user an authenticator app sealed under sealer,
+	// lockedCode locks its codes for new browsers.
+	totpUnder := func(sealer *access.Sealer) func(*testing.T, *pwFixture, *access.User) {
+		return func(t *testing.T, p *pwFixture, u *access.User) { sealTOTP(t, p.mem, sealer, u) }
+	}
+	lockedCode := func(t *testing.T, p *pwFixture, u *access.User) {
+		storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, u.Username)
 	}
 	unopenable := access.NewEphemeralSealer()
 	cases := []struct {
@@ -99,19 +99,25 @@ func TestUsableMethods(t *testing.T) {
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "password_locked_in_both_contexts", seed: locked(false, true),
+			name: "password_locked_with_no_known_browser", seed: locked(false),
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
-		{name: "password_locked_untrusted_only", seed: locked(false), avail: all},
-		{name: "password_locked_trusted_only", seed: locked(true), avail: all},
+		{name: "password_locked_beside_a_known_browser", seed: locked(true), avail: all},
 		{
 			name: "password_not_usable", edit: func(s *countedUnder) { s.Rules.MethodUsable = usableExcept(access.MethodPassword) },
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{name: "totp_beside_the_password", seed: totpUnder(usableSealer), avail: all},
-		{name: "totp_locked_untrusted_only", seed: totpUnder(usableSealer, false), avail: all},
+		{name: "totp_locked_beside_a_known_browser", seed: func(t *testing.T, p *pwFixture, u *access.User) {
+			totpUnder(usableSealer)(t, p, u)
+			lockedCode(t, p, u)
+			knownCookie(t, p.mem, u)
+		}, avail: all},
 		{
-			name: "totp_locked_in_both_contexts", seed: totpUnder(usableSealer, false, true),
+			name: "totp_locked_with_no_known_browser", seed: func(t *testing.T, p *pwFixture, u *access.User) {
+				totpUnder(usableSealer)(t, p, u)
+				lockedCode(t, p, u)
+			},
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
@@ -256,14 +262,12 @@ func TestUsableMethodsReadsThroughTx(t *testing.T) {
 		if pkErr := tx.CreatePasskey(ctx, &pk); pkErr != nil {
 			return pkErr
 		}
-		for _, trusted := range []bool{false, true} {
-			rec := account.FailureCount{
-				Name: account.FailureName(p.svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
-				Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
-			}
-			if putErr := tx.PutAuthFailure(ctx, rec); putErr != nil {
-				return putErr
-			}
+		rec := account.FailureCount{
+			Name: account.FailureName(p.svc, u.Username), Method: access.MethodPassword,
+			Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
+		}
+		if putErr := tx.PutAuthFailure(ctx, rec); putErr != nil {
+			return putErr
 		}
 		var usableErr error
 		got, usableErr = p.svc.UsableMethods(ctx, tx, u.ID, st.rules())

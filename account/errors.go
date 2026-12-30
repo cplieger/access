@@ -116,7 +116,7 @@ var (
 	// ErrNoUsableMethod is a sign-in whose next step has no method it can
 	// take, and a temporary password's issue that would lead to such a step:
 	// the app's rules allow none or, for a temporary password, the kept
-	// second factor is locked for this kind of browser. The other kind signs
+	// second factor is locked for new browsers. One the account knows signs
 	// in, or TemporaryPasswordOptions.ResetSecondFactor clears the factor.
 	ErrNoUsableMethod = errors.New("account: no method is usable for this sign-in's next step")
 	// ErrSecondFactorUnusable refuses a temporary password for a user whose

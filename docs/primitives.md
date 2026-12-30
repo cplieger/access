@@ -12,7 +12,7 @@ Every plaintext credential the library hands you is an `access.Secret`, and ever
 
 `access.Sealer` seals short payloads with AES-256-GCM under a ring of 1 to 4 keys of `SealerKeySize` bytes. The first key seals and every key opens, so you rotate by putting the new key first and keeping the old one second until every cookie it sealed has expired. `GenerateSealerKey` returns a new key to persist, and `NewSealer` builds the ring from your persisted keys. `NewEphemeralSealer` uses one random key that nobody else holds, so what it sealed cannot be opened after a restart. Each `Seal` binds a purpose and an expiry, and `Open` refuses a payload sealed for another purpose or past its expiry.
 
-The OIDC flow cookie, the pending-link cookie and the trusted-device cookie are sealed this way. Pass a sealer over persisted keys where a restart should keep them working: `ratelimit.Config.Devices` requires one.
+The OIDC flow cookie and the pending-link cookie are sealed this way. Pass a sealer over persisted keys where a restart should keep them working.
 
 `SealAtRest` and `OpenAtRest` seal a value your store keeps, such as a TOTP secret or a secret of your app's own. An at-rest value has no expiry, and its purpose is bound apart from a cookie's, so neither ever opens as the other. `OpenAtRest` also reports `current`, which is false when a key other than the first opened the value: write it back sealed under the first key, so the old key can leave the ring. The at-rest format is stored data, so a later release that changes it keeps a reader for this one. Every value either pair seals takes a random 96-bit nonce, so seal at most 2^32 values under one first key before you put a new key first.
 

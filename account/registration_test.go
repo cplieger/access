@@ -137,7 +137,7 @@ func TestRegistrationModes(t *testing.T) {
 		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer@home"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
-		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaRegistration || got.UserID != 0 || !got.Bound || got.Trusted {
+		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaRegistration || got.UserID != 0 || !got.Bound || got.Known {
 			t.Fatalf("the ticket = %+v, %t; want a registration's untrusted draft with no user", got, ok)
 		}
 		requireNoRegistrant(t, f.mem)

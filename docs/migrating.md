@@ -4,6 +4,18 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The account knows its browsers, and a person can forget one
+
+A completed sign-in made a browser a trusted one by a sealed cookie, which nobody could take back, and a stolen one could lock all of them. The browsers are rows of your store now, each with its own count of failed tries ([Known browsers](configuration.md#known-browsers)).
+
+1. **Start with an empty accounts store.** The tables of `accessdb` changed, and nothing is carried over before 1.0.
+2. **Take `ratelimit.Config.Devices` out, with its key.** Nothing is sealed any more, so no key has to outlive a restart. `Config.Device` is gone, and `Config.Trusted` is `Config.Known`. Every browser counts as new until its next completed sign-in.
+3. **Add the list to your account page.** `browsers()` lists what the account knows, `forgetBrowser(id)` ends one and the sessions on it, and `forgetOtherBrowsers()` is `revokeOtherSessions()` that forgets the other browsers too. `browser_id` in `sessions()` names the browser, so the page can show one list of both. Mount the three routes, or leave them out with `Handler.Without`: `authBrowsers`, `authBrowserForget` and `authBrowsersForgetOthers`. In `accesswire` put their rows, `auth.browsers`, `auth.browsers.delete` and `auth.browsers.forget_others`, into `Mount` or `Skip`, or your app stops at the start.
+4. **`methods.locks` of `authMe` is a list of methods,** such as `["password"]`, without `trusted` and `untrusted`: a lock is for browsers the account does not know. In Go `account.Methods.Locks` is `[]access.Method`, and `account.MethodLock` and `accesshttp.MethodLockView` are gone.
+5. **The security log has a kind more, `browser_forgotten`,** and its entries no `trusted`. Give the kind a sentence in your page. `account.Event.Trusted` is gone.
+6. **A store of your own** gets the seven methods of `account.BrowserStore` ([rule 31](storage.md#the-contract-rules)), deletes a user's browsers with the user, keeps `access.Session.BrowserID` with the session, through `RotateSession` too, and keys a failure record by `Name` and `Method` alone, since `account.FailureRef.Trusted` is gone. Leave the browsers out of a backup.
+7. **An app that uses `ratelimit` by itself:** `Limiter.DeviceCookie`, `Limiter.KnownBrowser` and `Limiter.Trusted` are gone. Name a browser you know in `Attempt.Browser`, count its failures yourself, and ask `Limiter.Known` with its ID first. `Reservation.Known` is what `Reservation.Trusted` was.
+
 ## The security log is asked like every other list
 
 1. **`GET {Prefix}/security-log` has other names for its query.** `kinds` is `kind`, still one key per kind. `after=8` is `seq_from=9`, and `before=8` is `seq_to=7`: both numbers are part of the page now. A page that goes back stops at the entry 1, since `seq_to=0` is refused. `oldest_first=true` is `sort=seq`, and without it, or with `sort=-seq`, the newest come first. The old names are refused as unknown, and a refused kind is named `kind[0]`.

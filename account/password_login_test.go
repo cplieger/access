@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -183,7 +182,7 @@ func TestEqualWorkArms(t *testing.T) {
 	}
 }
 
-func TestCapPerTrustContext(t *testing.T) {
+func TestCapForNewAndKnownBrowsers(t *testing.T) {
 	t.Parallel()
 	t.Run("untrusted", func(t *testing.T) {
 		t.Parallel()
@@ -202,7 +201,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		if len(compared) != account.FailureCap+1 || zero != 1 {
 			t.Errorf("of %d compared attempts %d saw the zero hash, want %d and 1", len(compared), zero, account.FailureCap+1)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Locked || rec.Count != account.FailureCap+1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); !rec.Locked || rec.Count != account.FailureCap+1 {
 			t.Errorf("untrusted record = %+v, want locked at count %d", rec, account.FailureCap+1)
 		}
 		if _, err := p.login(t.Context(), clientAt(2), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -213,7 +212,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		if _, err := p.login(t.Context(), trusted, "alice@home", goodPassword); err != nil {
 			t.Errorf("trusted device while the untrusted context is locked = %v, want a sign-in", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Locked {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); !rec.Locked {
 			t.Error("a trusted sign-in cleared the untrusted lock")
 		}
 	})
@@ -230,7 +229,7 @@ func TestCapPerTrustContext(t *testing.T) {
 			if _, err := p.login(t.Context(), clientAt(2), "alice@home", goodPassword); err != nil {
 				t.Fatalf("right password on the attempt that reaches the cap = %v, want a sign-in", err)
 			}
-			if rec, found := record(t, p.mem, p.svc, "alice@home", false); found {
+			if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
 				t.Errorf("untrusted record = %+v after the success, want the lock it set cleared", rec)
 			}
 			if _, err := p.login(t.Context(), clientAt(3), "alice@home", goodPassword); err != nil {
@@ -252,7 +251,7 @@ func TestCapPerTrustContext(t *testing.T) {
 			// The sign-in holds alice's name lock here, so the failures
 			// that relock come from step-up, which counts the same record.
 			p.failStepUps(t, clientAt(2), pr, account.FailureCap)
-			relock, _ = record(t, p.mem, p.svc, "alice@home", false)
+			relock, _ = record(t, p.mem, p.svc, "alice@home")
 		})
 		if _, err := p.login(t.Context(), clientAt(3), "alice@home", goodPassword); err != nil {
 			t.Fatalf("right 100th password = %v, want a sign-in", err)
@@ -260,103 +259,42 @@ func TestCapPerTrustContext(t *testing.T) {
 		if !relock.Locked {
 			t.Fatalf("record after the clear and %d more failures = %+v, want a new lock", account.FailureCap, relock)
 		}
-		rec, found := record(t, p.mem, p.svc, "alice@home", false)
+		rec, found := record(t, p.mem, p.svc, "alice@home")
 		if !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(relock.LockedAt) {
 			t.Errorf("record after the success = %+v (found %t), want the new lock at %v kept at count 0", rec, found, relock.LockedAt)
 		}
 	})
-	t.Run("relock_both_contexts_between_count_and_reset", func(t *testing.T) {
-		t.Parallel()
-		var hk armed
-		p := newPW(t, pwOptions{store: storeVariants[1].store(), hooks: account.Hooks{AfterVerify: hk.hook}})
-		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
-		p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
-		var relocked [2]account.FailureCount
-		hk.arm(func(ctx context.Context) {
-			hk.disarm()
-			clearPasswordRecords(ctx, t, p)
-			p.failStepUps(t, clientAt(2), pr, account.FailureCap)
-			p.failStepUps(t, trusted, pr, account.FailureCap)
-			relocked[0], _ = record(t, p.mem, p.svc, "alice@home", false)
-			relocked[1], _ = record(t, p.mem, p.svc, "alice@home", true)
-		})
-		if _, err := p.login(t.Context(), clientAt(3), "alice@home", goodPassword); err != nil {
-			t.Fatalf("right password = %v, want a sign-in", err)
-		}
-		for i, isTrusted := range []bool{false, true} {
-			if !relocked[i].Locked {
-				t.Fatalf("trusted=%t record after the clear and %d more failures = %+v, want a new lock", isTrusted, account.FailureCap, relocked[i])
-			}
-		}
-		if rec, found := record(t, p.mem, p.svc, "alice@home", false); !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(relocked[0].LockedAt) {
-			t.Errorf("untrusted record after the success = %+v (found %t), want the new lock at %v kept at count 0", rec, found, relocked[0].LockedAt)
-		}
-		// The untrusted success leaves the trusted context's record as it was.
-		if rec, found := record(t, p.mem, p.svc, "alice@home", true); !found || !rec.Locked || rec.Count != relocked[1].Count || !rec.LockedAt.Equal(relocked[1].LockedAt) {
-			t.Errorf("trusted record after the untrusted success = %+v (found %t), want it untouched at %+v", rec, found, relocked[1])
-		}
-	})
-	t.Run("trusted_success_resets_its_record", func(t *testing.T) {
+	t.Run("known_browser", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
 		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
-		p.failN(t, trusted, "alice@home", account.FailureCap-1)
-		if _, err := p.login(t.Context(), trusted, "alice@home", goodPassword); err != nil {
-			t.Fatalf("trusted right password = %v, want a sign-in", err)
+		known := localClient
+		known.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		p.failN(t, known, "alice@home", access.BrowserFailures-1)
+		in, err := p.login(t.Context(), known, "alice@home", goodPassword)
+		if err != nil {
+			t.Fatalf("the right password at the tenth try = %v, want a sign-in", err)
 		}
-		if rec, found := record(t, p.mem, p.svc, "alice@home", true); found {
-			t.Errorf("trusted record = %+v after the trusted success, want it gone", rec)
+		if n := triesOn(t, p.mem, in.DeviceCookie); n != 0 {
+			t.Errorf("tries after the sign-in = %d, want 0", n)
 		}
-	})
-	t.Run("other_context_locked_in_the_same_millisecond", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			start := time.Now()
-			p := newPW(t, pwOptions{})
-			passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-			trusted := localClient
-			trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
-			p.failN(t, trusted, "alice@home", account.FailureCap)
-			p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
-			if _, err := p.login(t.Context(), clientAt(2), "alice@home", goodPassword); err != nil {
-				t.Fatalf("right password on the attempt that reaches the untrusted cap = %v, want a sign-in", err)
-			}
-			if !time.Now().Equal(start) {
-				t.Fatalf("the bubble's clock moved from %v to %v, so the two locks are not in one millisecond", start, time.Now())
-			}
-			if rec, found := record(t, p.mem, p.svc, "alice@home", false); found {
-				t.Errorf("untrusted record = %+v after the success, want the lock it set cleared", rec)
-			}
-			rec, found := record(t, p.mem, p.svc, "alice@home", true)
-			if !found || !rec.Locked || rec.Count != account.FailureCap || !rec.LockedAt.Equal(start.Truncate(time.Millisecond)) {
-				t.Errorf("trusted record after the untrusted success = %+v (found %t), want its lock at %v untouched at count %d", rec, found, start.Truncate(time.Millisecond), account.FailureCap)
-			}
-		})
-	})
-	t.Run("trusted", func(t *testing.T) {
-		t.Parallel()
-		p := newPW(t, pwOptions{})
-		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
-		p.failN(t, trusted, "alice@home", account.FailureCap)
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", true); !rec.Locked || rec.Count != account.FailureCap {
-			t.Errorf("trusted record = %+v, want locked at count %d", rec, account.FailureCap)
+		if browserOf(t, p.mem, known.Device) != nil {
+			t.Error("the cookie from before the sign-in still names a browser")
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
-			t.Error("trusted failures wrote an untrusted record")
+		known.Device = in.DeviceCookie
+		p.failN(t, known, "alice@home", access.BrowserFailures)
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
+			t.Error("ten failures on a known browser wrote the record new browsers share")
 		}
-		if _, err := p.login(t.Context(), trusted, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("trusted right password while locked = %v, want ErrInvalidCredentials", err)
+		p.failN(t, known, "alice@home", 1)
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 || triesOn(t, p.mem, known.Device) != access.BrowserFailures {
+			t.Errorf("the eleventh = record %+v and %d on the browser, want it counted as a new browser's", rec, triesOn(t, p.mem, known.Device))
 		}
-		if _, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
-			t.Errorf("untrusted right password while only the trusted context is locked = %v, want a sign-in", err)
+		again, err := p.login(t.Context(), known, "alice@home", goodPassword)
+		if err != nil {
+			t.Fatalf("the right password from the browser that ended = %v, want a sign-in as from a new one", err)
 		}
+		requireOtherBrowser(t, p.mem, known.Device, again.DeviceCookie)
 	})
 }
 
@@ -390,10 +328,8 @@ func TestCorrectHundredth(t *testing.T) {
 			if _, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
 				t.Fatalf("right 100th password = %v, want a sign-in", err)
 			}
-			for _, trusted := range []bool{false, true} {
-				if rec, found := record(t, p.mem, p.svc, "alice@home", trusted); found {
-					t.Errorf("record (trusted %t) = %+v after the success, want none", trusted, rec)
-				}
+			if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+				t.Errorf("record = %+v after the success, want none", rec)
 			}
 			if got := len(eventsOf(p.events, account.EventMethodLocked)) + len(eventsOf(p.events, account.EventMethodReenabled)); got != 0 {
 				t.Errorf("lock events = %d, want none", got)
@@ -426,7 +362,7 @@ func TestBusyAndCancelledWriteNothing(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{budget: twoShares(t), wait: time.Millisecond, limiter: func(c *ratelimit.Config) {
 			d := ratelimit.DefaultConfig()
-			c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
+			c.IP, c.Account = d.IP, d.Account
 		}})
 		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		release := hold(t, p)
@@ -439,15 +375,13 @@ func TestBusyAndCancelledWriteNothing(t *testing.T) {
 		if n, d := p.counted.reserved.Load(), len(p.counted.verified()); n != 0 || d != 0 {
 			t.Errorf("busy attempts took %d permits and derived %d times, want none", n, d)
 		}
-		for _, trusted := range []bool{false, true} {
-			if _, found := record(t, p.mem, p.svc, "alice@home", trusted); found {
-				t.Errorf("busy attempts wrote a record (trusted %t)", trusted)
-			}
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
+			t.Error("busy attempts wrote a record")
 		}
 		if _, err := p.login(t.Context(), localClient, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("first attempt with a free permit = %v, want ErrInvalidCredentials: the limiter kept busy attempts", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("record count after one counted attempt = %d, want 1", rec.Count)
 		}
 	})
@@ -485,7 +419,7 @@ func TestBusyAndCancelledWriteNothing(t *testing.T) {
 		if _, err := p.login(t.Context(), clientAt(0), "next", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("untrusted attempt with a free permit = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "next", false); rec.Count != 1 || account.AllowanceUsed(p.svc) != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "next"); rec.Count != 1 || account.AllowanceUsed(p.svc) != 1 {
 			t.Errorf("after one counted attempt: count %d, slots %d; want 1 and 1", rec.Count, account.AllowanceUsed(p.svc))
 		}
 	})
@@ -505,7 +439,7 @@ func TestCancelledAfterCountStillCounts(t *testing.T) {
 	if got := p.counted.verified(); len(got) != 1 || got[0].IsZero() {
 		t.Errorf("compared hashes = %d (zero %d), want the user's hash once", len(got), p.counted.zeroCompared())
 	}
-	if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+	if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 		t.Errorf("record count = %d, want 1", rec.Count)
 	}
 	_, err := p.login(t.Context(), localClient, "alice@home", wrongPassword)
@@ -529,7 +463,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 		return svc
 	}
 	p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
-	if rec, _ := record(t, p.mem, fresh(), "alice@home", false); rec.Count != account.FailureCap-1 || rec.Locked {
+	if rec, _ := record(t, p.mem, fresh(), "alice@home"); rec.Count != account.FailureCap-1 || rec.Locked {
 		t.Fatalf("a new Service reads %+v, want count %d unlocked", rec, account.FailureCap-1)
 	}
 	// The 100th attempt stops after its count and before its comparison
@@ -550,7 +484,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	})
 	<-entered
 	next := fresh()
-	if rec, _ := record(t, p.mem, next, "alice@home", false); rec.Count != account.FailureCap || !rec.Locked {
+	if rec, _ := record(t, p.mem, next, "alice@home"); rec.Count != account.FailureCap || !rec.Locked {
 		t.Errorf("a new Service reads %+v, want the held attempt counted: count %d and locked", rec, account.FailureCap)
 	}
 	if _, err := completed(next.PasswordLogin(t.Context(), clientAt(3), account.Credentials{Username: "alice@home", Password: access.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -582,7 +516,7 @@ func TestCountUpdateFails(t *testing.T) {
 			if d := len(p.counted.verified()); d != 0 {
 				t.Errorf("derivations = %d, want none", d)
 			}
-			if rec, _ := record(t, p.mem, p.svc, name, false); rec.Count != 5 {
+			if rec, _ := record(t, p.mem, p.svc, name); rec.Count != 5 {
 				t.Errorf("record count = %d, want 5, unchanged", rec.Count)
 			}
 			var held []*access.HashPermit
@@ -623,7 +557,7 @@ func TestSuccessUpdateFails(t *testing.T) {
 	if ss := sessionsOf(t, p.mem, u.ID); len(ss) != 0 {
 		t.Errorf("sessions = %d, want none", len(ss))
 	}
-	if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+	if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 		t.Errorf("record count = %d, want 1: the counted attempt stays counted", rec.Count)
 	}
 	_, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
@@ -882,11 +816,11 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != attempts/2 || !rec.Locked {
+			if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != attempts/2 || !rec.Locked {
 				t.Errorf("alice's record = count %d locked %t, want %d and locked", rec.Count, rec.Locked, attempts/2)
 			}
 			for g := range ghosts {
-				if rec, _ := record(t, p.mem, p.svc, fmt.Sprintf("ghost%d", g), false); rec.Count != attempts/2/ghosts {
+				if rec, _ := record(t, p.mem, p.svc, fmt.Sprintf("ghost%d", g)); rec.Count != attempts/2/ghosts {
 					t.Errorf("ghost%d's count = %d, want %d", g, rec.Count, attempts/2/ghosts)
 				}
 			}

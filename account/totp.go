@@ -332,7 +332,7 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 
 // StepUpCode re-proves p's user with a TOTP code and rotates p's session to
 // StepUpTime now and AuthMethod MethodTOTP, leaving AuthTime, the last full
-// sign-in, unchanged (access.RequireRecentFullAuth), with the device cookie
+// sign-in, unchanged (access.RequireRecentFullAuth), with the browser's cookie
 // in Issued. A plain c or p is access.ErrHTTPSRequired, any but a full
 // session ErrSessionRequired, then totpStepUp's refusals. The code is counted
 // and matched once, so a code used here is code_reused anywhere else.
@@ -360,7 +360,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 			return commitErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotate(ctx, tx, p, cur.ID, access.MethodTOTP); rotErr != nil {
+		if rot, rotErr = s.rotateOn(ctx, tx, c, p, cur, access.MethodTOTP); rotErr != nil {
 			return rotErr
 		}
 		actor := eventActor(As(p))
@@ -373,7 +373,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Issued{}, err
 	}
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u, c), Session: rot.session}, nil
+	return rot.issued(), nil
 }
 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's
@@ -398,7 +398,7 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 // totpStepUp is the code's step-up admission of u from c under r, read
 // through tx, which StepUpCode and Methods.StepUp both ask: TOTP usable
 // (ErrTOTPDisabled), u local (ErrSSOOnly) and holding a record
-// (code_invalid) unlocked in c's trust context (method_locked). It answers a
+// (code_invalid) not locked for c's browser (method_locked). It answers a
 // refusal or a store error.
 func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
 	if !s.totpOn(r) {

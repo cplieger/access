@@ -63,11 +63,11 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 	}{
 		{name: "password", want: []access.Method{access.MethodPassword}},
 		{name: "password_locked_in_this_trust_context", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
-			seedLock(t, w.f.mem, w.f.svc, "alice@home", false, false)
+			seedLock(t, w.f.mem, w.f.svc, "alice@home", false)
 		}},
 		{name: "password_locked_in_the_other_trust_context", want: []access.Method{access.MethodPassword}, arrange: func(t *testing.T, w *world) {
 			w.c.Device = w.f.deviceCookie(t, localClient, "alice@home", goodPassword)
-			seedLock(t, w.f.mem, w.f.svc, "alice@home", false, false)
+			seedLock(t, w.f.mem, w.f.svc, "alice@home", false)
 		}},
 		{name: "passkey_at_the_relying_party", want: []access.Method{access.MethodPassword, access.MethodPasskey}, arrange: func(t *testing.T, w *world) {
 			passkeyAt(t, w, rpID)

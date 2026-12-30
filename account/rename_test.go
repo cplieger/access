@@ -43,7 +43,7 @@ func TestRenameUser(t *testing.T) {
 		if got.UpdatedAt.Before(start) {
 			t.Errorf("updated_at %v, want the rename's time, after %v", got.UpdatedAt, start)
 		}
-		if _, found := failureOf(t, p.mem, p.svc, "carol@home", access.MethodPassword, false); found {
+		if _, found := failureOf(t, p.mem, p.svc, "carol@home", access.MethodPassword); found {
 			t.Error("the renamed user inherited the new name's failure record")
 		}
 		if _, err := p.login(t.Context(), localClient, "carol@home", goodPassword); err != nil {
@@ -85,10 +85,10 @@ func TestRenameUser(t *testing.T) {
 			t.Fatalf("UpdateUser(rename) = %v", err)
 		}
 		passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		if rec, found := failureOf(t, f.mem, f.svc, "bob@home", access.MethodPassword, false); !found || rec.Count != 3 {
+		if rec, found := failureOf(t, f.mem, f.svc, "bob@home", access.MethodPassword); !found || rec.Count != 3 {
 			t.Errorf("bob's failure record = %+v, %t; want the 3 failures made as alice", rec, found)
 		}
-		if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword, false); found {
+		if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword); found {
 			t.Errorf("the new alice's failure record = %+v, want none", rec)
 		}
 		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
@@ -157,7 +157,7 @@ func TestRenameUser(t *testing.T) {
 			if _, err := p.login(t.Context(), clientAt(2), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("the failure that seeds alice's record = %v, want ErrInvalidCredentials", err)
 			}
-			seed, seeded := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
+			seed, seeded := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword)
 			if !seeded {
 				t.Fatal("alice's failure record is missing after her wrong password")
 			}
@@ -182,7 +182,7 @@ func TestRenameUser(t *testing.T) {
 			}
 			wantRec := seed
 			wantRec.Revision++
-			if rec, found := failureOf(t, p.mem, p.svc, "bob@home", access.MethodPassword, false); !found || rec != wantRec {
+			if rec, found := failureOf(t, p.mem, p.svc, "bob@home", access.MethodPassword); !found || rec != wantRec {
 				t.Errorf("masked %t: bob's failure record = %+v (found %t), want %+v: the rebound attempt adds nothing and advances the Revision", masked, rec, found, wantRec)
 			}
 			if !masked {
@@ -190,7 +190,7 @@ func TestRenameUser(t *testing.T) {
 					t.Error("the first alice's window after the rebound attempt admits another, want it refused: the attempt fails as a wrong password")
 				}
 			}
-			if rec, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); found {
+			if rec, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); found {
 				t.Errorf("masked %t: the new alice's failure record = %+v, want none", masked, rec)
 			}
 		}

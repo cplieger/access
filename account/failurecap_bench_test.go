@@ -87,20 +87,20 @@ func BenchmarkPruneAtBound(b *testing.B) {
 	}
 	fill := func() {
 		err := p.mem.Update(ctx, func(tx account.Tx) error {
-			put := func(name string, trusted bool) error {
-				return tx.PutAuthFailure(ctx, account.FailureCount{Name: name, Method: access.MethodPassword, Trusted: trusted, Count: 1})
+			put := func(name string, m access.Method) error {
+				return tx.PutAuthFailure(ctx, account.FailureCount{Name: name, Method: m, Count: 1})
 			}
 			for i := range users {
 				name := account.FailureName(p.svc, fmt.Sprintf("user%d", i))
-				if err := put(name, false); err != nil {
+				if err := put(name, access.MethodPassword); err != nil {
 					return err
 				}
-				if err := put(name, true); err != nil {
+				if err := put(name, access.MethodTOTP); err != nil {
 					return err
 				}
 			}
 			for i := range 2 * account.MaxUntrustedCounts {
-				if err := put(account.FailureName(p.svc, fmt.Sprintf("other%d", i)), false); err != nil {
+				if err := put(account.FailureName(p.svc, fmt.Sprintf("other%d", i)), access.MethodPassword); err != nil {
 					return err
 				}
 			}

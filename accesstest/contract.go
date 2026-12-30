@@ -113,6 +113,7 @@ func (c *contract) rules(t *testing.T) {
 		{c.view, "rule_28_view"},
 		{c.settle, "rule_29_settle"},
 		{c.anyPasskey, "rule_30_any_passkey"},
+		{c.browsers, "rule_31_browsers"},
 	} {
 		t.Run(r.name, r.run)
 	}

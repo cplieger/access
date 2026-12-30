@@ -42,16 +42,15 @@ type Account struct {
 	// key bytes, so every key has one size whatever the name's length, and
 	// keys of two kinds never meet.
 	digest [sha256.Size]byte
-	// id is a UserKey's user ID, which its device cookies seal.
+	// id is a UserKey's user ID, which its known browsers belong to.
 	id int64
-	// user marks UserKey's keys, the only ones a device cookie is sealed
-	// for and trusted on.
+	// user marks UserKey's keys, the only ones with known browsers.
 	user bool
 }
 
 // UserKey returns the key of the user whose ID is id, for every attempt on
 // a known user. A user's ID never changes and is never reused, so a rename
-// keeps the user's failures and trusted devices, and a new user given a
+// keeps the user's failures and known browsers, and a new user given a
 // freed name inherits neither.
 func UserKey(id int64) Account {
 	key := binary.BigEndian.AppendUint64([]byte{flagUser}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
@@ -62,8 +61,8 @@ func UserKey(id int64) Account {
 // access.NormalizeUsername form, so every spelling of one name shares one
 // key. A refused input keys as its raw bytes capped at 256, apart from
 // every canonical name, so a refusal never escapes the account dimension.
-// Every key has the same fixed size, however long the username. No device
-// cookie is ever sealed for, or trusted on, a NameKey.
+// Every key has the same fixed size, however long the username. No
+// browser is known on a NameKey.
 func NameKey(username string) Account {
 	if canonical, err := access.NormalizeUsername(username); err == nil {
 		return accountOf(false, canonical)

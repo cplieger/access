@@ -1,5 +1,6 @@
 [
   "AuthenticationResponseJSON",
+  "BrowserView",
   "CeremonyResponse",
   "CodeRequest",
   "DeleteRequest",

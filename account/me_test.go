@@ -41,12 +41,12 @@ func TestMeLocks(t *testing.T) {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
 	p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
-	untrusted, _ := record(t, p.mem, p.svc, "alice@home", false)
+	untrusted, _ := record(t, p.mem, p.svc, "alice@home")
 	if me, err = p.svc.Me(t.Context(), localClient, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
 	want.PasskeyCount = 1
-	want.Locks = []account.MethodLock{{Method: access.MethodPassword, Untrusted: true}}
+	want.Locks = []access.Method{access.MethodPassword}
 	want.StepUp = []access.Method{}
 	if !methodsEqual(me.Methods, want) {
 		t.Errorf("Me.Methods with the untrusted context locked = %+v, want %+v", me.Methods, want)
@@ -57,15 +57,14 @@ func TestMeLocks(t *testing.T) {
 	if !slices.Equal(me.Methods.StepUp, []access.Method{access.MethodPassword}) {
 		t.Errorf("StepUp from a trusted device with the untrusted context locked = %v, want the password", me.Methods.StepUp)
 	}
-	seedLock(t, p.mem, p.svc, "alice@home", true, true)
+	setTries(t, p.mem, trusted.Device, access.BrowserFailures)
 	if me, err = p.svc.Me(t.Context(), trusted, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
-	want.Locks = []account.MethodLock{{Method: access.MethodPassword, Untrusted: true, Trusted: true}}
 	if !methodsEqual(me.Methods, want) {
-		t.Errorf("Me.Methods with both contexts locked = %+v, want %+v", me.Methods, want)
+		t.Errorf("Me.Methods with the password locked and the known browser ended = %+v, want %+v", me.Methods, want)
 	}
-	if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec != untrusted {
+	if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec != untrusted {
 		t.Errorf("record after Me = %+v, want %+v unchanged: Me writes nothing", rec, untrusted)
 	}
 	if got := p.events.all(); len(got) != signedIn {

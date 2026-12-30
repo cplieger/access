@@ -37,14 +37,14 @@ func TestLockReportedBySweep(t *testing.T) {
 		if got := p.events.all(); len(got) != 0 {
 			t.Fatalf("events before any sweep = %v, want none: OnEvent ran on the request path", got)
 		}
-		rec, _ := record(t, p.mem, p.svc, "alice@home", false)
+		rec, _ := record(t, p.mem, p.svc, "alice@home")
 		sweepFailures(t, p.svc)
 		locked := eventsOf(p.events, account.EventMethodLocked)
 		if len(locked) != 1 {
 			t.Fatalf("EventMethodLocked after the sweep = %v, want one, for alice only", locked)
 		}
 		ev := locked[0]
-		if ev.UserID != u.ID || ev.Trusted || ev.Method != access.MethodPassword || !ev.At.Equal(rec.LockedAt) || ev.Actor != (account.EventActor{}) {
+		if ev.UserID != u.ID || ev.Method != access.MethodPassword || !ev.At.Equal(rec.LockedAt) || ev.Actor != (account.EventActor{}) {
 			t.Errorf("EventMethodLocked = %+v, want alice's untrusted password lock at %v with no actor", ev, rec.LockedAt)
 		}
 		sweepFailures(t, p.svc)
@@ -142,11 +142,11 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 		t.Errorf("events (sweep between count and success %t) = %v, want %v", swept, kinds, want)
 	}
 	if re := eventsOf(p.events, account.EventMethodReenabled); swept && len(re) == 1 {
-		if re[0].UserID != u.ID || re[0].Trusted || re[0].Actor.SessionID != in.Session.ID {
+		if re[0].UserID != u.ID || re[0].Actor.SessionID != in.Session.ID {
 			t.Errorf("EventMethodReenabled = %+v, want alice's untrusted password with the new session as actor", re[0])
 		}
 	}
-	if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+	if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 		t.Errorf("the lock the right 100th attempt set survived its success (swept %t)", swept)
 	}
 }
@@ -188,13 +188,13 @@ func TestFailureNames(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if rec, found := record(t, p.mem, other, "alice@home", false); found {
+		if rec, found := record(t, p.mem, other, "alice@home"); found {
 			t.Errorf("a Service under another key reads %+v, want no record", rec)
 		}
 		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: access.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
-		if rec, _ := record(t, p.mem, other, "alice@home", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, other, "alice@home"); rec.Count != 1 {
 			t.Errorf("the other key's count = %d, want 1", rec.Count)
 		}
 	})
@@ -206,7 +206,7 @@ func TestFailureNames(t *testing.T) {
 		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob@home", Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
 		}
-		if rec, found := record(t, p.mem, p.svc, "bob@home", false); found {
+		if rec, found := record(t, p.mem, p.svc, "bob@home"); found {
 			t.Errorf("bob's record after his creation = %+v, want none", rec)
 		}
 	})
@@ -223,7 +223,7 @@ func TestFailureNames(t *testing.T) {
 		}
 		sweepFailures(t, p.svc)
 		for name, want := range map[string]bool{"ghost": false, "carol@home": false, "dave@home": true} {
-			if _, found := record(t, p.mem, p.svc, name, false); found != want {
+			if _, found := record(t, p.mem, p.svc, name); found != want {
 				t.Errorf("%s's record after the sweep: found %t, want %t", name, found, want)
 			}
 		}
@@ -260,7 +260,7 @@ func TestSweepVersusCreate(t *testing.T) {
 					close(release)
 					synctest.Wait()
 				}
-				if rec, _ := record(t, p.mem, p.svc, "xavier@home", false); rec.Count != 1 {
+				if rec, _ := record(t, p.mem, p.svc, "xavier@home"); rec.Count != 1 {
 					t.Errorf("xavier's count after %s = %d, want 1", order, rec.Count)
 				}
 			})

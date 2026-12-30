@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -148,7 +149,8 @@ func awaits(entry *pending, found bool, next Next, m access.Method) bool {
 // still the one step 1 left, and the stored mode not keeping it dormant.
 // A ticket of temporary-password origin also needs PasswordHash zero, no
 // live temporary password, since step 1 spent it, and the RecoveryGeneration
-// it was minted under, and so does a NextEnrol ticket a password alone minted. Whoever
+// it was minted under. A NextEnrol ticket a password alone minted needs step 1's
+// browser to be one that may still enrol (enrolsIn). Whoever
 // gave the temporary password may still give it (temporaryGivenIn). Any
 // miss ends the ticket as a refused
 // access.ErrTokenInvalid.
@@ -159,8 +161,10 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		return nil, err
 	case !found || !u.Enabled || u.PasswordHash.Key() != entry.ticket.digest:
 		return nil, refuse(access.ErrTokenInvalid)
-	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && entry.ticket.recovered == (access.HashKey{}) && u.RecoveryGeneration != entry.user.RecoveryGeneration:
-		return nil, refuse(access.ErrTokenInvalid) // its browser may no longer bind a first factor (knownFor)
+	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && entry.ticket.recovered == (access.HashKey{}):
+		if enrolling, err := s.enrolsIn(ctx, tx, entry.ticket.binding.Browser(), u); err != nil || !enrolling {
+			return nil, cmp.Or(err, refuse(access.ErrTokenInvalid)) // forgotten, ended or before a reset since step 1
+		}
 	}
 	if !entry.ticket.temporary.IsZero() {
 		if err := s.recoveryGoesOnIn(ctx, tx, &entry.ticket, u); err != nil {
@@ -188,11 +192,15 @@ func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *acc
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the request's device cookie under the
-// ticket's binding, so only a cookie of step 1's device is trusted.
-func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) {
+// ticket's user (accountKey) and the browser it comes from under the ticket's
+// binding, so only step 1's own counts as a known one.
+func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) func() (*ratelimit.Reservation, error) {
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: c.Device, Binding: entry.ticket.binding})
+		browser, err := s.knownTo(ctx, c, entry.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Browser: browser, Binding: entry.ticket.binding})
 	}
 }
 
@@ -220,7 +228,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			ch = s.newCodeCheck(&entry.user, code)
@@ -364,7 +372,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error
