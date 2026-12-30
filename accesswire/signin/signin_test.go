@@ -326,9 +326,15 @@ func TestFactors(t *testing.T) {
 	}
 
 	both := map[string]any{"second_factor": true, "owner_passwords_only": true}
-	if got, _ := w.save(t, at(home), "/factors", both); got.code != http.StatusBadRequest || !strings.Contains(got.raw, `{"path":"value.second_factor","code":"factors_owner_needs_one"`) {
-		t.Errorf("a second factor for everybody while the owner has none = %d %s, want factors_owner_needs_one", got.code, got.raw)
+	refused := func(why, code string) {
+		t.Helper()
+		if got, _ := w.save(t, at(home), "/factors", both); got.code != http.StatusBadRequest || !strings.Contains(got.raw, `{"path":"value.second_factor","code":"`+code+`"`) {
+			t.Errorf("a second factor for everybody while %s = %d %s, want %s", why, got.code, got.raw, code)
+		}
 	}
+	refused("the owner has none", "factors_yours_first")
+	w.passkey(t, w.owner, "notes.example.org")
+	refused("the owner has none that works by a number", "factors_owner_needs_one")
 	w.update(t, func(ctx context.Context, tx account.Tx) error {
 		return tx.SetRecoveryCode(ctx, access.RecoveryCode{UserID: w.owner.ID, Hash: access.NewHash("code"), CreatedAt: time.Now()})
 	})

@@ -43,6 +43,8 @@ const (
 	// CodeOwnerNeedsFactor: an owner could not sign in any more under the second
 	// factor for everybody.
 	CodeOwnerNeedsFactor errcode.Code = "factors_owner_needs_one"
+	// CodeYoursFirst: the owner who saves has no second factor themselves.
+	CodeYoursFirst errcode.Code = "factors_yours_first"
 	// CodeSignInAgain warns that whoever signed in with a password alone is signed
 	// out.
 	CodeSignInAgain errcode.Code = "factors_sign_in_again"
@@ -61,6 +63,7 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodePasskeysStop:     "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
 		CodePeopleLockedOut:  "Give those people a password before the change, or a temporary one after it.",
 		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app or keep a recovery code first.",
+		CodeYoursFirst:       "Set up your own authenticator app or passkey first, then ask everybody for one.",
 		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
 		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it.",
 	} {
@@ -100,7 +103,7 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 			},
 			&settingsapi.Section[Factors, settingsapi.NoSecrets]{
 				Section: s.factors, Title: "How people sign in", Rule: c.factors,
-				Codes: []errcode.Code{CodeOwnerNeedsFactor}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
+				Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
 			},
 			&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 		}, s.cfg.Rows...),
@@ -190,6 +193,16 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 		return err
 	}
 	in := accessdb.In(tx)
+	if now.SecondFactor && !old.SecondFactor {
+		p, _ := accesswire.Principal(ctx)
+		if err := c.accounts.CheckSecondFactorReady(ctx, in, p); errors.Is(err, account.ErrEnableWithoutSecondFactor) {
+			f.Refuse("second_factor", CodeYoursFirst, "second_factor")
+			return nil
+		} else if err != nil {
+			return err
+		}
+		f.Warn(CodeSignInAgain)
+	}
 	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {
 		if e, is := errors.AsType[*account.RulesError](refused); !is || !now.SecondFactor || old.SecondFactor || e.Field != "RequireSecondFactor" {
 			return refused
@@ -200,9 +213,6 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	takes, err := c.accounts.RulesImpact(ctx, in, rules)
 	if err != nil {
 		return err
-	}
-	if now.SecondFactor && !old.SecondFactor {
-		f.Warn(CodeSignInAgain)
 	}
 	f.WarnCount(CodeNoOtherWayIn, takes.LockedOut)
 	return nil

@@ -1,6 +1,6 @@
 # The settings of the sign-in
 
-The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, and how long somebody stays signed in. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
+The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, and how long somebody stays signed in. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
 
 ## What a person does
 
@@ -36,7 +36,7 @@ accounts, err := account.New(ctx, account.Config{
 adapter, err := set.Adapter(accounts) // for the Adapters of your table
 ```
 
-- **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty: they follow from the address.
+- **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It returns at once, since the answer to a save waits for it: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
@@ -48,9 +48,9 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 
 | Call | Address | What it does |
 | --- | --- | --- |
-| `signin.address.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
-| `signin.address.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
-| `signin.address.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
+| `signin.address.get`, `signin.factors.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/factors`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
+| `signin.address.save`, `signin.factors.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/factors`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
+| `signin.address.save.check`, `signin.factors.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/factors/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values are saved and the app could not go by them yet: send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
 
@@ -58,6 +58,10 @@ The other calls of a set, such as its history, are those of [`settingsapi`](http
 
 ```json
 { "value": { "address": "https://notes.example.org", "aliases": ["https://notes.home.example"] } }
+```
+
+```json
+{ "value": { "second_factor": true, "owner_passwords_only": false } }
 ```
 
 ```json
@@ -80,6 +84,19 @@ An address is saved only from the page it names. The browser of an owner has jus
 
 A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in. The `count` of each says how many.
 
+## What people need to sign in
+
+`second_factor` asks everybody for a second factor, and `owner_passwords_only` leaves passwords to the owners ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). The first is on in a new app and the second is off, so the first setup asks the owner for an authenticator app.
+
+| Code | Kind | When | What helps |
+| --- | --- | --- | --- |
+| `factors_yours_first` | Refused at the field | The owner who turns the second factor on has none | Set up your own authenticator app or passkey first |
+| `factors_owner_needs_one` | Refused at the field | An owner has neither an authenticator app nor a recovery code. A passkey does not work at a number, which is the owners' way in when the proxy or the provider is down | Each owner sets one up first |
+| `factors_sign_in_again` | Warning | The second factor is turned on | Whoever signed in with a password alone signs in once more |
+| `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and passwords are left to the owners | A passkey before the change, or a temporary password after it, which leads to one |
+
+While `second_factor` is off, show every admin that the app belongs into the home network alone.
+
 ## From the server
 
 A home whose router cannot reach its own public name never opens the app by its address. The command `set-address` saves it there ([Commands on the server](server-commands.md)):
@@ -95,7 +112,7 @@ accessadmin.Config{
 
 ## Backups
 
-Address and times belong to the installation. A backup that is restored, or a file that is imported, changes neither. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
+All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
 
 ## When the settings cannot be read
 
