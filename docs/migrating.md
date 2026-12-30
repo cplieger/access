@@ -20,7 +20,7 @@ The provider takes the place of the app's own sign-in, its second factor include
 
 1. **Take out what is gone:** `Rules.OIDCMultiFactor`, `account.ErrOIDCMultiFactorUnset`, `account.ErrOIDCAssurance`, `account.CauseMultiFactorUnset`, and the reasons `oidc_multi_factor_unset` and `oidc_assurance`, also in the browser client (`accesshttp.ReasonOIDCMultiFactorUnset`, `accesshttp.ReasonOIDCAssurance`). A setting of your app for the claim goes with them. `CheckRules` refuses no save for want of a claim.
 2. **Single sign-on answers no `auth_second_factor_required` any more:** not the callback, and not `authOIDCCreatePending`, `authOIDCLinkPending` and `authOIDCLinkByAdmin`.
-3. **Turning the second factor on ends no session that came through single sign-on.** `access.Session.MultiFactor` is true for each of them. One that is stored from before keeps what it says and ends when you turn the rule on, so the person signs in once more.
+3. **Turning the second factor on ends no session that single sign-on makes from now on.** `access.Session.MultiFactor` is true for each of them. A session stored from before keeps what it says, so one without the proof ends when you turn the rule on, and the person signs in once more. A step-up changes the mark of no session.
 4. **A new owner, and a way to sign in that is taken away, are decided by the rules of that moment.** `SetOwner`, `UpdateUser`, `UnlinkOIDC`, `AdminUnlinkOIDC`, `RemovePassword`, `RemoveTOTP`, `RemovePasskey` and `ResetSecondFactor` read `Config.Rules` again inside their write, with its `Tx`. Before, two changes at the same moment could leave somebody without a way in.
 
 ## The security log is sorted as every list of httpwire is
