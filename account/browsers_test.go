@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -255,6 +256,56 @@ func TestTheOldestBrowserMakesRoom(t *testing.T) {
 	gone(24)
 	if browserOf(t, p.mem, in.DeviceCookie) != nil || browserOf(t, p.mem, theirs) == nil {
 		t.Error("the browser with a single sign-in stays, or somebody else's is missing")
+	}
+}
+
+// A code that waited while other tries ended its browser is compared no more.
+func TestACodeAfterTheTenthFailureIsNotCompared(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: manyTries, edit: noTick})
+	secret := sealTOTP(t, f.mem, f.sealer, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword))
+	now := time.Now()
+	f.at.Store(&now)
+	c := clientAt(1)
+	c.Device = f.knownDevice("alice@home")
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	fs.beforeUpdate = func(context.Context, int) {
+		fs.beforeUpdate = nil
+		setTries(t, f.mem, c.Device, access.BrowserFailures)
+	}
+	if in, err := f.svc.SignInWithCode(t.Context(), c, ticket, codeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+		t.Errorf("the right code on a browser that has ended = %+v, %v; want ReasonCodeInvalid", in, err)
+	}
+	if ss := sessionsOf(t, f.mem, browserOf(t, f.mem, c.Device).UserID); len(ss) != 0 {
+		t.Errorf("sessions = %d, want none", len(ss))
+	}
+}
+
+// A name that somebody else holds by the time a try is counted is compared as
+// nobody's, also on the browser of whoever held it before.
+func TestARenameUnderWayComparesWithNobody(t *testing.T) {
+	t.Parallel()
+	var hk armed
+	p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{Admitted: hk.hook}})
+	alice, bob := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword), passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
+	c := clientAt(1)
+	c.Device = knownCookie(t, p.mem, alice)
+	hk.arm(func(context.Context) {
+		hk.disarm()
+		alice.Username, bob.Username = "alice2@home", "alice@home"
+		for _, u := range []*access.User{alice, bob} {
+			if err := p.mem.UpdateUser(t.Context(), u); err != nil {
+				t.Errorf("UpdateUser: %v", err)
+			}
+		}
+	})
+	if in, err := p.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("a sign-in whose name went to somebody else = %+v, %v; want ErrInvalidCredentials", in.User, err)
+	}
+	if got := triesOn(t, p.mem, c.Device); got != 0 {
+		t.Errorf("tries on alice's browser = %d, want none", got)
 	}
 }
 
