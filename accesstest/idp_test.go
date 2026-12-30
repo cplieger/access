@@ -229,7 +229,7 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims wiring.OIDCClai
 		r.AddCookie(c)
 	}
 	q := callback.Query()
-	_, claims, err = set.Finish(httptest.NewRecorder(), r, session, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
+	_, claims, err = set.Finish(httptest.NewRecorder(), r, session, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}, nil)
 	return claims, callback, err
 }
 

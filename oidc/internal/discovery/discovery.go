@@ -27,6 +27,9 @@ type Document struct {
 	AuthorizationEndpoint string
 	TokenEndpoint         string
 	JWKSURI               string
+	// UserInfoEndpoint is empty when the document names none: the member only
+	// recommends (Discovery 1.0 §3).
+	UserInfoEndpoint string
 	// Algs is the provider's set of accepted rows, distinct and never empty.
 	Algs []jwk.Alg
 	// Scopes is scopes_supported, nil when it is absent or no list of
@@ -75,6 +78,13 @@ func Parse(issuer string, data []byte) (Document, error) {
 			return Document{}, fmt.Errorf("%w: %s must be an absolute https URL with a host and no userinfo", ErrDocument, e.name)
 		}
 		*e.dst = raw
+	}
+	if v, named := m["userinfo_endpoint"]; named && v.Kind() != 'n' {
+		raw, ok := jsonmember.String(v)
+		if !ok || !endpointAllowed(raw, loopbackIssuer) {
+			return Document{}, fmt.Errorf("%w: userinfo_endpoint must be an absolute https URL with a host and no userinfo", ErrDocument)
+		}
+		d.UserInfoEndpoint = raw
 	}
 	if err = checkAuthorizationQuery(d.AuthorizationEndpoint); err != nil {
 		return Document{}, fmt.Errorf("%w: %w", ErrDocument, err)
@@ -138,12 +148,13 @@ func algs(m map[string]jsontext.Value) ([]jwk.Alg, error) {
 }
 
 // endpointAllowed is the https rule. url.Parse reports "https:///token"
-// and the opaque "https:idp.example/token" as https URLs with no host,
-// hence the Host check; userinfo is refused before the loopback rule
-// (Authlib CVE-2026-114614).
+// and the opaque "https:idp.example/token" as https URLs with no host, and
+// "https://:443/token" as one with a port alone, hence the Hostname check;
+// userinfo is refused before the loopback rule (Authlib CVE-2026-114614), and
+// so is a fragment, which no request carries (RFC 6749 §3.1, §3.2).
 func endpointAllowed(raw string, loopbackIssuer bool) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil {
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") {
 		return false
 	}
 	return u.Scheme == "https" || u.Scheme == "http" && loopbackIssuer && LoopbackHost(u.Hostname())
