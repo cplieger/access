@@ -11,7 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 )
 
