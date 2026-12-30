@@ -585,10 +585,6 @@ func (t *memTx) deleteUserBrowsers(userID int64) []string {
 	return ids
 }
 
-func (t *memTx) DeleteUserBrowsers(_ context.Context, userID int64) ([]string, error) {
-	return t.deleteUserBrowsers(userID), nil
-}
-
 func (t *memTx) EndedBrowsers(_ context.Context, now time.Time, limit int) ([]access.Browser, error) {
 	if limit < 1 {
 		return nil, errLimit

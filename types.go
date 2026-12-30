@@ -203,6 +203,7 @@ type Browser struct {
 	// gives it another.
 	TokenHash Hash   `json:"-"`
 	UserAgent string // of its last sign-in, sanitised and capped as a session's
+	LastIP    string // of its last sign-in, as a session's
 	UserID    int64
 	// Generation is its user's [User.RecoveryGeneration] at its last sign-in:
 	// after a reset it is a new browser for binding a first second factor.

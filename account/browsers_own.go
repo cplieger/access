@@ -83,7 +83,8 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 			return forgetErr
 		}
 		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ended, Actor: eventActor(As(p))})
-		if own = slices.Contains(ended, p.SessionID); own { // as a sign-out: whoever leaves takes nothing back
+		own = slices.Contains(ended, p.SessionID)
+		if len(ended) == 0 || own && len(ended) == 1 { // as a sign-out: whoever leaves takes nothing back
 			return nil
 		}
 		return endOwnGrantsIn(ctx, tx, ref.UserID)

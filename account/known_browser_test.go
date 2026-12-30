@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -72,8 +73,8 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 			if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 				t.Errorf("alice's cookie typing %s = %v, want the IP's refusal", typed, err)
 			}
-			if names := callNames(fs.recorded()); !slices.Equal(names, ownReads) {
-				t.Errorf("store calls = %v, want the cookie's own %v alone", names, ownReads)
+			if names := callNames(fs.recorded()); len(names) != 0 {
+				t.Errorf("store calls = %v, want none: a full IP ends the request before its cookie is looked up", names)
 			}
 		})
 	}
@@ -128,12 +129,11 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 	})
 }
 
-// TestKnownWindowIsOneForAllBrowsers pins the window an account's known
-// browsers share: a password try from any of them takes one of its places,
-// right or wrong, once its cookie and the typed name match. Past it a try is a
-// new browser's, under the limits and the record of those; another account
-// keeps its own window.
-func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
+// TestEachKnownBrowserHasItsOwnWindow pins the window of a known browser: each
+// password try from it takes one of its places, right or wrong, once its cookie
+// and the typed name match. Past it a try is a new browser's, under the limits
+// and the record of those; every other browser keeps its own.
+func TestEachKnownBrowserHasItsOwnWindow(t *testing.T) {
 	t.Parallel()
 	const limit = 3
 	setup := func(t *testing.T, edit func(*ratelimit.Config)) (*pwFixture, *faultStore, *access.User) {
@@ -159,27 +159,32 @@ func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
 			t.Fatalf("a wrong password for %s = %v, want ErrInvalidCredentials", username, err)
 		}
 	}
-	t.Run("every_browser_and_every_answer", func(t *testing.T) {
+	signIn := func(t *testing.T, p *pwFixture, c *account.Client) {
+		t.Helper()
+		in, err := p.login(t.Context(), *c, "alice@home", goodPassword)
+		if err != nil {
+			t.Fatalf("alice's known browser = %v, want a sign-in", err)
+		}
+		c.Device = in.DeviceCookie
+	}
+	t.Run("every_answer_takes_a_place", func(t *testing.T) {
 		t.Parallel()
 		p, _, alice := setup(t, nil)
-		bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
-		for i := range 2 {
-			if _, err := p.login(t.Context(), browser(t, p, i, alice), "alice@home", goodPassword); err != nil {
-				t.Fatalf("alice's browser %d = %v, want a sign-in", i, err)
-			}
+		c, other := browser(t, p, 1, alice), browser(t, p, 2, alice)
+		signIn(t, p, &c)
+		signIn(t, p, &c)
+		wrong(t, p, c, "alice@home")
+		if got := triesOn(t, p.mem, c.Device); got != 1 {
+			t.Errorf("tries on the browser = %d, want its one failure", got)
 		}
-		third := browser(t, p, 2, alice)
-		wrong(t, p, third, "alice@home")
-		if got := triesOn(t, p.mem, third.Device); got != 1 {
-			t.Errorf("tries on alice's third browser = %d, want its one failure", got)
+		wrong(t, p, c, "alice@home")
+		if got := triesOn(t, p.mem, c.Device); got != 1 {
+			t.Errorf("tries on the browser past its window = %d, want the 1 from before", got)
 		}
-		fourth := browser(t, p, 3, alice)
-		wrong(t, p, fourth, "alice@home")
-		requireNewBrowsersFailure(t, p, "alice@home", fourth.Device)
-		own := browser(t, p, 4, bob)
-		wrong(t, p, own, "bob@home")
-		if got := triesOn(t, p.mem, own.Device); got != 1 {
-			t.Errorf("tries on bob's browser after alice's window filled = %d, want 1", got)
+		requireNewBrowsersFailure(t, p, "alice@home", other.Device)
+		wrong(t, p, other, "alice@home")
+		if got := triesOn(t, p.mem, other.Device); got != 1 {
+			t.Errorf("tries on her other browser once the first one's window is full = %d, want 1", got)
 		}
 	})
 	t.Run("a_cookie_that_does_not_match_takes_no_place", func(t *testing.T) {
@@ -194,7 +199,7 @@ func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
 		}
 		wrong(t, p, c, "alice@home")
 		if got := triesOn(t, p.mem, c.Device); got != 1 {
-			t.Errorf("tries on alice's browser = %d, want 1: somebody else's sign-ins filled her window", got)
+			t.Errorf("tries on alice's browser = %d, want 1: somebody else's sign-ins filled its window", got)
 		}
 	})
 	t.Run("a_cookie_of_no_browser_reads_once_a_token", func(t *testing.T) {
@@ -233,23 +238,24 @@ func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
 			c.IP = ratelimit.Rate{Limit: 1, Window: time.Hour}
 			c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 		})
+		past := browser(t, p, 10, alice)
 		for i := range limit {
-			if _, err := p.login(t.Context(), browser(t, p, 10+i, alice), "alice@home", goodPassword); err != nil {
-				t.Fatalf("alice's browser %d = %v, want a sign-in", i, err)
-			}
+			past.Peer = clientAt(10 + i).Peer
+			signIn(t, p, &past)
 		}
 		wrong(t, p, clientAt(20), "carol@home")
-		past := browser(t, p, 20, alice)
+		past.Peer = clientAt(20).Peer
 		fs.resetRecord()
 		_, err := p.login(t.Context(), past, "alice@home", goodPassword)
 		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 			t.Errorf("a try past the window from a full IP = %v, want the IP's refusal", err)
 		}
-		if names := callNames(fs.recorded()); !slices.Equal(names, ownReads) {
-			t.Errorf("a try past the window from a full IP made the store calls %v, want the cookie's %v alone", names, ownReads)
+		if names := callNames(fs.recorded()); len(names) != 0 {
+			t.Errorf("a try past the window from a full IP made the store calls %v, want none", names)
 		}
 		wrong(t, p, clientAt(21), "alice@home")
-		_, err = p.login(t.Context(), browser(t, p, 22, alice), "alice@home", goodPassword)
+		past.Peer = clientAt(22).Peer
+		_, err = p.login(t.Context(), past, "alice@home", goodPassword)
 		if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
 			t.Errorf("a try past the window on a full account window = %v (reason %q), want the masked answer", err, failreason.Of(err))
 		}
@@ -496,4 +502,120 @@ func TestPasskeySecondStepKeepsStepOnesBrowser(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A ticket to bind the first second factor rests on step 1's browser until the
+// write that binds it: one that is forgotten, or ends, in between binds none.
+func TestAnEndedBrowserBindsNoFirstFactor(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(t *testing.T, f *sfFixture, cookie access.Secret){
+		"forgotten": func(t *testing.T, f *sfFixture, cookie access.Secret) {
+			t.Helper()
+			b := browserOf(t, f.mem, cookie)
+			if err := accesstest.Direct(f.mem).DeleteBrowser(t.Context(), access.BrowserRef{ID: b.ID, UserID: b.UserID}); err != nil {
+				t.Fatalf("DeleteBrowser: %v", err)
+			}
+		},
+		"ten_failures": func(t *testing.T, f *sfFixture, cookie access.Secret) {
+			t.Helper()
+			setTries(t, f.mem, cookie, access.BrowserFailures)
+		},
+		"not_at_all": func(*testing.T, *sfFixture, access.Secret) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(true), pwOptions{})
+			mustOwner(t, f.mem, "root@home")
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+			c := clientAt(1)
+			c.Device = f.knownDevice("alice@home")
+			out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
+			ticket := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+			e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
+			if err != nil {
+				t.Fatalf("PendingTOTPBegin = %v", err)
+			}
+			end(t, f, c.Device)
+			_, err = f.svc.PendingTOTPFinish(t.Context(), c, ticket, codeAt(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text}), f.now()))
+			_, bound := totpRecord(t, f.mem, u.ID)
+			if name == "not_at_all" {
+				if err != nil || !bound {
+					t.Errorf("PendingTOTPFinish = %v, bound %t; want the factor bound", err, bound)
+				}
+				return
+			}
+			if !errors.Is(err, access.ErrTokenInvalid) || bound {
+				t.Errorf("PendingTOTPFinish = %v, bound %t; want ErrTokenInvalid and nothing bound", err, bound)
+			}
+		})
+	}
+}
+
+// A copy of a browser's cookie is worth nothing once its person has signed in
+// there, also for a try the copy had begun before that.
+func TestATryUnderWayEndsWithItsToken(t *testing.T) {
+	t.Parallel()
+	for name, password := range map[string]string{"wrong": wrongPassword, "right": goodPassword} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var hk armed
+			p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{Admitted: hk.hook}})
+			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+			c := clientAt(1)
+			c.Device = knownCookie(t, p.mem, u)
+			var next access.Secret
+			hk.arm(func(context.Context) {
+				hk.disarm()
+				next = nextCookie(t, p.mem, c.Device)
+			})
+			if in, err := p.login(t.Context(), c, "alice@home", password); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("a try whose token ended before it was counted = %+v, %v; want ErrInvalidCredentials", in.User, err)
+			}
+			if next.IsZero() {
+				t.Fatal("fixture: the hook never ran")
+			}
+			if got := triesOn(t, p.mem, next); got != 0 {
+				t.Errorf("tries on the browser with its next token = %d, want none", got)
+			}
+		})
+	}
+}
+
+// anyBrowser is a store that answers every token with one browser, as one that
+// compares hashes loosely would.
+type anyBrowser struct {
+	account.Store
+	b *access.Browser
+}
+
+func (s anyBrowser) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(anyBrowserTx{tx, s.b}) })
+}
+
+func (s anyBrowser) Update(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(anyBrowserTx{tx, s.b}) })
+}
+
+type anyBrowserTx struct {
+	account.Tx
+	b *access.Browser
+}
+
+func (t anyBrowserTx) BrowserByHash(context.Context, access.Hash) (access.Browser, bool, error) {
+	return *t.b, true, nil
+}
+
+func TestAStoresWrongBrowserIsNobodys(t *testing.T) {
+	t.Parallel()
+	var b access.Browser
+	p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Store = anyBrowser{c.Store, &b} }})
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	cookie := knownCookie(t, p.mem, u)
+	b = *browserOf(t, p.mem, cookie)
+	c := clientAt(1)
+	c.Device = account.NewBrowserToken()
+	if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("a wrong password = %v, want ErrInvalidCredentials", err)
+	}
+	requireNewBrowsersFailure(t, p, "alice@home", cookie)
 }

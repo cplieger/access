@@ -1031,16 +1031,16 @@ func TestPrune(t *testing.T) {
 	if err := l.Request(stale.IP); err != nil {
 		t.Fatal(err)
 	}
-	known := func(id int64) {
+	known := func(id string) {
 		if !l.Known(id) {
-			t.Fatalf("Known(%d) = false", id)
+			t.Fatalf("Known(%s) = false", id)
 		}
 	}
-	known(6)
+	known("b6")
 	clk.advance(time.Hour)
 	fresh := Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(7)}
 	admit(t, l, fresh).Fail()
-	known(7)
+	known("b7")
 	l.pruneAll()
 	l.requestMu.Lock()
 	if len(l.request.windows) != 0 {
@@ -1061,7 +1061,7 @@ func TestPrune(t *testing.T) {
 	if len(l.account.windows) != 1 {
 		t.Errorf("tracking %d accounts, want 1", len(l.account.windows))
 	}
-	if _, ok := l.known.windows[7]; !ok || len(l.known.windows) != 1 {
+	if _, ok := l.known.windows["b7"]; !ok || len(l.known.windows) != 1 {
 		t.Errorf("tracking %d Known windows, want user 7's alone", len(l.known.windows))
 	}
 }
@@ -1269,9 +1269,9 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 			t.Fatalf("Request %d: %v", i, err)
 		}
 	}
-	for _, id := range []int64{3, 4} {
+	for _, id := range []string{"b3", "b4"} {
 		if !l.Known(id) {
-			t.Fatalf("Known(%d) = false", id)
+			t.Fatalf("Known(%s) = false", id)
 		}
 	}
 	l.tick()

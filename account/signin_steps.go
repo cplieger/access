@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -148,7 +149,8 @@ func awaits(entry *pending, found bool, next Next, m access.Method) bool {
 // still the one step 1 left, and the stored mode not keeping it dormant.
 // A ticket of temporary-password origin also needs PasswordHash zero, no
 // live temporary password, since step 1 spent it, and the RecoveryGeneration
-// it was minted under, and so does a NextEnrol ticket a password alone minted. Whoever
+// it was minted under. A NextEnrol ticket a password alone minted needs step 1's
+// browser to be one that may still enrol (enrolsIn). Whoever
 // gave the temporary password may still give it (temporaryGivenIn). Any
 // miss ends the ticket as a refused
 // access.ErrTokenInvalid.
@@ -159,8 +161,10 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		return nil, err
 	case !found || !u.Enabled || u.PasswordHash.Key() != entry.ticket.digest:
 		return nil, refuse(access.ErrTokenInvalid)
-	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && entry.ticket.recovered == (access.HashKey{}) && u.RecoveryGeneration != entry.user.RecoveryGeneration:
-		return nil, refuse(access.ErrTokenInvalid) // its browser may no longer bind a first factor (knownFor)
+	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && entry.ticket.recovered == (access.HashKey{}):
+		if enrolling, err := s.enrolsIn(ctx, tx, entry.ticket.binding.Browser(), u); err != nil || !enrolling {
+			return nil, cmp.Or(err, refuse(access.ErrTokenInvalid)) // forgotten, ended or before a reset since step 1
+		}
 	}
 	if !entry.ticket.temporary.IsZero() {
 		if err := s.recoveryGoesOnIn(ctx, tx, &entry.ticket, u); err != nil {
@@ -234,7 +238,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 				return userErr
 			}
 			var countErr error
-			m, countErr = s.countCode(ctx, res, &ch)
+			m, countErr = s.countCode(ctx, res, c, &ch)
 			return countErr
 		},
 		in: func(tx Tx) (*access.User, error) {

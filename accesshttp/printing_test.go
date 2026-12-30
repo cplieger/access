@@ -101,7 +101,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The user handle a passkey ceremony sends to every authenticator.
 			"access.User.WebAuthnHandle",
 			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
-			"access.Session.LastIP", "access.Session.BrowserID", "access.Browser.ID", "access.Browser.UserAgent", "access.Session.UserAgent",
+			"access.Session.LastIP", "access.Session.BrowserID", "access.Browser.ID", "access.Browser.UserAgent", "access.Browser.LastIP", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Rights",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
 			"access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.OneTimeToken.ID",

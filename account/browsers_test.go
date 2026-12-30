@@ -167,11 +167,26 @@ func TestOneBrowserKnowsSeveralPeople(t *testing.T) {
 	if list := browsers("alice@home"); list[0].Failures != 1 || browsers("bob@home")[0].Failures != 0 {
 		t.Errorf("tries on alice's browser = %d, want her one, and none on bob's", list[0].Failures)
 	}
+	// Her tokens that ended take no place in the cookie, or bob would lose his.
+	for range 3 {
+		b := browsers("alice@home")[0]
+		if err := accesstest.Direct(p.mem).DeleteBrowser(t.Context(), access.BrowserRef{ID: b.ID, UserID: b.UserID}); err != nil {
+			t.Fatalf("DeleteBrowser: %v", err)
+		}
+		signIn("alice@home")
+	}
+	signIn("bob@home")
+	if got := len(browsers("bob@home")); got != 1 {
+		t.Errorf("bob has %d browsers after alice forgot hers three times, want 1", got)
+	}
 	// The cookie has room for four: the fifth takes the place of whoever was away longest.
 	signIn("erin@home")
-	signIn("alice@home")
-	if got := len(browsers("alice@home")); got != 2 {
-		t.Errorf("alice has %d browsers once four others signed in after her, want a new one beside the old", got)
+	for _, name := range []string{"dave@home", "carol@home"} {
+		before := len(browsers(name))
+		signIn(name)
+		if gone := len(browsers(name)) > before; gone != (name == "carol@home") {
+			t.Errorf("%s was a new browser: %t; want carol's token gone alone", name, gone)
+		}
 	}
 }
 

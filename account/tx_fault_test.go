@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -20,6 +21,7 @@ import (
 type storeState struct {
 	users    []access.User
 	sessions []access.Session
+	browsers []access.Browser
 	passkeys []access.PasskeyCredential
 	totps    []access.TOTP
 	keys     []access.Key
@@ -56,6 +58,16 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 			st.hashes = append(st.hashes, revealed(s.TokenHash))
 			s.TokenHash = access.Hash{}
 			st.sessions = append(st.sessions, s)
+		}
+		bs, err := accesstest.Direct(w.mem).BrowsersByUserID(ctx, u.ID)
+		if err != nil {
+			t.Fatalf("BrowsersByUserID: %v", err)
+		}
+		slices.SortFunc(bs, func(a, b access.Browser) int { return cmp.Compare(a.ID, b.ID) })
+		for _, b := range bs {
+			st.hashes = append(st.hashes, revealed(b.TokenHash))
+			b.TokenHash = access.Hash{}
+			st.browsers = append(st.browsers, b)
 		}
 		st.passkeys = append(st.passkeys, passkeysOf(t, w.mem, u.ID)...)
 		if rec, found := totpRecord(t, w.mem, u.ID); found {
@@ -120,6 +132,7 @@ func stateDiff(a, b storeState) []string {
 	}
 	add("users", a.users, b.users)
 	add("sessions", a.sessions, b.sessions)
+	add("browsers", a.browsers, b.browsers)
 	add("passkeys", a.passkeys, b.passkeys)
 	add("totps", a.totps, b.totps)
 	add("keys", a.keys, b.keys)

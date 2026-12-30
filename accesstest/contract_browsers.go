@@ -3,6 +3,7 @@ package accesstest
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func newBrowser(userID int64, last time.Time) access.Browser {
 	id := fmt.Sprintf("%032x", fixtureSeq.Add(1))
 	return access.Browser{
 		FirstUsed: last, LastUsed: last, ID: id, UserID: userID,
-		TokenHash: access.NewHash(access.HexSHA256("browser " + id)), UserAgent: "Firefox", Generation: 1,
+		TokenHash: access.NewHash(access.HexSHA256("browser " + id)), UserAgent: "Firefox", LastIP: "192.0.2.1", Generation: 1,
 	}
 }
 
@@ -43,9 +44,16 @@ func browserIs(t *testing.T, s DirectStore, when string, hash access.Hash, want 
 		t.Fatalf("BrowserByHash: %v", err)
 	case found != (want != nil):
 		t.Errorf("rule 31: %s the hash finds a browser: %t", when, found)
-	case want != nil && (got.ID != want.ID || got.UserID != want.UserID || got.Failures != want.Failures || !got.TokenHash.Equal(want.TokenHash)):
+	case want != nil && !sameBrowser(got, *want):
 		t.Errorf("rule 31: %s the hash finds %+v, want %+v", when, got, *want)
 	}
+}
+
+// sameBrowser compares every field, the times as instants.
+func sameBrowser(a, b access.Browser) bool {
+	same := a.TokenHash.Equal(b.TokenHash) && a.FirstUsed.Equal(b.FirstUsed) && a.LastUsed.Equal(b.LastUsed)
+	a.TokenHash, a.FirstUsed, a.LastUsed = b.TokenHash, b.FirstUsed, b.LastUsed
+	return same && reflect.DeepEqual(a, b)
 }
 
 // browserHash: an update writes every field, and a changed hash is the only one
@@ -58,7 +66,8 @@ func (c *contract) browserHash(t *testing.T) {
 	b.Failures = 4
 	check(t, "UpdateBrowser", s.UpdateBrowser(ctx, b))
 	browserIs(t, s, "after a counted try", was, &b)
-	b.TokenHash, b.Failures, b.LastUsed = access.NewHash(access.HexSHA256("next")), 0, epoch.Add(time.Hour)
+	b.TokenHash, b.Failures, b.FirstUsed, b.LastUsed = access.NewHash(access.HexSHA256("next")), 0, epoch.Add(time.Minute), epoch.Add(time.Hour)
+	b.UserAgent, b.LastIP, b.Generation = "Safari", "192.0.2.9", 7
 	check(t, "UpdateBrowser", s.UpdateBrowser(ctx, b))
 	browserIs(t, s, "after a sign-in", b.TokenHash, &b)
 	browserIs(t, s, "after a sign-in, by the one before,", was, nil)
@@ -102,10 +111,8 @@ func (c *contract) browserScoping(t *testing.T) {
 	}
 	check(t, "DeleteBrowser", s.DeleteBrowser(ctx, access.BrowserRef{ID: a.ID, UserID: one.ID}))
 	browserIs(t, s, "once deleted", a.TokenHash, nil)
-	gone, err := s.DeleteUserBrowsers(ctx, one.ID)
-	if err != nil || !slices.Equal(gone, []string{b.ID}) {
-		t.Errorf("rule 31: DeleteUserBrowsers = %v, %v, want the one left", gone, err)
-	}
+	check(t, "DeleteUser", s.DeleteUser(ctx, one.ID))
+	browserIs(t, s, "once its user is deleted", b.TokenHash, nil)
 	browserIs(t, s, "another user's,", other.TokenHash, &other)
 }
 

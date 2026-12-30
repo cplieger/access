@@ -88,7 +88,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		return recoveryMatch{}, err
 	}
 	defer permit.end()
-	t := s.tallyOf(res, entry.user.ID, entry.user.Username, access.MethodRecoveryCode)
+	t := s.tallyOf(res, c, entry.user.ID, entry.user.Username, access.MethodRecoveryCode)
 	unconfirmed, err := s.countUpdate(ctx, &permit.counted, func(tx Tx) error {
 		var countErr error
 		m, countErr = s.countRecoveryIn(ctx, tx, entry, &t)

@@ -59,6 +59,7 @@ create table access_browsers(
 	hash       text not null unique,
 	user_id    integer not null references access_users(id) on delete cascade,
 	user_agent text not null,
+	last_ip    text not null,
 	first_used integer,
 	last_used  integer,
 	generation integer,

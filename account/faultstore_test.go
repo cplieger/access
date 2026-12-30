@@ -714,13 +714,6 @@ func (t *faultTx) DeleteBrowser(ctx context.Context, ref access.BrowserRef) erro
 	return t.inner.DeleteBrowser(ctx, ref)
 }
 
-func (t *faultTx) DeleteUserBrowsers(ctx context.Context, userID int64) ([]string, error) {
-	if err := t.s.write(ctx, t.update, "DeleteUserBrowsers", ""); err != nil {
-		return nil, err
-	}
-	return t.inner.DeleteUserBrowsers(ctx, userID)
-}
-
 func (t *faultTx) EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error) {
 	t.s.read(ctx, t.update, "EndedBrowsers", "")
 	return t.inner.EndedBrowsers(ctx, now, limit)

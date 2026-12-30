@@ -9,15 +9,19 @@ import (
 )
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
-// docs/configuration.md "Rate limiter" gives: a known browser (knownBrowser)
-// is keyed on its user without reading the typed name; any other request
-// goes on as a new one, its cookie set aside, through the IP check, the
-// anonymous hash permit and the name's one user read. A full account window
-// is masked (rule 1.7). It answers the user's ID, 0 for none, the known
-// browser that backs a protected compare (backing nothing for a new
-// one), and a new one's anonymous permit, which the caller releases.
+// docs/configuration.md "Rate limiter" gives. A full window of its address ends
+// it before anything is read. Then a known browser (knownBrowser) is keyed on
+// its user without reading the typed name; any other request goes on as a new
+// one, its cookie set aside, through the anonymous hash permit and the name's
+// one user read. A full account window is masked (rule 1.7). It answers the
+// user's ID, 0 for none, the known browser that backs a protected compare
+// (backing nothing for a new one), and a new one's anonymous permit, which the
+// caller releases.
 func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
 	ip := ratelimit.IPKey(c.IP())
+	if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
+		return nil, 0, nil, nil, ipErr
+	}
 	browser, err := s.knownBrowser(ctx, c, canonical)
 	if err != nil {
 		return nil, 0, nil, nil, err
@@ -25,9 +29,6 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (
 	u := browser.user
 	var held hashPermit
 	if u == nil {
-		if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
-			return nil, 0, nil, nil, ipErr
-		}
 		if held, err = s.hashes.anonymous(ctx); err != nil {
 			return nil, 0, nil, nil, err
 		}
@@ -60,7 +61,7 @@ type signedInOn struct {
 func (k signedInOn) backs() bool { return k.user != nil }
 
 // knownBrowser is the user of the known browser c comes from, when that user
-// holds canonical and is enabled and Limiter.Known has room for them, else
+// holds canonical and is enabled and Limiter.Known has room for it, else
 // none. It never reads the typed name, and a value that is no browser's token
 // costs no store read.
 func (s *Service) knownBrowser(ctx context.Context, c Client, canonical string) (signedInOn, error) {
@@ -77,7 +78,7 @@ func (s *Service) knownBrowser(ctx context.Context, c Client, canonical string) 
 		}
 		return signedInOn{}, nil
 	})
-	if err != nil || on.user == nil || !s.limiter.Known(on.user.ID) {
+	if err != nil || on.user == nil || !s.limiter.Known(on.id) {
 		return signedInOn{}, err
 	}
 	return on, nil
@@ -146,7 +147,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {
-			a = s.newAttempt(res, userID, canonical)
+			a = s.newAttempt(res, c, userID, canonical)
 			a.by, a.anonymous = known, anonymous
 			var lockErr error
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {

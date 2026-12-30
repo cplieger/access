@@ -37,10 +37,9 @@ func (readTx) DeleteUserSessions(context.Context, int64, string) ([]string, erro
 	return nil, errReadOnly
 }
 
-func (readTx) CreateBrowser(context.Context, access.Browser) error         { return errReadOnly }
-func (readTx) UpdateBrowser(context.Context, access.Browser) error         { return errReadOnly }
-func (readTx) DeleteBrowser(context.Context, access.BrowserRef) error      { return errReadOnly }
-func (readTx) DeleteUserBrowsers(context.Context, int64) ([]string, error) { return nil, errReadOnly }
+func (readTx) CreateBrowser(context.Context, access.Browser) error    { return errReadOnly }
+func (readTx) UpdateBrowser(context.Context, access.Browser) error    { return errReadOnly }
+func (readTx) DeleteBrowser(context.Context, access.BrowserRef) error { return errReadOnly }
 
 func (readTx) CreatePasskey(context.Context, *access.PasskeyCredential) error { return errReadOnly }
 func (readTx) UpdatePasskeyAfterLogin(context.Context, int64, []byte, access.PasskeyLoginUpdate) error {

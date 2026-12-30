@@ -754,8 +754,10 @@ type BrowserView struct {
 	LastUsed  time.Time `json:"last_used"`
 	ID        string    `json:"id"`
 	UserAgent string    `json:"user_agent,omitempty"`
-	SignedIn  bool      `json:"signed_in"`
-	Current   bool      `json:"current"`
+	// LastIP is where that one came from.
+	LastIP   string `json:"last_ip,omitempty"`
+	SignedIn bool   `json:"signed_in"`
+	Current  bool   `json:"current"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -1003,7 +1005,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 }
 
 func browserView(b *account.ListedBrowser) BrowserView {
-	return BrowserView{ID: b.ID, UserAgent: b.UserAgent, FirstUsed: b.FirstUsed, LastUsed: b.LastUsed, SignedIn: b.SignedIn, Current: b.Current}
+	return BrowserView{ID: b.ID, UserAgent: b.UserAgent, LastIP: b.LastIP, FirstUsed: b.FirstUsed, LastUsed: b.LastUsed, SignedIn: b.SignedIn, Current: b.Current}
 }
 
 // keyView is k at now without its hashes, counting its rights that count;

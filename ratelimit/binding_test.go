@@ -109,57 +109,57 @@ func TestAttemptBinding(t *testing.T) {
 	}
 }
 
-// TestKnown pins the one window all known browsers of a user share: it counts
+// TestKnown pins the window of each known browser: it counts
 // each sign-in, success or not, refuses past its limit without counting, and
 // frees one place at a time.
 func TestKnown(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
 	cfg.Known = Rate{Limit: 3, Window: time.Minute}
-	want := func(t *testing.T, l *Limiter, user int64, room bool) {
+	want := func(t *testing.T, l *Limiter, browser string, room bool) {
 		t.Helper()
-		if got := l.Known(user); got != room {
-			t.Fatalf("Known(%d) = %t, want %t", user, got, room)
+		if got := l.Known(browser); got != room {
+			t.Fatalf("Known(%s) = %t, want %t", browser, got, room)
 		}
 	}
-	t.Run("one window for each user", func(t *testing.T) {
+	t.Run("one window for each browser", func(t *testing.T) {
 		t.Parallel()
 		l, clk := newTest(t, cfg)
 		for range 3 {
-			want(t, l, 1, true)
+			want(t, l, "b1", true)
 			clk.advance(10 * time.Second)
 		}
-		want(t, l, 1, false)
-		want(t, l, 2, true)
+		want(t, l, "b1", false)
+		want(t, l, "b2", true)
 		clk.advance(29 * time.Second)
-		want(t, l, 1, false)
+		want(t, l, "b1", false)
 		clk.advance(time.Second)
-		want(t, l, 1, true)
-		want(t, l, 1, false)
+		want(t, l, "b1", true)
+		want(t, l, "b1", false)
 	})
 	t.Run("a refused one counts nothing", func(t *testing.T) {
 		t.Parallel()
 		l, clk := newTest(t, cfg)
 		for range 3 {
-			want(t, l, 1, true)
+			want(t, l, "b1", true)
 		}
 		clk.advance(30 * time.Second)
 		for range 5 {
-			want(t, l, 1, false)
+			want(t, l, "b1", false)
 		}
 		clk.advance(30 * time.Second)
 		for range 3 {
-			want(t, l, 1, true)
+			want(t, l, "b1", true)
 		}
 	})
 	t.Run("a sign-in forgives none of it", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
 		for range 3 {
-			want(t, l, 1, true)
+			want(t, l, "b1", true)
 			admit(t, l, knownAttempt("192.0.2.1", "b1")).Succeed()
 		}
-		want(t, l, 1, false)
+		want(t, l, "b1", false)
 	})
 	t.Run("concurrent ones admit exactly the limit", func(t *testing.T) {
 		t.Parallel()
@@ -168,7 +168,7 @@ func TestKnown(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 64 {
 			wg.Go(func() {
-				if l.Known(1) {
+				if l.Known("b1") {
 					admitted.Add(1)
 				}
 			})

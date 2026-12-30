@@ -127,23 +127,27 @@ type remembered struct {
 // computer that people share knows each of them. It never runs after that write:
 // a token given for a write that failed would be one nobody proved anything for.
 func (s *Service) rememberIn(ctx context.Context, tx Tx, c Client, u *access.User) (remembered, error) {
-	b, known, err := s.knownIn(ctx, tx, c, u.ID)
-	if err != nil {
-		return remembered{}, err
-	}
-	now, token, cookie := s.stamp(), newBrowserToken(), []string{}
+	var b access.Browser
+	token, known := newBrowserToken(), false
+	cookie := []string{token.Reveal()}
 	for _, t := range tokensOf(c) {
-		if !browserHash(t).Equal(b.TokenHash) {
+		row, live, err := s.browserByToken(ctx, tx, t)
+		switch {
+		case err != nil:
+			return remembered{}, err
+		case live && row.UserID == u.ID:
+			b, known = row, true
+		case live && len(cookie) < maxSharing:
 			cookie = append(cookie, t.Reveal())
 		}
 	}
-	cookie = append([]string{token.Reveal()}, cookie[:min(len(cookie), maxSharing-1)]...)
-	out := remembered{cookie: access.NewSecret(strings.Join(cookie, "."))}
+	now := s.stamp()
 	if !known {
 		b = access.Browser{ID: newID(), UserID: u.ID, FirstUsed: now}
 	}
-	b.TokenHash, b.UserAgent, b.LastUsed, b.Generation, b.Failures = browserHash(token), sanitizeUserAgent(c.UserAgent), now, u.RecoveryGeneration, 0
-	out.id = b.ID
+	b.TokenHash, b.UserAgent, b.LastIP = browserHash(token), sanitizeUserAgent(c.UserAgent), ipText(c)
+	b.LastUsed, b.Generation, b.Failures = now, u.RecoveryGeneration, 0
+	out := remembered{id: b.ID, cookie: access.NewSecret(strings.Join(cookie, "."))}
 	if known {
 		return out, tx.UpdateBrowser(ctx, b)
 	}
@@ -193,14 +197,19 @@ func newID() string {
 type tally struct {
 	ref     FailureRef
 	browser access.BrowserRef
+	// tokens are the request's. One of them is still the browser's when the try
+	// is counted (tryIn), and token is its hash.
+	tokens []access.Secret
+	token  access.Hash
 }
 
 // tallyOf is m's tally for res's attempt on the user whose ID is userID, or for
 // userID 0 on canonical, a name nobody has.
-func (s *Service) tallyOf(res *ratelimit.Reservation, userID int64, canonical string, m access.Method) tally {
+func (s *Service) tallyOf(res *ratelimit.Reservation, c Client, userID int64, canonical string, m access.Method) tally {
 	return tally{
 		ref:     FailureRef{Name: failureName(s.failureMAC(), userID, canonical), Method: m},
 		browser: access.BrowserRef{ID: res.Binding().Browser(), UserID: userID},
+		tokens:  tokensOf(c),
 	}
 }
 
@@ -208,14 +217,17 @@ func (t *tally) known() bool { return t.browser.ID != "" }
 
 // tryIn counts one try on t's known browser inside tx, before its secret is
 // compared. False, counting nothing, says that another try has just ended the
-// browser: this one is then no better than a new browser's, and the next one is
-// counted as such.
+// browser, or a completed sign-in there its token: this one is then no better
+// than a new browser's, and the next one is counted as such. So nothing that a
+// copy of the cookie began goes on after the owner's sign-in.
 func (s *Service) tryIn(ctx context.Context, tx Tx, t *tally) (bool, error) {
 	b, found, err := tx.BrowserByID(ctx, t.browser)
-	if err != nil || !found || !b.Known(s.now()) {
+	presents := func(token access.Secret) bool { return browserHash(token).Equal(b.TokenHash) }
+	if err != nil || !found || !b.Known(s.now()) || !slices.ContainsFunc(t.tokens, presents) {
 		return false, err
 	}
 	b.Failures++
+	t.token = b.TokenHash
 	return true, tx.UpdateBrowser(ctx, b)
 }
 
@@ -224,7 +236,7 @@ func (s *Service) tryIn(ctx context.Context, tx Tx, t *tally) (bool, error) {
 // password followed by a wrong code is still a failed try.
 func takeBackIn(ctx context.Context, tx Tx, t *tally) error {
 	b, found, err := tx.BrowserByID(ctx, t.browser)
-	if err != nil || !found || b.Failures == 0 {
+	if err != nil || !found || b.Failures == 0 || !b.TokenHash.Equal(t.token) {
 		return err
 	}
 	b.Failures--

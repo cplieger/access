@@ -1098,6 +1098,8 @@ export const parseSessionView: Validator<SessionView> = object({
 export interface BrowserView {
   readonly id: string;
   readonly user_agent?: string;
+  /** Where its last sign-in came from. */
+  readonly last_ip?: string;
   readonly first_used: string;
   /** The last completed sign-in or step-up on it. */
   readonly last_used: string;
@@ -1107,6 +1109,7 @@ export interface BrowserView {
 export const parseBrowserView: Validator<BrowserView> = object({
   id: req(str),
   user_agent: opt(str),
+  last_ip: opt(str),
   first_used: req(time),
   last_used: req(time),
   signed_in: req(bool),

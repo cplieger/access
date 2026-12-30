@@ -101,45 +101,37 @@ func TestProtectedLoginDuringAnonymousSaturation(t *testing.T) {
 	}
 }
 
-// TestOneAccountCannotDrainProtectedShare: the device cookies of one
-// account reach the protected share its Trusted window's limit of times;
-// the rest go on as new devices, in the anonymous share. With that share
-// held full, each of the rest is busy and another account's known browser
-// still signs in.
-func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
+// TestOneBrowserCannotDrainProtectedShare: a known browser reaches the protected
+// share its window's limit of times; the rest of its tries go on as a new
+// browser's, in the anonymous share. With that share held full, each of the rest
+// is busy, and another known browser still signs in.
+func TestOneBrowserCannotDrainProtectedShare(t *testing.T) {
 	t.Parallel()
-	const cookies, trusted = 24, 3
-	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
-		c.Known = ratelimit.Rate{Limit: trusted, Window: time.Hour}
-	}})
-	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-	passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
-	alice := make([]account.Client, cookies)
-	for i := range alice {
-		alice[i] = clientAt(100 + i)
-		alice[i].Device = p.deviceCookie(t, clientAt(i), "alice@home", goodPassword)
-	}
-	bob := clientAt(200)
-	bob.Device = p.deviceCookie(t, clientAt(201), "bob@home", goodPassword)
+	const tries, limit = 24, 3
+	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Known = ratelimit.Rate{Limit: limit, Window: time.Hour} }})
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	c, other := clientAt(100), clientAt(200)
+	c.Device, other.Device = knownCookie(t, p.mem, alice), knownCookie(t, p.mem, alice)
 	reserved, anonymous := p.counted.reserved.Load(), p.counted.anonymous.Load()
-	for _, c := range alice[:trusted] {
+	for i := range limit {
 		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("a cookie within the Trusted window = %v, want ErrInvalidCredentials", err)
+			t.Fatalf("try %d within the window = %v, want ErrInvalidCredentials", i, err)
 		}
 	}
 	release := fillAnonymous(t, p.hasher)
-	for _, c := range alice[trusted:] {
+	for i := range tries - limit {
+		c.Peer = clientAt(101 + i).Peer
 		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, access.ErrHashBusy) {
-			t.Errorf("a cookie past the Trusted window with the anonymous share full = %v, want access.ErrHashBusy", err)
+			t.Errorf("try %d past the window with the anonymous share full = %v, want access.ErrHashBusy", i, err)
 		}
 	}
-	_, bobErr := p.login(t.Context(), bob, "bob@home", goodPassword)
+	_, otherErr := p.login(t.Context(), other, "alice@home", goodPassword)
 	release()
-	if bobErr != nil {
-		t.Errorf("another account's known browser with the anonymous share full = %v, want a sign-in", bobErr)
+	if otherErr != nil {
+		t.Errorf("another known browser with the anonymous share full = %v, want a sign-in", otherErr)
 	}
-	if n := (p.counted.reserved.Load() - reserved) - (p.counted.anonymous.Load() - anonymous); n != trusted+1 {
-		t.Errorf("protected permits = %d, want %d: the Trusted limit for alice's cookies and bob's one", n, trusted+1)
+	if n := (p.counted.reserved.Load() - reserved) - (p.counted.anonymous.Load() - anonymous); n != limit+1 {
+		t.Errorf("protected permits = %d, want %d: the first browser's limit and the other's one", n, limit+1)
 	}
 }
 

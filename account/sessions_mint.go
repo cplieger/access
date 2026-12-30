@@ -51,6 +51,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		TokenHash:    hash,
 		AuthMethod:   op.method,
 		UserAgent:    sanitizeUserAgent(c.UserAgent),
+		LastIP:       ipText(c),
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
@@ -58,12 +59,17 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 
 		TrustedDevice: c.TrustedDevice,
 	}}
-	if ip := c.IP(); ip.IsValid() {
-		d.session.LastIP = ip.String()
-	}
 	d.caps = sessionCaps(ctx, &r, c, op.method)
 	d.limit(p.Timeouts)
 	return d, nil
+}
+
+// ipText is c's address, empty for an unknown one.
+func ipText(c Client) string {
+	if ip := c.IP(); ip.IsValid() {
+		return ip.String()
+	}
+	return ""
 }
 
 // proofTime is the AuthTime of a session a proof signs in or steps up: at,

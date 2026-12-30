@@ -94,10 +94,25 @@ func (w *browsersWorld) requireSessions(t *testing.T, ids ...string) {
 	}
 }
 
+// endSession lets a session's time run out, its row staying until the sweep.
+func endSession(t *testing.T, s account.Store, userID int64, id string) {
+	t.Helper()
+	sess := storedSession(t, s, userID, id)
+	sess.CreatedAt, sess.LastActivity = sess.CreatedAt.Add(-1000*time.Hour), sess.LastActivity.Add(-1000*time.Hour)
+	if err := accesstest.Direct(s).DeleteSession(t.Context(), access.SessionRef{ID: id, UserID: userID}); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+}
+
 func TestBrowsersListsWhatTheAccountKnows(t *testing.T) {
 	t.Parallel()
 	w := newBrowsersWorld(t)
 	setTries(t, w.f.mem, knownCookie(t, w.f.mem, w.alice), access.BrowserFailures) // known no more
+	expired := w.signedIn(t, w.alice, w.old, time.Now()).SessionID
+	endSession(t, w.f.mem, w.alice.ID, expired)
 	list, err := w.f.svc.Browsers(t.Context(), w.here)
 	if err != nil {
 		t.Fatalf("Browsers = %v", err)
@@ -215,4 +230,34 @@ func TestRevokeOtherSessionsKeepsTheBrowsers(t *testing.T) {
 	}
 	w.requireLeft(t, w.laptop, w.phone, w.old)
 	w.requireSessions(t, w.here.SessionID)
+}
+
+// Whoever ends a session of theirs may have ended somebody else's, so the
+// temporary passwords they gave end with it. Tidying the list ends none.
+func TestForgettingEndsGrantsOnlyWithASession(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		forget func(w *browsersWorld) string
+		ends   bool
+	}{
+		"a_browser_signed_in":  {func(w *browsersWorld) string { return w.phone }, true},
+		"a_browser_signed_out": {func(w *browsersWorld) string { return w.old }, false},
+		"ones_own":             {func(w *browsersWorld) string { return w.laptop }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newBrowsersWorld(t)
+			alice := storedUser(t, w.f.mem, w.alice.ID)
+			alice.Rights = adminRights
+			if err := w.f.mem.UpdateUser(t.Context(), alice); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			if _, err := w.f.svc.ForgetBrowser(t.Context(), w.here, tc.forget(w)); err != nil {
+				t.Fatalf("ForgetBrowser = %v", err)
+			}
+			if ended := storedUser(t, w.f.mem, w.alice.ID).GrantGeneration != alice.GrantGeneration; ended != tc.ends {
+				t.Errorf("her grants ended: %t, want %t", ended, tc.ends)
+			}
+		})
+	}
 }

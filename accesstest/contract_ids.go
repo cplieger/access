@@ -511,7 +511,6 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error {
 			return tx.DeleteBrowser(ctx, access.BrowserRef{ID: sd.browser.ID, UserID: sd.user.ID})
 		}, "DeleteBrowser"},
-		{func(ctx context.Context) error { _, err := tx.DeleteUserBrowsers(ctx, sd.user.ID); return err }, "DeleteUserBrowsers"},
 		{func(ctx context.Context) error {
 			return tx.DeletePasskey(ctx, access.PasskeyRef{ID: sd.passkey.ID, UserID: sd.user.ID})
 		}, "DeletePasskey"},

@@ -81,8 +81,6 @@ type BrowserStore interface {
 	// ErrNotFound when there is none.
 	UpdateBrowser(ctx context.Context, b access.Browser) error
 	DeleteBrowser(ctx context.Context, ref access.BrowserRef) error
-	// DeleteUserBrowsers returns the IDs it removed.
-	DeleteUserBrowsers(ctx context.Context, userID int64) ([]string, error)
 	// EndedBrowsers returns at most limit browsers [access.Browser.Known]
 	// refuses at now.
 	EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error)

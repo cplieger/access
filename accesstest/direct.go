@@ -178,10 +178,6 @@ func (d direct) DeleteBrowser(ctx context.Context, ref access.BrowserRef) error 
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteBrowser(ctx, ref) })
 }
 
-func (d direct) DeleteUserBrowsers(ctx context.Context, userID int64) ([]string, error) {
-	return call1(ctx, d.s.Update, func(tx account.Tx) ([]string, error) { return tx.DeleteUserBrowsers(ctx, userID) })
-}
-
 func (d direct) EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error) {
 	return call1(ctx, d.s.View, func(tx account.Tx) ([]access.Browser, error) { return tx.EndedBrowsers(ctx, now, limit) })
 }

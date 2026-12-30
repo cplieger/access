@@ -102,7 +102,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 		return Issued{}, err
 	}
 	defer res.Cancel() // a panic past the proof; every return settles res first
-	a := s.newAttempt(res, p.User.ID, p.User.Username)
+	a := s.newAttempt(res, c, p.User.ID, p.User.Username)
 	a.by, a.replaces = sess, true
 	if verifyErr := s.verifyCounted(ctx, a, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
@@ -206,7 +206,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	defer res.Cancel() // a panic past the proof; every return settles res first
-	a := s.newAttempt(res, p.User.ID, p.User.Username)
+	a := s.newAttempt(res, c, p.User.ID, p.User.Username)
 	a.by, a.replaces = sess, true
 	if verifyErr := s.verifyCounted(ctx, a, current, false); verifyErr != nil {
 		return Issued{}, verifyErr

@@ -36,8 +36,8 @@ type Config struct {
 	IP Rate
 	// Account bounds failures from new browsers per account.
 	Account Rate
-	// Known bounds the password sign-ins from the known browsers of one
-	// account, over all of them, successes included (Limiter.Known).
+	// Known bounds the password sign-ins from each known browser, successes
+	// included (Limiter.Known).
 	Known Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
@@ -62,8 +62,8 @@ type Config struct {
 }
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
-// 20 per hour per account, 10 sign-ins a minute per account from its known
-// browsers, 60 requests per minute per IP, 20
+// 20 per hour per account, 10 sign-ins a minute per known
+// browser, 60 requests per minute per IP, 20
 // breach lookups per hour per proven account, an IPv6 /64 (RFC 6177),
 // 10000 keys per dimension and a 5m prune.
 // The account rate sits below account.FailureCap, so within one retained
@@ -146,7 +146,7 @@ type Limiter struct {
 	done    chan struct{}
 	ip      *dimension[netip.Addr]
 	account *dimension[Account]
-	known   *dimension[int64]
+	known   *dimension[string]
 	request *dimension[netip.Addr]
 	lookup  *dimension[Account]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
@@ -186,7 +186,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.unknownWarn.Now = now
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
-	l.known = newDimension[int64]("known", cfg.Known, cfg.MaxEntries)
+	l.known = newDimension[string]("known", cfg.Known, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
 	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
@@ -295,18 +295,18 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	return nil
 }
 
-// Known counts one password sign-in from a known browser of the user whose ID
-// is userID in the Known window all of them share, and reports whether it had
-// room. Past a full one the caller takes the request as a new browser's, so
-// one that fills the window refuses no other.
-func (l *Limiter) Known(userID int64) bool {
+// Known counts one password sign-in from the known browser whose
+// access.Browser.ID is browser, and reports whether its window had room. Past a
+// full one the caller takes the request as a new browser's. No other browser
+// shares the window, so a stolen cookie fills nobody else's.
+func (l *Limiter) Known(browser string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now() // read under the lock, as reserve does, so a window's entries stay in time order
-	if l.known.check(userID, now) > 0 {
+	if l.known.check(browser, now) > 0 {
 		return false
 	}
-	l.known.add(userID, entry{at: now})
+	l.known.add(browser, entry{at: now})
 	return true
 }
 

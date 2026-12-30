@@ -50,6 +50,10 @@
       "optional": true
     },
     {
+      "name": "last_ip",
+      "optional": true
+    },
+    {
       "name": "signed_in"
     },
     {

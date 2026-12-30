@@ -143,7 +143,7 @@ func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p a
 
 // endOthersIn is a factor removal's end of the user's other sessions: it
 // also raises u's RecoveryGeneration, so the browsers behind them are new
-// ones for binding a first second factor (knownFor).
+// ones for binding a first second factor (enrols).
 func (s *Service) endOthersIn(ctx context.Context, tx Tx, j *journal, p access.Principal, u *access.User) error {
 	endRecoveries(u)
 	u.UpdatedAt = s.now()

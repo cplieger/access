@@ -149,7 +149,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 // tx: the app's set for next at page (step 1's page, ticket.page), then
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
-// (unknownDevice, by knownFor). refused is the mint's answer; err a store error.
+// (unknownDevice, by enrols). refused is the mint's answer; err a store error.
 func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {

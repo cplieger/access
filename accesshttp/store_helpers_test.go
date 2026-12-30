@@ -169,11 +169,6 @@ func (s *countingStore) DeleteBrowser(ctx context.Context, a1 access.BrowserRef)
 	return s.next.DeleteBrowser(ctx, a1)
 }
 
-func (s *countingStore) DeleteUserBrowsers(ctx context.Context, a1 int64) ([]string, error) {
-	s.count(ctx, "DeleteUserBrowsers")
-	return s.next.DeleteUserBrowsers(ctx, a1)
-}
-
 func (s *countingStore) EndedBrowsers(ctx context.Context, a1 time.Time, a2 int) ([]access.Browser, error) {
 	s.count(ctx, "EndedBrowsers")
 	return s.next.EndedBrowsers(ctx, a1, a2)
