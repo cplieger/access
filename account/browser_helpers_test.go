@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,10 +29,12 @@ func knownCookie(t testing.TB, s account.Store, u *access.User) access.Secret {
 	return token
 }
 
-// browserOf is the browser cookie names, nil once it is gone or has another token.
+// browserOf is the browser of the first person cookie names, nil once it is gone
+// or has another token.
 func browserOf(t testing.TB, s account.Store, cookie access.Secret) *access.Browser {
 	t.Helper()
-	b, found, err := accesstest.Direct(s).BrowserByHash(t.Context(), account.BrowserHash(cookie))
+	first, _, _ := strings.Cut(cookie.Reveal(), ".")
+	b, found, err := accesstest.Direct(s).BrowserByHash(t.Context(), account.BrowserHash(access.NewSecret(first)))
 	if err != nil {
 		t.Fatalf("BrowserByHash: %v", err)
 	}

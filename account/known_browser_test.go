@@ -197,7 +197,7 @@ func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
 			t.Errorf("tries on alice's browser = %d, want 1: somebody else's sign-ins filled her window", got)
 		}
 	})
-	t.Run("a_cookie_of_no_browser_reads_once", func(t *testing.T) {
+	t.Run("a_cookie_of_no_browser_reads_once_a_token", func(t *testing.T) {
 		t.Parallel()
 		p, fs, _ := setup(t, nil)
 		for name, tc := range map[string]struct {
@@ -207,6 +207,8 @@ func TestKnownWindowIsOneForAllBrowsers(t *testing.T) {
 			"a_token_nobody_has": {account.NewBrowserToken(), 1},
 			"too_short":          {access.NewSecret("0123456789abcdef"), 0},
 			"another_alphabet":   {access.NewSecret(strings.Repeat("Z", 64)), 0},
+			"two_nobody_has":     {access.NewSecret(account.NewBrowserToken().Reveal() + "." + account.NewBrowserToken().Reveal()), 2},
+			"more_than_four":     {access.NewSecret(strings.Repeat(account.NewBrowserToken().Reveal()+".", 4) + account.NewBrowserToken().Reveal()), 0},
 		} {
 			c := clientAt(1)
 			c.Device = tc.cookie

@@ -238,8 +238,9 @@ func serveBrowsers(h *Handler, c *call) error {
 	return nil
 }
 
-// serveBrowserForget clears both cookies when the caller forgets its own
-// browser: neither names anything any more.
+// serveBrowserForget clears the session cookie when the caller forgets its own
+// browser. The browser's cookie stays: its token names nothing any more, and
+// those beside it are other people's.
 func serveBrowserForget(h *Handler, c *call) error {
 	own, err := h.acct.ForgetBrowser(c.r.Context(), c.p, c.hexID)
 	if err != nil {
@@ -248,8 +249,6 @@ func serveBrowserForget(h *Handler, c *call) error {
 	if own {
 		h.speaksFor(c, nil, true)
 		h.clearSession(c.w)
-		device := deviceCookie(h.acct.Authenticator().Cookie())
-		device.ClearCookie(c.w)
 	}
 	c.done()
 	return nil

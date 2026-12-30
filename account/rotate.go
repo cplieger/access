@@ -10,7 +10,7 @@ import (
 // rotated is a session as one rotation wrote it, with its new token.
 type rotated struct {
 	token   access.Secret
-	browser access.Secret // of its cookie; zero where the change made no browser known
+	browser access.Secret // its cookie; zero where the change made no browser known
 	session access.Session
 }
 
@@ -56,7 +56,7 @@ func (s *Service) rotateKnown(ctx context.Context, tx Tx, c Client, u *access.Us
 	}
 	sess.BrowserID = browser.id
 	rot, err := rotateSession(ctx, tx, sess, expect, stepUp, at)
-	rot.browser = browser.token
+	rot.browser = browser.cookie
 	return rot, err
 }
 

@@ -64,25 +64,37 @@ func (k signedInOn) backs() bool { return k.user != nil }
 // none. It never reads the typed name, and a value that is no browser's token
 // costs no store read.
 func (s *Service) knownBrowser(ctx context.Context, c Client, canonical string) (signedInOn, error) {
-	hash := presentedBrowser(c)
-	if hash.IsZero() {
+	tokens := tokensOf(c)
+	if len(tokens) == 0 {
 		return signedInOn{}, nil
 	}
 	on, err := read(ctx, s, func(tx Tx) (signedInOn, error) {
-		b, known, err := s.browserByHash(ctx, tx, hash)
-		if err != nil || !known {
-			return signedInOn{}, err
+		for _, token := range tokens {
+			on, err := s.signedInOnIn(ctx, tx, token, canonical)
+			if err != nil || on.user != nil {
+				return on, err
+			}
 		}
-		u, found, err := tx.UserByID(ctx, b.UserID)
-		if err != nil || !found || u == nil || u.ID != b.UserID || u.Username != canonical || !u.Enabled {
-			return signedInOn{}, err
-		}
-		return signedInOn{user: u, id: b.ID}, nil
+		return signedInOn{}, nil
 	})
 	if err != nil || on.user == nil || !s.limiter.Known(on.user.ID) {
 		return signedInOn{}, err
 	}
 	return on, nil
+}
+
+// signedInOnIn is the known browser tx holds token for, when its user is enabled
+// and holds canonical.
+func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token access.Secret, canonical string) (signedInOn, error) {
+	b, known, err := s.browserByToken(ctx, tx, token)
+	if err != nil || !known {
+		return signedInOn{}, err
+	}
+	u, found, err := tx.UserByID(ctx, b.UserID)
+	if err != nil || !found || u == nil || u.ID != b.UserID || u.Username != canonical || !u.Enabled {
+		return signedInOn{}, err
+	}
+	return signedInOn{user: u, id: b.ID}, nil
 }
 
 // Credentials is the input of PasswordLogin.

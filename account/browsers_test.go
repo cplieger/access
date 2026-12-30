@@ -125,6 +125,56 @@ func TestOnlyACompletedSignInEndsTheTries(t *testing.T) {
 	requireSameBrowser(t, f.mem, was, c.Device, in.DeviceCookie)
 }
 
+// A computer that people share knows each of them, whoever signed in last.
+func TestOneBrowserKnowsSeveralPeople(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{limiter: manyTries})
+	names := []string{"alice@home", "bob@home", "carol@home", "dave@home", "erin@home"}
+	users := map[string]*access.User{}
+	for _, name := range names {
+		users[name] = passwordUser(t, p.mem, p.hasher, name, goodPassword)
+	}
+	browsers := func(name string) []access.Browser {
+		t.Helper()
+		list, err := accesstest.Direct(p.mem).BrowsersByUserID(t.Context(), users[name].ID)
+		if err != nil {
+			t.Fatalf("BrowsersByUserID: %v", err)
+		}
+		return list
+	}
+	c := clientAt(1)
+	signIn := func(name string) {
+		t.Helper()
+		in, err := p.login(t.Context(), c, name, goodPassword)
+		if err != nil {
+			t.Fatalf("%s's sign-in = %v", name, err)
+		}
+		c.Device = in.DeviceCookie
+	}
+	for range 3 {
+		for _, name := range names[:4] {
+			signIn(name)
+		}
+	}
+	for _, name := range names[:4] {
+		if list := browsers(name); len(list) != 1 {
+			t.Errorf("%s has %d browsers after three turns on one, want 1", name, len(list))
+		}
+	}
+	if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("alice's wrong password = %v, want ErrInvalidCredentials", err)
+	}
+	if list := browsers("alice@home"); list[0].Failures != 1 || browsers("bob@home")[0].Failures != 0 {
+		t.Errorf("tries on alice's browser = %d, want her one, and none on bob's", list[0].Failures)
+	}
+	// The cookie has room for four: the fifth takes the place of whoever was away longest.
+	signIn("erin@home")
+	signIn("alice@home")
+	if got := len(browsers("alice@home")); got != 2 {
+		t.Errorf("alice has %d browsers once four others signed in after her, want a new one beside the old", got)
+	}
+}
+
 func TestTheOldestBrowserMakesRoom(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
@@ -132,25 +182,39 @@ func TestTheOldestBrowserMakesRoom(t *testing.T) {
 	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	theirs := knownCookie(t, p.mem, bob)
 	cookies := make([]access.Secret, 50)
-	for i := range cookies {
-		cookies[i] = knownCookie(t, p.mem, u)
+	set := func(i int, first, last time.Duration) {
 		b := browserOf(t, p.mem, cookies[i])
-		b.LastUsed = b.LastUsed.Add(-time.Duration(1+(i+25)%50) * time.Hour) // the one at 24 was used first
+		b.FirstUsed, b.LastUsed = b.FirstUsed.Add(-first), b.LastUsed.Add(-last)
 		if err := accesstest.Direct(p.mem).UpdateBrowser(t.Context(), *b); err != nil {
 			t.Fatalf("UpdateBrowser: %v", err)
 		}
 	}
+	for i := range cookies {
+		cookies[i] = knownCookie(t, p.mem, u)
+		used := time.Duration(1+(i+25)%50) * time.Hour // the one at 24 was used longest ago
+		set(i, 1000*time.Hour, used)
+	}
+	set(10, 0, 0) // used again, as the others
 	in, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("a sign-in on a new browser = %v", err)
 	}
-	for i, c := range cookies {
-		if gone := browserOf(t, p.mem, c) == nil; gone != (i == 24) {
-			t.Errorf("browser %d gone: %t; want the one used first gone alone", i, gone)
+	gone := func(but ...int) {
+		t.Helper()
+		for i, c := range cookies {
+			if missing := browserOf(t, p.mem, c) == nil; missing != slices.Contains(but, i) {
+				t.Errorf("browser %d gone: %t; want %v gone alone", i, missing, but)
+			}
 		}
 	}
-	if browserOf(t, p.mem, in.DeviceCookie) == nil || browserOf(t, p.mem, theirs) == nil {
-		t.Error("the new browser, or somebody else's, is missing")
+	gone(24)
+	// The next one takes the place of that one, which had a single sign-in.
+	if _, err := p.login(t.Context(), clientAt(2), "alice@home", goodPassword); err != nil {
+		t.Fatalf("a sign-in on a second new browser = %v", err)
+	}
+	gone(24)
+	if browserOf(t, p.mem, in.DeviceCookie) != nil || browserOf(t, p.mem, theirs) == nil {
+		t.Error("the browser with a single sign-in stays, or somebody else's is missing")
 	}
 }
 

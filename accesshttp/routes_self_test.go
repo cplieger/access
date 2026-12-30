@@ -690,10 +690,6 @@ func TestRouteAuthBrowserForget(t *testing.T) {
 		cookie := e.aliceSession(t)
 		w := do(e.route(t, "authBrowserForget"), e.at(t, "authBrowserForget", e.browserIDOf(t, cookie), "", cookie))
 		e.requireStatus(t, w, http.StatusNoContent)
-		_, deviceName := e.names()
-		if c := cookieNamed(w, deviceName); c == nil || c.Value != "" || c.MaxAge >= 0 {
-			t.Errorf("device cookie %+v, want it cleared", c)
-		}
 		e.requireCleared(t, w)
 		if e.authenticates(t, cookie) {
 			t.Error("the forgotten browser's session still authenticates")

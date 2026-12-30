@@ -22,7 +22,7 @@ const maxUserAgentBytes = 256
 // once and outside any transaction; store fills its user and writes it.
 type draft struct {
 	token     access.Secret
-	browser   access.Secret // of the browser's cookie, once stored (rememberIn)
+	browser   access.Secret // the browser's cookie, once stored (rememberIn)
 	presented access.Hash   // Client.Presented, the session a full sign-in replaces
 	session   access.Session
 	caps      caps
@@ -463,7 +463,7 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	if err != nil {
 		return err
 	}
-	d.browser, d.session.BrowserID = browser.token, browser.id
+	d.browser, d.session.BrowserID = browser.cookie, browser.id
 	replaced, evicted, err := d.store(ctx, tx, r, u.ID)
 	if err != nil {
 		return err
