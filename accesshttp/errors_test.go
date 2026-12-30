@@ -74,7 +74,6 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "label_empty", err: &account.TextError{Field: "label", Reason: "empty"}, code: "invalid_body", reason: "label_empty"},
 		{name: "password_rejected", err: &access.PasswordError{Reason: "common"}, code: "auth_password_rejected", reason: "common"},
 		{name: "breach_unavailable", err: account.ErrBreachCheckUnavailable, code: "auth_breach_check_unavailable"},
-		{name: "password_login_disabled", err: account.ErrPasswordLoginDisabled, code: "auth_password_login_disabled"},
 		{name: "setup_complete", err: account.ErrSetupComplete, code: "auth_setup_complete"},
 		{name: "setup_token_required", err: account.ErrSetupTokenRequired, code: "auth_setup_token_required"},
 		{name: "token_invalid", err: access.ErrTokenInvalid, code: "auth_token_invalid"},

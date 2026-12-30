@@ -131,7 +131,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{Method: access.MethodPassword, Untrusted: true},
 			{Method: access.MethodPasskey, Trusted: true},
 		},
-		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
+		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: account.TOTPState{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
@@ -140,7 +140,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{Method: access.MethodPassword, Untrusted: true},
 			{Method: access.MethodPasskey, Trusted: true},
 		},
-		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
+		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: TOTPView{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
@@ -182,12 +182,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true,
 	}
 	state := account.State{
-		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
-		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}
@@ -275,7 +275,6 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Methods{OIDCLinked: true}, MethodsView{OIDCLinked: true}, "oidc_linked"},
 			{account.Methods{OIDCAvailable: true}, MethodsView{OIDCAvailable: true}, "oidc_available"},
 			{account.Methods{PasskeysAvailable: true}, MethodsView{PasskeysAvailable: true}, "passkeys_available"},
-			{account.Methods{PasswordLogin: true}, MethodsView{PasswordLogin: true}, "password_login"},
 			{account.Methods{PasskeyCount: 3}, MethodsView{PasskeyCount: 3}, "passkey_count"},
 			{account.Methods{SecondFactorHeld: true}, MethodsView{SecondFactorHeld: true}, "second_factor_held"},
 			{account.Methods{StepUp: []access.Method{access.MethodPasskey}}, MethodsView{StepUp: []access.Method{access.MethodPasskey}}, "step_up"},

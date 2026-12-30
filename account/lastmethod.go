@@ -186,7 +186,7 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodSta
 	}
 	passkeys := passkeysAllowed(ctx, tx, st.Rules, st.RPID, u)
 	canEnrol := passkeys || s.totpOn(opRules{Rules: st.Rules})
-	if len(settable(st.Rules, asEnabled(u), canEnrol, passkeys)) == 0 {
+	if len(settable(st.Rules, u, canEnrol, passkeys)) == 0 {
 		return false, nil
 	}
 	// A passkey that would pass it signs in by itself.
@@ -202,7 +202,7 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 		avail access.MethodAvailability
 		err   error
 	)
-	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && !st.Rules.DisablePasswordLogin && usable(access.MethodPassword) {
+	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && usable(access.MethodPassword) {
 		var in browsers
 		if in, err = s.unlockedIn(ctx, tx, u, access.MethodPassword); err != nil {
 			return access.MethodAvailability{}, err

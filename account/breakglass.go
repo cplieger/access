@@ -208,30 +208,22 @@ const noPathReason = "no owner could hold the break-glass path: a password that 
 
 // The Rules fields that can take the break-glass path.
 const (
-	fieldRequireSecondFactor  = "RequireSecondFactor"
-	fieldDisablePasswordLogin = "DisablePasswordLogin"
-	fieldDisableTOTP          = "DisableTOTP"
+	fieldRequireSecondFactor = "RequireSecondFactor"
+	fieldDisableTOTP         = "DisableTOTP"
 )
 
 // noPathField is the field of next under which no owner could hold the
-// break-glass path, whatever it holds, or "": DisablePasswordLogin, or
-// RequireSecondFactor with TOTP off (DisableTOTP) or unwired (named
-// RequireSecondFactor). Of the fields that hold, it names the one the save
-// from cur turns on (breakGlassField), else the first in the slice's order.
+// break-glass path, whatever it holds, or "": RequireSecondFactor while TOTP is
+// off or unwired. It is DisableTOTP where that turns TOTP off, unless the save
+// from cur turns RequireSecondFactor on.
 func (s *Service) noPathField(cur, next opRules) string {
-	held := map[string]bool{fieldDisablePasswordLogin: next.DisablePasswordLogin}
-	if next.RequireSecondFactor && !s.totpOn(next) {
-		held[fieldRequireSecondFactor], held[fieldDisableTOTP] = true, next.DisableTOTP
+	switch {
+	case !next.RequireSecondFactor || s.totpOn(next):
+		return ""
+	case next.DisableTOTP && breakGlassField(&cur.Rules, &next.Rules) != fieldRequireSecondFactor:
+		return fieldDisableTOTP
 	}
-	if field := breakGlassField(&cur.Rules, &next.Rules); held[field] {
-		return field
-	}
-	for _, field := range []string{fieldDisablePasswordLogin, fieldDisableTOTP, fieldRequireSecondFactor} {
-		if held[field] {
-			return field
-		}
-	}
-	return ""
+	return fieldRequireSecondFactor
 }
 
 // logNoPath is New's one ERROR while r leaves no owner the break-glass
@@ -251,15 +243,12 @@ func (s *Service) logRetiredRights(r opRules) {
 }
 
 // breakGlassField is the Rules field whose change from cur to next can
-// take the break-glass path: the first of RequireSecondFactor,
-// DisablePasswordLogin and DisableTOTP that next turns on, else
-// MethodUsable.
+// take the break-glass path: the first of RequireSecondFactor and DisableTOTP
+// that next turns on, else MethodUsable.
 func breakGlassField(cur, next *Rules) string {
 	switch {
 	case next.RequireSecondFactor && !cur.RequireSecondFactor:
 		return fieldRequireSecondFactor
-	case next.DisablePasswordLogin && !cur.DisablePasswordLogin:
-		return fieldDisablePasswordLogin
 	case next.DisableTOTP && !cur.DisableTOTP:
 		return fieldDisableTOTP
 	}

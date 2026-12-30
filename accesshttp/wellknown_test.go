@@ -65,7 +65,6 @@ func TestWellKnownChangePassword(t *testing.T) {
 		name string
 	}{
 		{name: "page_unset", opts: envOptions{}},
-		{name: "password_sign_in_off", opts: with(pages(uiPages), envOptions{totp: true, rules: func(r *account.Rules) { r.DisablePasswordLogin = true }})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, tc.opts)

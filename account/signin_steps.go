@@ -18,7 +18,7 @@ func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client
 	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, func() {}, err
 	}
-	entry, found, release, err = s.ticketUnder(ctx, &r, ticket)
+	entry, found, release, err = s.ticketUnder(ctx, ticket)
 	return r, entry, found, release, err
 }
 
@@ -26,9 +26,8 @@ func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client
 // already read, without removing it, once it holds the ticket's step lock;
 // a ctx that ends first answers ctx.Err(). The caller calls release once it
 // has settled its answer, so a concurrent step of the ticket reads it only
-// after that. A password's ticket under Rules.DisablePasswordLogin is
-// dropped, as access.ErrTokenInvalid.
-func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Secret) (entry pending, found bool, release func(), err error) {
+// after that.
+func (s *Service) ticketUnder(ctx context.Context, ticket access.Secret) (entry pending, found bool, release func(), err error) {
 	if s.hooks.stepLockWait != nil {
 		s.hooks.stepLockWait(ctx)
 	}
@@ -36,10 +35,6 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 		return pending{}, false, func() {}, err
 	}
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
-	if found && r.DisablePasswordLogin && entry.byPassword() {
-		s.pending.drop(ticket.Reveal())
-		return pending{}, false, release, access.ErrTokenInvalid
-	}
 	return entry, found, release, nil
 }
 
@@ -50,11 +45,11 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 // A ceremony gone, expired or of another purpose at the peek, or gone at the
 // take after the wait, is access.ErrCeremonyInvalid; a ctx that ends while
 // it waits leaves the ceremony.
-func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
+func (s *Service) ceremonyTicket(ctx context.Context, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
 		return pending{}, pending{}, false, func() {}, access.ErrCeremonyInvalid
 	}
-	if entry, found, release, err = s.ticketUnder(ctx, r, cer.ticketID); err != nil {
+	if entry, found, release, err = s.ticketUnder(ctx, cer.ticketID); err != nil {
 		return pending{}, pending{}, false, release, err
 	}
 	var taken bool
@@ -102,8 +97,7 @@ func passkeyHolderIn(ctx context.Context, tx Tx, r Rules, rpID string, u *access
 }
 
 // byPassword reports whether v is an existing user's ticket a password
-// minted: neither a draft's nor a temporary password's, whose recovery
-// Rules.DisablePasswordLogin leaves open.
+// minted: neither a draft's nor a temporary password's.
 func (v *pending) byPassword() bool {
 	return v.ticket.draft == nil && v.ticket.temporary.IsZero()
 }
@@ -353,7 +347,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	if err != nil {
 		return LoginResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeSecondFactor)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, ceremonyID, purposeSecondFactor)
 	defer release()
 	switch {
 	case err != nil:

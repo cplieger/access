@@ -374,7 +374,7 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 		if w.Code != http.StatusOK || len(errs) != 0 {
 			t.Errorf("status %d, errors %+v, want an admin's data", w.Code, errs)
 		}
-	case !reached && rt.Name != "authRights": // it reads the Config alone
+	case !reached && rt.Name != "authRights" && rt.Name != "authWellKnownChangePassword": // they read the Config alone
 		t.Errorf("status %d, errors %+v; the request never reached its operation", w.Code, errs)
 	default:
 	}

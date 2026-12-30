@@ -405,15 +405,14 @@ export interface PasswordLengthView {
 }
 
 /**
- * password_login and passkeys are each offered and admitted over this request's transport: a
- * plain request is admitted neither. https_required lists what HTTPS would add, and https_origin
- * is set only on a plain request whose app set one.
+ * passkeys are offered and admitted over this request's transport, so never on a plain request.
+ * https_required lists what HTTPS would add, "password" among it, and https_origin is set only on a
+ * plain request whose app set one.
  */
 export interface StateResponse {
   readonly setup_required: boolean;
   /** The setup form shows the field for the setup token: this visitor needs one. */
   readonly setup_token_required: boolean;
-  readonly password_login: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -438,7 +437,6 @@ export interface StateResponse {
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   setup_token_required: req(bool),
-  password_login: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -947,7 +945,6 @@ export interface MethodsView {
   readonly oidc_linked: boolean;
   readonly oidc_available: boolean;
   readonly passkeys_available: boolean;
-  readonly password_login: boolean;
   /** The user holds a recovery code: offer regenerateRecoveryCode. */
   readonly recovery_code: boolean;
   /** Adding or removing a passkey needs a current second factor. */
@@ -963,7 +960,6 @@ export const parseMethodsView: Validator<MethodsView> = object({
   oidc_linked: req(bool),
   oidc_available: req(bool),
   passkeys_available: req(bool),
-  password_login: req(bool),
   recovery_code: req(bool),
   second_factor_held: req(bool),
   step_up: req(list(method)),
@@ -1542,7 +1538,6 @@ export const CODES = [
   "auth_key_label_taken",
   "auth_password_rejected",
   "auth_breach_check_unavailable",
-  "auth_password_login_disabled",
   "auth_code_invalid",
   "auth_second_factor_required",
   "auth_second_factor_unavailable",

@@ -167,14 +167,6 @@ type Rules struct {
 	// MaxSessionsPerUser bounds each user's sessions; creating one past it
 	// ends the user's least recently active. Zero is unlimited.
 	MaxSessionsPerUser int
-	// DisablePasswordLogin refuses password step-up with
-	// ErrPasswordLoginDisabled; a password sign-in then verifies only a live
-	// temporary password, answering any other value as a wrong password, and
-	// a password's pending sign-in ends at its next step. CheckRules
-	// refuses it, since no owner could then sign in while the provider or
-	// the proxy is down; SSOOnly sends everybody else through the provider.
-	// The zero value allows them.
-	DisablePasswordLogin bool
 	// DisableTOTP turns TOTP enrolment and the code step off; a stored
 	// record is kept, reads as absent, and works again once this is off.
 	// The zero value offers TOTP where Config.TOTP wires it.

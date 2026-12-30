@@ -71,7 +71,6 @@ var sentinelCodes = []struct {
 	{access.ErrPasskeyResponseTooLarge, access.CodeBodyTooLarge, ""},
 	{account.ErrUsernameTaken, access.CodeUsernameTaken, ""},
 	{account.ErrKeyLabelTaken, access.CodeKeyLabelTaken, ""},
-	{account.ErrPasswordLoginDisabled, access.CodePasswordLoginDisabled, ""},
 	{account.ErrSetupComplete, access.CodeSetupComplete, ""},
 	{account.ErrSetupTokenRequired, access.CodeSetupTokenRequired, ""},
 	{access.ErrTokenInvalid, access.CodeTokenInvalid, ""},

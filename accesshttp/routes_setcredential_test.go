@@ -29,21 +29,6 @@ func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued 
 	return out.Pending.Ticket.Reveal(), got.Password
 }
 
-// keptFactorTicket issues name a temporary password and answers the
-// second_factor ticket its step 1 mints for the second factor name kept.
-func (e *env) keptFactorTicket(t testing.TB, name string) string {
-	t.Helper()
-	got, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, name).ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
-	}
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: got.Password})
-	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
-		t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a second_factor ticket", out.Pending, err)
-	}
-	return out.Pending.Ticket.Reveal()
-}
-
 // setPassword is authLoginSetPassword's request for ticket and password at
 // origin.
 func (e *env) setPassword(t *testing.T, origin, ticket, password string) *http.Request {
@@ -193,17 +178,6 @@ func TestLoginSetPassword(t *testing.T) {
 			t.Errorf("reason %q, want %q", got.Reason, access.PasswordIsTemporary)
 		}
 		credentialSetOnly(t, e, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)))
-	})
-	// auth_password_login_disabled, register a
-	// passkey instead; the ticket stays.
-	t.Run("password_login_disabled", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
-		e.createUser(t, "alice@home", userRights)
-		ticket, _ := e.temporaryTicket(t, "alice@home")
-		e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)), access.CodePasswordLoginDisabled)
-		id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
-		credentialSetOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
 	})
 }
 

@@ -148,10 +148,8 @@ type passwordAttempt struct {
 	// at the count, which refuses the success Update and so its rehash.
 	dormant bool
 	// signIn marks a password sign-in's step 1, which compares a live
-	// temporary password before PasswordHash, and under passwordOff only
-	// it; no other check reads the record.
-	signIn, passwordOff    bool
-	liveTemp, viaTemporary bool
+	// temporary password before PasswordHash; no other check reads the record.
+	signIn, liveTemp, viaTemporary bool
 }
 
 // newAttempt names res's record for the user whose ID is userID, as
@@ -236,7 +234,7 @@ func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 
 // compared is the one hash a's compare verifies, with the text it
 // verifies: a live temporary password's, against password in its normalised
-// form; else PasswordHash unless passwordOff, password as typed; else the
+// form; else PasswordHash, password as typed; else the
 // zero hash, which fails after the same derivations. A masked attempt
 // compares the zero hash, so it never signs in.
 func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
@@ -247,8 +245,6 @@ func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (h
 		return access.Hash{}, text, false
 	case a.liveTemp:
 		return a.temporary.Hash, crockford.Normalize(text), true
-	case a.passwordOff:
-		return access.Hash{}, text, false
 	}
 	return u.PasswordHash, text, false
 }
