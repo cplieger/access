@@ -76,7 +76,7 @@ func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
 	if ip := c.IP(); ip.IsValid() {
 		ev.IP = ip.String()
 	}
-	g.log().InfoContext(ctx, "auth.setup.refused", "reason", ev.Reason, "client_ip", ev.IP)
+	g.log().InfoContext(ctx, "auth.setup.refused", refusalAttrs(&ev)...)
 	if g.cfg.Audit != nil {
 		g.cfg.Audit(r, ev)
 	}

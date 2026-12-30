@@ -352,6 +352,11 @@ func TestFactors(t *testing.T) {
 	if !slices.Contains(r.ForbiddenWords, "notes") || !slices.Contains(r.ForbiddenWords, "Notes") {
 		t.Errorf("a password is held against %q, want the app's name and title among them", r.ForbiddenWords)
 	}
+	named := account.PasswordChange{Current: access.NewSecret(pass), Password: access.NewSecret("Notes-notes-Notes")}
+	_, err := w.accounts.SetPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), named)
+	if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordContainsForbiddenWord {
+		t.Errorf("a password of nothing but the app's name = %v, want it refused as a forbidden word", err)
+	}
 }
 
 // A save is judged by what the one before it left, also in the moment when the app
