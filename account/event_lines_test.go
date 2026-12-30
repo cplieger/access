@@ -89,6 +89,9 @@ func TestALineNamesWhoDidIt(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	if err := p.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: someHash}); err != nil {
+		t.Fatalf("SetRecoveryCode: %v", err)
+	}
 	if err := p.svc.ResetSecondFactor(t.Context(), socket, u.ID); err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
