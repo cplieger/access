@@ -53,7 +53,11 @@ type kit struct {
 func newKit(t *testing.T, guard *accesswire.Guard, rows []httpwire.Endpoint) *kit {
 	t.Helper()
 	k := &kit{guard: guard, rows: rows}
-	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: append(guard.Schemes(), accesswire.SetupScheme()), Areas: rowsArea, Endpoints: rows}
+	schemes := guard.Schemes()
+	if slices.ContainsFunc(rows, func(ep httpwire.Endpoint) bool { return slices.Contains(ep.Access.Schemes, accesswire.SetupScheme().Name) }) {
+		schemes = append(schemes, accesswire.SetupScheme())
+	}
+	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: schemes, Areas: rowsArea, Endpoints: rows}
 	bs := make([]httpwire.Binding, 0, len(rows))
 	for _, ep := range rows {
 		bs = append(bs, httpwire.Bind(ep.Name, func(ctx context.Context, _ call) (httpwire.None, error) {
@@ -252,8 +256,8 @@ func checkRefused(t *testing.T, k *kit, rec *httptest.ResponseRecorder, want err
 	if err != nil {
 		t.Fatalf("answered %d with no envelope: %v; Expect gives %s", rec.Code, err, want)
 	}
-	if env.Code != want || rec.Code != access.StatusOf(want) {
-		t.Errorf("answered %d %s, Expect gives %d %s", rec.Code, env.Code, access.StatusOf(want), want)
+	if env.Code != want || rec.Code != accesswire.Specs()[want].Status {
+		t.Errorf("answered %d %s, Expect gives %d %s", rec.Code, env.Code, accesswire.Specs()[want].Status, want)
 	}
 	if k.ran != nil {
 		t.Errorf("the row ran for a request Expect refuses")
