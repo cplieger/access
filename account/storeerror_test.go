@@ -77,7 +77,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 					t.Fatalf("the check whose count Update fails = %v, want access.ErrAuthBackend", err)
 				}
 				fs.failWrite(0)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method, false); found != published || published && rec.Count != 1 {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method); found != published || published && rec.Count != 1 {
 					t.Errorf("alice's %s record = (%+v, %t), want it present at count 1: %t", c.method, rec, found, published)
 				}
 				want := used
@@ -106,7 +106,7 @@ func TestCountsAdvanceRevision(t *testing.T) {
 			if err := c.prep(t, f)(); err == nil || errors.Is(err, access.ErrAuthBackend) {
 				t.Fatalf("the wrong secret = %v, want a refusal", err)
 			}
-			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method, false); !found || rec.Count != 1 || rec.Revision != 1 {
+			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method); !found || rec.Count != 1 || rec.Revision != 1 {
 				t.Errorf("alice's %s record = (%+v, %t), want count 1 and Revision 1", c.method, rec, found)
 			}
 		})
@@ -149,7 +149,7 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 	if _, err := p.login(t.Context(), clientAt(2), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
 	}
-	seed, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
+	seed, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword)
 	if !found {
 		t.Fatal("alice's failure record is missing after her wrong password")
 	}
@@ -174,7 +174,7 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 	}
 	want := seed
 	want.Revision = 0
-	if got, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); got != want {
+	if got, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); got != want {
 		t.Errorf("alice's record after a masked attempt = %+v, want %+v: the count unchanged and the Revision moved on", got, want)
 	}
 }
@@ -235,7 +235,7 @@ func TestRecoveryCodeChargesFollowTheClear(t *testing.T) {
 			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, c.want) {
 				t.Fatalf("a right recovery code = %v, want %v", err, c.want)
 			}
-			if _, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodRecoveryCode, false); found != c.counts {
+			if _, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodRecoveryCode); found != c.counts {
 				t.Errorf("alice's recovery-code record present: %t, want %t", found, c.counts)
 			}
 			if got := account.AllowanceUsed(f.svc); got != used+1 {
@@ -352,6 +352,7 @@ func TestStoreErrorAfterApply(t *testing.T) {
 func isWrite(name string) bool {
 	switch name {
 	case "UserByID", "UserByUsername", "UserByOIDC", "UserByWebAuthnHandle", "ListUsers", "UserCount",
+		"BrowserByHash", "BrowserByID", "BrowsersByUserID", "EndedBrowsers",
 		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "APIKeyByID", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "AuthFailure",
 		"UnreportedLocks", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
@@ -367,6 +368,7 @@ var storeRefusals = map[string]map[string]error{
 	"AcceptInvitePassword":       {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPassword":           {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPasskeyFinish":      {"CreateUser": account.ErrUsernameTaken},
+	"AcceptInvitePasskeyFinish":  {"CreateUser": account.ErrUsernameTaken},
 	"CreateUser":                 {"CreateUser": account.ErrUsernameTaken},
 	"UpdateUser":                 {"UpdateUser": account.ErrUsernameTaken},
 	"CreatePendingOIDC":          {"CreateUser": account.ErrUsernameTaken},
@@ -382,7 +384,7 @@ var storeRefusals = map[string]map[string]error{
 // refusalAnswers is the refusal an operation answers in place of the store
 // sentinel storeRefusals declares, where the two differ: an invite whose
 // name was taken answers as a spent one (ASVS 5.0 V6.3.8).
-var refusalAnswers = map[string]error{"AcceptInvitePassword": access.ErrTokenInvalid}
+var refusalAnswers = map[string]error{"AcceptInvitePassword": access.ErrTokenInvalid, "AcceptInvitePasskeyFinish": access.ErrTokenInvalid}
 
 var storeSentinels = []error{account.ErrNotFound, account.ErrUsernameTaken, account.ErrOIDCIdentityTaken, account.ErrDuplicateCredential, account.ErrSetupComplete}
 

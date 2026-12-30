@@ -21,23 +21,25 @@ func TestRotationKeepsSession(t *testing.T) {
 		rotate func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error)
 		name   string
 		stepUp access.Method // the method a step-up records; empty for any other rotation
+		// remembers: the rotation proved a secret of the account's own first.
+		remembers bool
 	}{
-		{name: "password_step_up", stepUp: access.MethodPassword, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "password_step_up", remembers: true, stepUp: access.MethodPassword, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			return p.stepUp(t.Context(), localClient, pr, goodPassword)
 		}},
-		{name: "passkey_step_up", stepUp: access.MethodPasskey, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "passkey_step_up", remembers: true, stepUp: access.MethodPasskey, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			dev := accesstest.NewPasskeyDevice(t)
 			p.enrol(t, pr.User, dev)
 			return p.stepUpPasskey(t, localClient, pr, dev)
 		}},
-		{name: "set_password", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "set_password", remembers: true, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			return p.setPassword(t.Context(), pr, goodPassword, newPassword)
 		}},
 		{name: "passkey_enrolment", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			reg, err := p.register(t, pr, accesstest.NewPasskeyDevice(t))
 			return reg.Issued, err
 		}},
-		{name: "oidc_step_up", stepUp: access.MethodOIDC, rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "oidc_step_up", remembers: true, stepUp: access.MethodOIDC, rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
 			linkIdentity(t, p.mem, storedUser(t, p.mem, pr.User.ID), rig.identity())
 			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startStepUp, pr))
 			return out.Issued, err
@@ -51,7 +53,7 @@ func TestRotationKeepsSession(t *testing.T) {
 			is, _, err := p.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(p.svc, pending))
 			return is, err
 		}},
-		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "password_removal", remembers: true, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			p.enrol(t, pr.User, accesstest.NewPasskeyDevice(t))
 			return p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
 		}},
@@ -92,6 +94,14 @@ func TestRotationKeepsSession(t *testing.T) {
 					t.Errorf("AuthMethod %q, AuthTime %v, StepUpTime %v; want %q and both one time from the step-up on", after.AuthMethod, after.AuthTime, after.StepUpTime, tc.stepUp)
 				}
 				kept.AuthTime, kept.StepUpTime, kept.AuthMethod = before.AuthTime, before.StepUpTime, before.AuthMethod
+			}
+			// Whoever has just proved the account's own secret makes this
+			// browser a known one; the others leave that as it was.
+			if b := browserOf(t, p.mem, is.DeviceCookie); (b != nil) != tc.remembers || b != nil && after.BrowserID != b.ID {
+				t.Errorf("Session.BrowserID %q beside the cookie's browser %+v; want a remembered one: %t", after.BrowserID, b, tc.remembers)
+			}
+			if tc.remembers {
+				kept.BrowserID = before.BrowserID
 			}
 			if !reflect.DeepEqual(withoutToken(kept), withoutToken(before)) {
 				t.Errorf("rotated session = %+v, want %+v apart from its token and a step-up's times and AuthMethod", after, before)

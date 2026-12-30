@@ -257,8 +257,8 @@
 //     run's entries. A stored entry reads back with every field as written
 //     (rule 20), Event.SessionIDs and IP included, and reads return deep
 //     copies (rule 2). ListLog returns exactly the committed entries in its
-//     open range, in the asked order, at most Limit (a Limit below 1 may be
-//     refused). PruneLog removes exactly what its comment says, never an
+//     open range, with a UserID those whose Event.UserID it is, in the asked
+//     order, at most Limit (a Limit below 1 may be refused). PruneLog removes exactly what its comment says, never an
 //     entry of another class and never more than Limit (a Limit below 1 may
 //     be refused), refuses a LogPrune with both Keep and Before set or
 //     neither, and returns the count. A Keep prune adds the count to its
@@ -334,4 +334,11 @@
 //     passkey for a relying party ID under an SSO mode: an enabled user who
 //     holds one for it, and who is an owner, or has no OIDC link under
 //     SSOForLinked, or anybody under SSOAlongside.
+//  31. Browsers. BrowserByHash finds a browser by its TokenHash as it is now,
+//     and a zero hash finds none. Every TokenHash and every ID is one
+//     browser's alone: a write that would give one to a second is an error and
+//     changes nothing. UpdateBrowser writes every field over the browser of
+//     that user and ID, a new TokenHash included, from which on the old one
+//     finds nothing. EndedBrowsers answers what access.Browser.Known refuses at
+//     the time it is given, by failures and by age, at most limit of them.
 package account

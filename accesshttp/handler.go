@@ -37,7 +37,7 @@ type call struct {
 	spec     *routeSpec
 	desc     *Descriptor
 	query    reflect.Value // the decoded Query struct; invalid when the route has none
-	hexID    string        // pathSession, pathInvite
+	hexID    string        // pathSession, pathBrowser, pathInvite
 	username string        // the canonical username the audit names; "" when refused
 	client   account.Client
 	p        access.Principal

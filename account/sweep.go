@@ -84,8 +84,12 @@ func (s *Service) sweep(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	browsers := s.sweepBrowsers(ctx, now)
+	if ctx.Err() != nil {
+		return
+	}
 	s.sweepLog(ctx, now)
-	s.logger().Info("account: sweep finished", "sessions", sessions, "tokens", tokens, "keys", keys, "registrations", registrations)
+	s.logger().Info("account: sweep finished", "sessions", sessions, "browsers", browsers, "tokens", tokens, "keys", keys, "registrations", registrations)
 }
 
 // sweepRegistrations deletes the accounts that have waited for approval
@@ -150,6 +154,7 @@ func (s *Service) expireRegistration(ctx context.Context, userID int64, cutoff t
 		if _, _, err := deleteUserCascade(ctx, tx, userID); err != nil {
 			return err
 		}
+		j.names[userID] = u.Username
 		j.add(Event{Kind: EventRegistrationExpired, At: s.now(), UserID: userID})
 		gone = true
 		return nil
@@ -276,7 +281,7 @@ func reportLocks(ctx context.Context, tx Tx, j *journal, userOf map[string]int64
 		}
 		j.add(Event{
 			Kind: EventMethodLocked, At: lock.LockedAt, UserID: userID,
-			Method: lock.Method, Trusted: lock.Trusted,
+			Method: lock.Method,
 		})
 	}
 	return nil

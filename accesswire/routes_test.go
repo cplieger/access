@@ -430,8 +430,8 @@ func TestRouteQueriesAreDescribed(t *testing.T) {
 			}
 		}
 	}
-	if seen != 3 {
-		t.Errorf("%d queries, want 3", seen)
+	if seen != 4 {
+		t.Errorf("%d queries, want 4", seen)
 	}
 }
 

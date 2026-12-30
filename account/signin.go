@@ -66,8 +66,8 @@ type ticket struct {
 	page    access.Origin
 	next    Next
 	methods []access.Method
-	// binding is step 1's device trust, its reservation's: the sign-in's
-	// one trust decision, which every later step's Attempt passes.
+	// binding is step 1's browser, its reservation's, which every later
+	// step's Attempt passes.
 	binding ratelimit.Binding
 	// generation is the user's RecoveryGeneration a temporary password's
 	// ticket was minted under; the ticket goes on only while it is stored.
@@ -149,7 +149,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 // tx: the app's set for next at page (step 1's page, ticket.page), then
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
-// (unknownDevice, by knownFor). refused is the mint's answer; err a store error.
+// (unknownDevice, by enrols). refused is the mint's answer; err a store error.
 func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {
@@ -260,20 +260,15 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	if !asks {
 		next = NextEnrol
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !knownFor(binding, u))
+	enrolling, err := s.enrolsIn(ctx, tx, binding.Browser(), u)
+	if err != nil {
+		return nil, nil, err
+	}
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !enrolling)
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
 	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding, page: page}}, nil, nil
-}
-
-// knownFor reports whether binding's browser may bind u's first second
-// factor: its device cookie was sealed since u's RecoveryGeneration last
-// rose, so a reset for a lost phone, a new password or a changed role makes
-// every browser known before it a new one for this. Its failure counts stay
-// a known browser's.
-func knownFor(binding ratelimit.Binding, u *access.User) bool {
-	return binding.Trusted() && binding.Generation() == u.RecoveryGeneration
 }
 
 // asksSecondFactor reports whether a password sign-in of u at page takes

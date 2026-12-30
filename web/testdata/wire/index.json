@@ -1,5 +1,7 @@
 [
+  "ActivityView",
   "AuthenticationResponseJSON",
+  "BrowserView",
   "CeremonyResponse",
   "CodeRequest",
   "DeleteRequest",

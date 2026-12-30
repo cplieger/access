@@ -108,7 +108,7 @@ func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw,
 	ch := s.newCodeCheck(u, raw)
 	ch.field, ch.invalid = field, invalid
 	ch.missing = &CodeError{Reason: invalid}
-	res, err := s.ownCheck(c, u.ID)
+	res, err := s.ownCheck(ctx, c, u.ID)
 	if err != nil {
 		return proven{}, err
 	}

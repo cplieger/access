@@ -309,7 +309,7 @@ func pathValues(s *routeSpec, r *http.Request, c *call) error {
 			return refused(access.CodeNotFound, "")
 		}
 		c.id = id
-	case pathSession, pathInvite:
+	case pathSession, pathBrowser, pathInvite:
 		id := r.PathValue(pathKey)
 		if len(id) != hexIDLen || strings.Trim(id, "0123456789abcdef") != "" {
 			return refused(access.CodeNotFound, "")

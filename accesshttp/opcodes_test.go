@@ -408,6 +408,7 @@ var refutedReasons = func() []refutedReason {
 	}
 	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
+	add(access.CodeBadQuery, account.ReasonLogID, "the one ID in the filter is the caller's own", "authActivity")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
 		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
@@ -456,6 +457,7 @@ var refuted = []struct {
 	{route: "authPendingPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authInviteAcceptPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: totpFinishProofRefuted},
 	{route: "authTOTPFinish", code: access.CodePasskeysUnavailable, invariant: totpFinishProofRefuted},
@@ -467,6 +469,7 @@ var refuted = []struct {
 	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "clearRecoveryIn decides its NextEnrol's methods with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
+	{route: "authInviteAcceptPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authOIDCLinkByAdmin", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},

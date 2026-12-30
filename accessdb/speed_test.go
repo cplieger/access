@@ -58,3 +58,59 @@ func BenchmarkRequest(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkBrowser is what a password sign-in from a known browser reads and
+// writes more, over 50 browsers for each of 1,000 people.
+func BenchmarkBrowser(b *testing.B) {
+	s := newStoreB(b)
+	var last access.Browser
+	if err := s.Update(b.Context(), func(tx account.Tx) error {
+		for i := range 1000 {
+			u := &access.User{Username: fmt.Sprintf("u%d", i), Rights: []string{"read"}, Enabled: true}
+			if err := tx.CreateUser(b.Context(), u); err != nil {
+				return err
+			}
+			for j := range 50 {
+				id := fmt.Sprintf("%d-%d", i, j)
+				last = access.Browser{ID: id, UserID: u.ID, TokenHash: access.NewHash(access.HexSHA256(id)), UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at, LastUsed: at}
+				if err := tx.CreateBrowser(b.Context(), last); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("by_token", func(b *testing.B) {
+		for b.Loop() {
+			if err := s.View(b.Context(), func(tx account.Tx) error {
+				_, found, err := tx.BrowserByHash(b.Context(), last.TokenHash)
+				if err == nil && !found {
+					err = account.ErrNotFound
+				}
+				return err
+			}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("count_a_try", func(b *testing.B) {
+		for b.Loop() {
+			last.Failures = (last.Failures + 1) % 10
+			if err := s.Update(b.Context(), func(tx account.Tx) error { return tx.UpdateBrowser(b.Context(), last) }); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("sweep", func(b *testing.B) {
+		for b.Loop() {
+			if err := s.View(b.Context(), func(tx account.Tx) error {
+				_, err := tx.EndedBrowsers(b.Context(), at, 100)
+				return err
+			}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

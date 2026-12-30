@@ -99,7 +99,6 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	}
 	w.hasher = hasher
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatalf("ratelimit.New: %v", err)

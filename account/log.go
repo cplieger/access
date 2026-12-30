@@ -21,6 +21,9 @@ const (
 	// LogDetailOldCookie is a session that ended because a cookie from before
 	// its last change came back: somebody had a copy.
 	LogDetailOldCookie = "old_cookie"
+	// LogDetailBrowserFailures is a known browser that ended by ten failed tries
+	// in a row. Nobody was signed out by it.
+	LogDetailBrowserFailures = "failures"
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).
 	LogDetailSignedInAgain = "signed_in_again"
@@ -49,5 +52,10 @@ type LogEntry struct {
 	// Detail is an app entry's own detail, or one of the library's LogDetail
 	// values; empty on every other library entry.
 	Detail string
-	Event  Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
+	// What the subject and the actor were called at At, or last before they were
+	// deleted; empty for nobody.
+	Username, ActorUsername string
+	// FormerName is, at EventUserRenamed, the username until then.
+	FormerName string
+	Event      Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
 }

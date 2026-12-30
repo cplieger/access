@@ -49,6 +49,10 @@ var logVariants = map[string]variant{
 		make:  brokenTx(func(v vtx) account.Tx { return descendingListStore{v} }),
 		fails: []string{"rule_22_log/list_range", "rule_22_log/seq_increasing"},
 	},
+	"log-list-ignores-user": {
+		make:  brokenTx(func(v vtx) account.Tx { return everybodysListStore{v} }),
+		fails: []string{"rule_22_log/list_own"},
+	},
 	"log-list-includes-after": {
 		make:  brokenTx(func(v vtx) account.Tx { return inclusiveAfterStore{v} }),
 		fails: []string{"rule_22_log/list_range"},
@@ -137,6 +141,7 @@ var logClauseVariants = map[string][]string{
 	"seq_rolled_back":         {"log-append-survives-rollback"},
 	"seq_re_run":              {"log-re-run-keeps-earlier-appends"},
 	"list_range":              {"log-list-includes-after", "log-list-always-descending"},
+	"list_own":                {"log-list-ignores-user"},
 	"list_copies":             {"log-aliases-session-ids", "log-drops-method"},
 	"prune_class":             {"log-prune-ignores-class"},
 	"prune_keep":              {"log-keep-removes-newest"},
@@ -328,6 +333,14 @@ type descendingListStore struct{ vtx }
 
 func (s descendingListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
 	r.Descending = true
+	return s.Tx.ListLog(ctx, r)
+}
+
+// everybodysListStore lists every user's entries, whoever is asked for.
+type everybodysListStore struct{ vtx }
+
+func (s everybodysListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
+	r.UserID = 0
 	return s.Tx.ListLog(ctx, r)
 }
 

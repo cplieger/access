@@ -60,6 +60,11 @@ func (s *Service) AppendLog(ctx context.Context, tx Tx, e AppEntry) (LogEntry, e
 	if err := j.cacheKeyActor(ctx, tx, e.Actor); err != nil {
 		return LogEntry{}, storeErr(err)
 	}
+	if u, ok := e.Actor.user(); ok {
+		if err := j.lastNamed(ctx, tx, u); err != nil {
+			return LogEntry{}, storeErr(err)
+		}
+	}
 	now := s.now()
 	j.record(Event{At: now, Kind: EventKind(e.Kind), Method: e.Method, Actor: eventActor(e.Actor)}, LogClassChange, e.Detail, now.Truncate(time.Millisecond))
 	if err := j.append(ctx, tx); err != nil {

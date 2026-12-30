@@ -1,4 +1,115 @@
 {
+  "ActivityView": [
+    {
+      "name": "entries",
+      "fields": [
+        {
+          "name": "at"
+        },
+        {
+          "name": "occurred_at"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "by",
+          "values": [
+            "self",
+            "key",
+            "admin",
+            "server"
+          ],
+          "optional": true
+        },
+        {
+          "name": "ip",
+          "optional": true
+        },
+        {
+          "name": "label",
+          "optional": true
+        },
+        {
+          "name": "user_agent",
+          "optional": true
+        },
+        {
+          "name": "key_suffix",
+          "optional": true
+        },
+        {
+          "name": "detail",
+          "optional": true
+        },
+        {
+          "name": "former_name",
+          "optional": true
+        },
+        {
+          "name": "method",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "optional": true,
+          "open": true
+        },
+        {
+          "name": "added",
+          "optional": true
+        },
+        {
+          "name": "removed",
+          "optional": true
+        },
+        {
+          "name": "session_ids",
+          "optional": true
+        },
+        {
+          "name": "seq"
+        },
+        {
+          "name": "key_id",
+          "optional": true
+        },
+        {
+          "name": "passkey_id",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "failed_tries",
+      "fields": [
+        {
+          "name": "method",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
+        },
+        {
+          "name": "count"
+        },
+        {
+          "name": "locked"
+        }
+      ]
+    }
+  ],
   "AuthenticationResponseJSON": [
     {
       "name": "response",
@@ -33,6 +144,31 @@
     },
     {
       "name": "clientExtensionResults"
+    }
+  ],
+  "BrowserView": [
+    {
+      "name": "first_used"
+    },
+    {
+      "name": "last_used"
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "user_agent",
+      "optional": true
+    },
+    {
+      "name": "last_ip",
+      "optional": true
+    },
+    {
+      "name": "signed_in"
+    },
+    {
+      "name": "current"
     }
   ],
   "CeremonyResponse": [
@@ -397,27 +533,16 @@
         },
         {
           "name": "locks",
-          "fields": [
-            {
-              "name": "method",
-              "values": [
-                "password",
-                "passkey",
-                "oidc",
-                "totp",
-                "recovery_code",
-                "api_key",
-                "bypass"
-              ],
-              "open": true
-            },
-            {
-              "name": "untrusted"
-            },
-            {
-              "name": "trusted"
-            }
-          ]
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
         },
         {
           "name": "step_up",
@@ -1271,6 +1396,10 @@
               "optional": true
             },
             {
+              "name": "username",
+              "optional": true
+            },
+            {
               "name": "user_id",
               "optional": true
             },
@@ -1279,6 +1408,14 @@
               "optional": true
             }
           ]
+        },
+        {
+          "name": "username",
+          "optional": true
+        },
+        {
+          "name": "former_name",
+          "optional": true
         },
         {
           "name": "seq"
@@ -1293,10 +1430,6 @@
         },
         {
           "name": "passkey_id",
-          "optional": true
-        },
-        {
-          "name": "trusted",
           "optional": true
         }
       ]
@@ -1383,6 +1516,10 @@
     },
     {
       "name": "trusted_device"
+    },
+    {
+      "name": "browser_id",
+      "optional": true
     }
   ],
   "SetPasswordRequest": [

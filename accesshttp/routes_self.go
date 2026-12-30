@@ -225,6 +225,57 @@ func serveSessionsRevokeOthers(h *Handler, c *call) error {
 	return nil
 }
 
+func serveBrowsers(h *Handler, c *call) error {
+	list, err := h.acct.Browsers(c.r.Context(), c.p)
+	if err != nil {
+		return err
+	}
+	views := make([]BrowserView, len(list))
+	for i := range list {
+		views[i] = browserView(&list[i])
+	}
+	c.answer(views)
+	return nil
+}
+
+// serveBrowserForget clears the session cookie when the caller forgets its own
+// browser. The browser's cookie stays: its token names nothing any more, and
+// those beside it are other people's.
+func serveBrowserForget(h *Handler, c *call) error {
+	own, err := h.acct.ForgetBrowser(c.r.Context(), c.p, c.hexID)
+	if err != nil {
+		return err
+	}
+	if own {
+		h.speaksFor(c, nil, true)
+		h.clearSession(c.w)
+	}
+	c.done()
+	return nil
+}
+
+func serveBrowsersForgetOthers(h *Handler, c *call) error {
+	if err := h.acct.ForgetOtherBrowsers(c.r.Context(), c.p); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
+func serveActivity(h *Handler, c *call) error {
+	q := queryOf[ActivityQuery](c)
+	f, err := logFilter(q.Kind, q.Sort, q.SeqFrom, q.SeqTo, q.Limit)
+	if err != nil {
+		return err
+	}
+	page, err := h.acct.Activity(c.r.Context(), c.p, account.ActivityFilter{Kinds: f.Kinds, AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: f.Limit, OldestFirst: f.OldestFirst})
+	if err != nil {
+		return err
+	}
+	c.answer(activityView(&page))
+	return nil
+}
+
 func serveKeys(h *Handler, c *call) error {
 	keys, err := h.acct.APIKeys(c.r.Context(), c.p)
 	if err != nil {

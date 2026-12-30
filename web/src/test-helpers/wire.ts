@@ -11,6 +11,8 @@ import {
   parsePasskeyView,
   parsePendingLinkResponse,
   parseSecurityLogView,
+  parseActivityView,
+  parseBrowserView,
   parseSessionView,
   parseSignInOutcome,
   parsePasskeySignedInResponse,
@@ -318,6 +320,8 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   SecondFactorProof: parseSecondFactorProof,
   FactorRemovalRequest: parseFactorRemovalRequest,
   SecurityLogView: parseSecurityLogView,
+  ActivityView: parseActivityView,
+  BrowserView: parseBrowserView,
   SessionView: parseSessionView,
   SetPasswordRequest: parseSetPasswordRequest,
   SetupPasswordRequest: parseSetupPasswordRequest,
@@ -520,7 +524,7 @@ export interface WireRoute {
   readonly well_known: boolean;
   readonly params: readonly {
     readonly name: string;
-    readonly type: "integer" | "session_id" | "invite_id";
+    readonly type: "integer" | "session_id" | "browser_id" | "invite_id";
   }[];
   readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
   readonly codes: readonly WireAnswer[];
@@ -600,7 +604,7 @@ export const routes: readonly WireRoute[] = (() => {
         (p: unknown) =>
           isObject(p) &&
           typeof p["name"] === "string" &&
-          (p["type"] === "integer" || p["type"] === "session_id" || p["type"] === "invite_id"),
+          ["integer", "session_id", "browser_id", "invite_id"].includes(p["type"] as string),
       ) ||
       !Array.isArray(markers) ||
       !markers.every(

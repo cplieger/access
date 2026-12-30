@@ -43,6 +43,7 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 		TokenHash: access.NewHash("session of " + name), ID: "session-" + name, UserID: u.ID, AuthMethod: access.MethodPassword,
 		CreatedAt: at, LastActivity: at, AuthTime: at, StepUpTime: at,
 	}))
+	check(t, d.CreateBrowser(ctx, access.Browser{ID: "browser-" + name, TokenHash: access.NewHash("browser of " + name), UserID: u.ID, FirstUsed: at, LastUsed: at}))
 	check(t, d.CreatePasskey(ctx, &access.PasskeyCredential{
 		CredentialID: []byte("credential of " + name), PublicKey: []byte{1}, AAGUID: []byte{2}, UserID: u.ID, CreatedAt: at, LastUsedAt: at, Discoverable: new(true),
 	}))
@@ -133,6 +134,9 @@ func TestRestoreLeavesTheAccountsOfToday(t *testing.T) {
 		if _, found, err := s.SessionByHash(ctx, access.NewHash("session of "+name)); err != nil || !found {
 			t.Errorf("the session of %s = (%t, %v), want it kept", name, found, err)
 		}
+		if _, found, err := s.BrowserByHash(ctx, access.NewHash("browser of "+name)); err != nil || !found {
+			t.Errorf("the browser of %s = (%t, %v), want it kept", name, found, err)
+		}
 		if _, found, err := s.APIKeyByHash(ctx, access.NewHash("old key of "+name)); err != nil || !found {
 			t.Errorf("the key of %s = (%t, %v), want it kept", name, found, err)
 		}
@@ -209,6 +213,9 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 		if rows, err := s.SessionsByUserID(ctx, u.ID); err != nil || len(rows) != 0 {
 			t.Errorf("sessions of %s = (%d, %v), want none", u.Username, len(rows), err)
 		}
+		if rows, err := s.BrowsersByUserID(ctx, u.ID); err != nil || len(rows) != 0 {
+			t.Errorf("browsers of %s = (%d, %v), want none", u.Username, len(rows), err)
+		}
 	}
 }
 
@@ -258,6 +265,9 @@ func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
 	}
 	if rows, err := before.SessionsByUserID(ctx, bob.ID); err != nil || len(rows) != 0 {
 		t.Errorf("sessions = (%d, %v), want none", len(rows), err)
+	}
+	if rows, err := before.BrowsersByUserID(ctx, bob.ID); err != nil || len(rows) != 0 {
+		t.Errorf("browsers = (%d, %v), want none: one forgotten since would be known again", len(rows), err)
 	}
 	if _, found, err := before.TemporaryPasswordByUserID(ctx, bob.ID); err != nil || found {
 		t.Errorf("temporary password found = (%t, %v), want it gone", found, err)
@@ -370,7 +380,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		"insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, paused_above, lineage) select 1, id, '', '', '', '[]', 0, 0, '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
 		"update access_log_head set seq = 9223372036854775807",
-		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",
+		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, actor_username, username, former_name, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode) values('change', '', '', '', '', '', '', '', 'planted', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0)",
 	} {
 		_, err = made.ExecContext(ctx, q)
 		check(t, err)
@@ -589,9 +599,10 @@ func TestEachRequestFindsItsRowByAnIndex(t *testing.T) {
 	d := storetest.DB(t, accessdb.Part())
 	for table, query := range map[string]string{
 		"access_sessions":    "select id from access_sessions where hash = ?",
+		"access_browsers":    "select id from access_browsers where hash = ?",
 		"access_users":       "select id from access_users where id = ?",
 		"access_key_secrets": "select key_id from access_key_secrets where hash = ?",
-		"access_failures":    "select count from access_failures where name = ? and method = ? and trusted = ?",
+		"access_failures":    "select count from access_failures where name = ? and method = ?",
 		"access_log":         "select seq from access_log where seq > ? and seq < ? order by seq desc limit ?",
 	} {
 		args := map[string][]any{"access_log": {0, 10, 1}}[table]

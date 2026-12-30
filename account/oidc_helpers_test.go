@@ -346,7 +346,6 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 func admitFixture(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
 	t.Helper()
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	lcfg.Request = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {

@@ -912,17 +912,6 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   fresh: req(bool),
 });
 
-export interface MethodLockView {
-  readonly method: Method;
-  readonly untrusted: boolean;
-  readonly trusted: boolean;
-}
-export const parseMethodLockView: Validator<MethodLockView> = object({
-  method: req(method),
-  untrusted: req(bool),
-  trusted: req(bool),
-});
-
 /** The user's authenticator app. */
 export interface TOTPView {
   readonly enrolled: boolean;
@@ -952,7 +941,8 @@ export interface MethodsView {
   /** What step-up may offer: each method the account can step up with now. */
   readonly step_up: readonly Method[];
   readonly totp: TOTPView;
-  readonly locks: readonly MethodLockView[];
+  /** The methods locked for browsers the account does not know. */
+  readonly locks: readonly Method[];
 }
 export const parseMethodsView: Validator<MethodsView> = object({
   password: req(bool),
@@ -964,7 +954,7 @@ export const parseMethodsView: Validator<MethodsView> = object({
   second_factor_held: req(bool),
   step_up: req(list(method)),
   totp: req(parseTOTPView),
-  locks: req(list(parseMethodLockView)),
+  locks: req(list(method)),
 });
 
 export interface CurrentSessionView {
@@ -1081,6 +1071,11 @@ export interface SessionView {
   readonly current: boolean;
   /** The person ticked "This is a trusted device" at the sign-in. */
   readonly trusted_device: boolean;
+  /**
+   * The browser it was signed in on. browsers() has none with this id once the account knows that
+   * browser no more.
+   */
+  readonly browser_id?: string;
 }
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
@@ -1096,6 +1091,29 @@ export const parseSessionView: Validator<SessionView> = object({
   absolute_deadline: opt(time),
   current: req(bool),
   trusted_device: req(bool),
+  browser_id: opt(str),
+});
+
+/** A browser the account knows, since its person has signed in on it. */
+export interface BrowserView {
+  readonly id: string;
+  readonly user_agent?: string;
+  /** Where its last sign-in came from. */
+  readonly last_ip?: string;
+  readonly first_used: string;
+  /** The last completed sign-in or step-up on it. */
+  readonly last_used: string;
+  readonly signed_in: boolean;
+  readonly current: boolean;
+}
+export const parseBrowserView: Validator<BrowserView> = object({
+  id: req(str),
+  user_agent: opt(str),
+  last_ip: opt(str),
+  first_used: req(time),
+  last_used: req(time),
+  signed_in: req(bool),
+  current: req(bool),
 });
 
 /**
@@ -1255,6 +1273,7 @@ export const EVENT_KINDS = [
   { kind: "invite_revoked", audience: "accounts" },
   { kind: "method_locked", audience: "accounts" },
   { kind: "method_reenabled", audience: "accounts" },
+  { kind: "browser_forgotten", audience: "own" },
   { kind: "owner_set", audience: "accounts" },
   { kind: "owner_removed", audience: "accounts" },
   { kind: "sso_mode_changed", audience: "accounts" },
@@ -1368,6 +1387,10 @@ export const AUDIT_KINDS = [
   "authSessionRevoke.failure",
   "authSessionRenew.failure",
   "authSessionsRevokeOthers.failure",
+  "authBrowsers.failure",
+  "authBrowserForget.failure",
+  "authBrowsersForgetOthers.failure",
+  "authActivity.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
   "authKeySelf.failure",
@@ -1404,6 +1427,8 @@ export interface LogActorView {
   readonly label?: string;
   readonly user_agent?: string;
   readonly key_suffix?: string;
+  /** What this user was called when the entry was written. */
+  readonly username?: string;
 }
 export const parseLogActorView: Validator<LogActorView> = object({
   user_id: opt(id),
@@ -1413,6 +1438,7 @@ export const parseLogActorView: Validator<LogActorView> = object({
   label: opt(str),
   user_agent: opt(str),
   key_suffix: opt(str),
+  username: opt(str),
 });
 
 /** at is when the entry was appended; occurred_at is the change's own time. */
@@ -1424,6 +1450,10 @@ export interface LogEntryView {
   /** A library kind, or an app entry's own "<app>.<name>". */
   readonly kind: EventKind | (string & {});
   readonly user_id?: number;
+  /** What the user was called at `at`; absent for an entry about nobody. */
+  readonly username?: string;
+  /** At `user_renamed`, the name until then. */
+  readonly former_name?: string;
   readonly actor: LogActorView;
   readonly ip?: string;
   readonly session_ids?: readonly string[];
@@ -1436,7 +1466,6 @@ export interface LogEntryView {
   /** The rights the change gave and took. */
   readonly added?: readonly string[];
   readonly removed?: readonly string[];
-  readonly trusted?: boolean;
   readonly detail?: string;
 }
 export const parseLogEntryView: Validator<LogEntryView> = object({
@@ -1446,6 +1475,8 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   class: req(logClass),
   kind: req(nonEmpty),
   user_id: opt(id),
+  username: opt(str),
+  former_name: opt(str),
   actor: req(parseLogActorView),
   ip: opt(str),
   session_ids: opt(strings),
@@ -1456,7 +1487,6 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   method: opt(method),
   added: opt(strings),
   removed: opt(strings),
-  trusted: opt(bool),
   detail: opt(str),
 });
 
@@ -1480,6 +1510,82 @@ export interface SecurityLogView {
 export const parseSecurityLogView: Validator<SecurityLogView> = object({
   entries: req(list(parseLogEntryView)),
   classes: req(list(parseLogClassView)),
+});
+
+export const ACTIVITY_BYS = ["self", "key", "admin", "server"] as const;
+/**
+ * Who made an entry of the person's own log: "self", "key" (an API key of theirs), "admin"
+ * (somebody else) or "server" (a command on the server). Absent where nobody was signed in yet, and
+ * for what the app did by itself.
+ */
+export type ActivityBy = (typeof ACTIVITY_BYS)[number];
+const activityBy = oneOf(...ACTIVITY_BYS);
+
+/**
+ * One entry about the caller's own account. ip, label, user_agent, key_suffix and detail are of
+ * whoever acted, and absent for "admin" and "server".
+ */
+export interface ActivityEntryView {
+  readonly seq: number;
+  readonly at: string;
+  readonly occurred_at: string;
+  readonly kind: string;
+  readonly by?: ActivityBy;
+  readonly ip?: string;
+  readonly label?: string;
+  readonly user_agent?: string;
+  readonly key_suffix?: string;
+  readonly detail?: string;
+  /** At `user_renamed`, the name until then. */
+  readonly former_name?: string;
+  readonly method?: Method;
+  /** The rights the change gave and took. */
+  readonly added?: readonly string[];
+  readonly removed?: readonly string[];
+  readonly session_ids?: readonly string[];
+  readonly key_id?: number;
+  readonly passkey_id?: number;
+}
+export const parseActivityEntryView: Validator<ActivityEntryView> = object({
+  seq: req(id),
+  at: req(time),
+  occurred_at: req(time),
+  kind: req(nonEmpty),
+  by: opt(activityBy),
+  ip: opt(str),
+  label: opt(str),
+  user_agent: opt(str),
+  key_suffix: opt(str),
+  detail: opt(str),
+  former_name: opt(str),
+  method: opt(method),
+  added: opt(strings),
+  removed: opt(strings),
+  session_ids: opt(strings),
+  key_id: opt(id),
+  passkey_id: opt(id),
+});
+
+/** Tries with one method that failed in a row, from browsers the account does not know. */
+export interface FailedTriesView {
+  readonly method: Method;
+  readonly count: number;
+  readonly locked: boolean;
+}
+export const parseFailedTriesView: Validator<FailedTriesView> = object({
+  method: req(method),
+  count: req(count),
+  locked: req(bool),
+});
+
+/** A page of what happened on the account. No entry holds a wrong password: failed_tries counts. */
+export interface ActivityView {
+  readonly entries: readonly ActivityEntryView[];
+  readonly failed_tries: readonly FailedTriesView[];
+}
+export const parseActivityView: Validator<ActivityView> = object({
+  entries: req(list(parseActivityEntryView)),
+  failed_tries: req(list(parseFailedTriesView)),
 });
 
 /** The arguments of PublicKeyCredential's two signal methods, in their own shape. */

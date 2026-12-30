@@ -29,7 +29,7 @@ func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 			t.Fatalf("failure %d from another address = %v, want ErrInvalidCredentials", i, err)
 		}
 	}
-	before, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
+	before, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword)
 	prober := clientAt(1)
 	for _, tc := range []struct{ name, username, password, reason string }{
 		{"full_right_password", "alice@home", goodPassword, failreason.AccountLimited},
@@ -44,7 +44,7 @@ func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 			t.Errorf("%s's audit reason = %q, want %q", tc.name, got, tc.reason)
 		}
 	}
-	if after, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); after.Count != before.Count || after.Locked != before.Locked {
+	if after, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); after.Count != before.Count || after.Locked != before.Locked {
 		t.Errorf("alice's record = %+v after the refused attempts, want it as before, %+v", after, before)
 	}
 	for _, username := range []string{"carol@home", "alice@home"} {
@@ -66,7 +66,7 @@ func TestDefaultAccountRateMasksBeforeLock(t *testing.T) {
 		t.Fatalf("DefaultConfig().Account.Limit = %d, want below FailureCap %d", d.Account.Limit, account.FailureCap)
 	}
 	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
-		c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
+		c.IP, c.Account = d.IP, d.Account
 	}})
 	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	for i := range account.FailureCap {
@@ -74,7 +74,7 @@ func TestDefaultAccountRateMasksBeforeLock(t *testing.T) {
 			t.Fatalf("failure %d = %v, want ErrInvalidCredentials", i, err)
 		}
 	}
-	if rec, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); rec.Count != d.Account.Limit || rec.Locked {
+	if rec, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); rec.Count != d.Account.Limit || rec.Locked {
 		t.Errorf("alice's untrusted record after %d failures = %+v, want count %d, unlocked", account.FailureCap, rec, d.Account.Limit)
 	}
 }

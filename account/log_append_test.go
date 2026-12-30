@@ -190,7 +190,7 @@ func TestAppendLog(t *testing.T) {
 	})
 	t.Run("actor_reads", func(t *testing.T) {
 		t.Parallel()
-		snapshotReads := []string{"SessionsByUserID", "ListAPIKeysByUserID"}
+		snapshotReads := []string{"SessionsByUserID", "ListAPIKeysByUserID", "UserByID"}
 		for _, tc := range []struct {
 			actor func(t *testing.T, f *fixture) account.Actor
 			name  string
@@ -198,11 +198,11 @@ func TestAppendLog(t *testing.T) {
 		}{
 			{name: "session", actor: func(t *testing.T, f *fixture) account.Actor {
 				return account.As(f.sessionPrincipal(t, mustUser(t, f.mem, "alice@home", userRights), time.Now()))
-			}, calls: []string{"Update", "SessionsByUserID", "AppendLog", "PruneLog"}},
+			}, calls: []string{"Update", "SessionsByUserID", "UserByID", "AppendLog", "PruneLog"}},
 			{name: "key", actor: func(t *testing.T, f *fixture) account.Actor {
 				p, _ := labelledKey(t, f, mustUser(t, f.mem, "alice@home", userRights), "deploy bot")
 				return account.As(p)
-			}, calls: []string{"Update", "ListAPIKeysByUserID", "AppendLog", "PruneLog"}},
+			}, calls: []string{"Update", "ListAPIKeysByUserID", "UserByID", "AppendLog", "PruneLog"}},
 			{name: "out_of_band", actor: func(*testing.T, *fixture) account.Actor { return account.OutOfBand("cli") }, calls: []string{"Update", "AppendLog", "PruneLog"}},
 			{name: "none", actor: func(*testing.T, *fixture) account.Actor { return account.Actor{} }, calls: []string{"Update", "AppendLog", "PruneLog"}},
 		} {

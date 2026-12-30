@@ -28,9 +28,9 @@ const issueArgs = "<user> [--keep-keys] [--reset-second-factor]"
 
 var verbs = []Verb{
 	{setupToken, "", "Prints the code for the first start. Every earlier code ends."},
-	{temporaryPassword, issueArgs, "Prints a password that works once within a day, for somebody who cannot sign in."},
+	{temporaryPassword, issueArgs, "Prints a password that works once within a day, for somebody who cannot sign in. Their API keys end without --keep-keys."},
 	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them."},
-	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password."},
+	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys end without --keep-keys."},
 	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
 	{setAddress, "<https://name>|none", "Sets the address people open the app by, for when nobody can open it to change that there."},
 }

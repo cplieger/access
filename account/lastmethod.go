@@ -175,7 +175,8 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *acce
 		}
 	}
 	if !code {
-		return password&knownBrowser != 0, nil
+		_, enrolling, knownErr := s.anyKnownIn(ctx, tx, u)
+		return enrolling, knownErr
 	}
 	in, err := s.unlockedIn(ctx, tx, u, access.MethodRecoveryCode)
 	return password&in != 0, err
@@ -231,8 +232,8 @@ func (s *Service) availability(ctx context.Context, tx Tx, st methodState, u *ac
 	return avail, nil
 }
 
-// browsers is the trust contexts something works in: a browser the account
-// knows, one it does not, both or none. A sign-in runs in one of them from its
+// browsers is where something works: in a browser the account
+// knows, in one it does not, both or none. A sign-in runs in one of them from its
 // first step to its last, so a way in is what works for each step in the same
 // one.
 type browsers uint8
@@ -243,26 +244,29 @@ const (
 	anyBrowser = newBrowser | knownBrowser
 )
 
-func browserOf(trusted bool) browsers {
-	if trusted {
+func browserOf(known bool) browsers {
+	if known {
 		return knownBrowser
 	}
 	return newBrowser
 }
 
-// unlockedIn is the browsers u's m is not locked in.
+// unlockedIn is the browsers u can try m in: a new one unless m is locked for
+// them, and a known one while u has any, since each has its own tries.
 func (s *Service) unlockedIn(ctx context.Context, tx Tx, u *access.User, m access.Method) (browsers, error) {
-	name, open := failureName(s.failureMAC(), u.ID, u.Username), anyBrowser
-	for _, trusted := range []bool{false, true} {
-		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
-		if err != nil {
-			return 0, err
-		}
-		if found && rec.Locked {
-			open &^= browserOf(trusted)
-		}
+	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m})
+	if err != nil {
+		return 0, err
 	}
-	return open, nil
+	open := newBrowser
+	if found && rec.Locked {
+		open = 0
+	}
+	known, _, err := s.anyKnownIn(ctx, tx, u)
+	if known {
+		open |= knownBrowser
+	}
+	return open, err
 }
 
 // totpAnswerable is the browsers in which a code can match u's TOTP record:

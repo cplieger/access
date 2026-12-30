@@ -281,6 +281,11 @@ func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Cli
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
 }
 
+func (c *tokenCounting) AcceptInvitePasskeyBegin(ctx context.Context, cl account.Client, token access.Secret) (account.PendingCeremony, error) {
+	c.calls.Add(1)
+	return c.accountAPI.AcceptInvitePasskeyBegin(ctx, cl, token)
+}
+
 func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
 	c.calls.Add(1)
 	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
@@ -292,9 +297,10 @@ func TestTokenOnlyInBody(t *testing.T) {
 	setupToken := e.setupToken(t)
 	inviteToken := e.invite(t)
 	bodies := map[string]string{
-		"authSetupPassword":        setupPasswordBody(t, setupToken),
-		"authInviteAcceptPassword": inviteBody(t, inviteToken, testPassword),
-		"authInviteAcceptOIDC":     jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
+		"authSetupPassword":            setupPasswordBody(t, setupToken),
+		"authInviteAcceptPassword":     inviteBody(t, inviteToken, testPassword),
+		"authInviteAcceptPasskeyBegin": jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
+		"authInviteAcceptOIDC":         jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
 	}
 	for _, rt := range e.h.Routes() {
 		if !specNamed(t, rt.Name).tokenBody {
@@ -371,7 +377,7 @@ func TestPasswordSignInSetsDeviceCookie(t *testing.T) {
 	if days180 := 180 * 24 * 60 * 60; device.MaxAge != days180 || !device.HttpOnly || device.SameSite != http.SameSiteLaxMode {
 		t.Errorf("device cookie %+v, want HttpOnly, Lax, Max-Age %d", device, days180)
 	}
-	e.requireTrustedDevice(t, "alice@home", device)
+	e.requireKnownBrowser(t, "alice@home", device)
 }
 
 func TestGoClientBodyRoundTrips(t *testing.T) {

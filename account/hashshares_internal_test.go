@@ -55,7 +55,7 @@ func TestBackedRefusesAbsentBacking(t *testing.T) {
 		{name: "none"},
 		{name: "session", b: liveSession{}},
 		{name: "operator", b: operator{}},
-		{name: "known_browser", b: knownDevice{}},
+		{name: "known_browser", b: signedInOn{}},
 		{name: "unverified_password", b: &passwordAttempt{}},
 		{name: "unverified_proof", b: &proven{}},
 		{name: "tokenless_draft", b: &draftOf{via: ViaSetup}},
@@ -84,7 +84,7 @@ func TestBackedRefusesAbsentBacking(t *testing.T) {
 	}{
 		{name: "session", b: liveSession{id: "s1"}},
 		{name: "operator", b: operator{outOfBand: true}},
-		{name: "known_browser", b: knownDevice{user: &access.User{ID: 1}}},
+		{name: "known_browser", b: signedInOn{user: &access.User{ID: 1}}},
 		{name: "verified_password", b: &passwordAttempt{verified: access.NewHash("stored")}},
 		{name: "code_proof", b: &proven{check: &codeCheck{}}},
 		{name: "token_draft", b: &draftOf{token: access.NewHash("invite"), via: ViaInvite}},

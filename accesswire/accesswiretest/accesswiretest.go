@@ -277,7 +277,6 @@ func service(t testing.TB, store accesstest.DirectStore, authn *access.Authentic
 		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)

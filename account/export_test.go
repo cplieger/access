@@ -57,6 +57,10 @@ func SweepRegistrations(ctx context.Context, s *Service) int {
 	return s.sweepRegistrations(ctx, s.now())
 }
 
+// SweepBrowsers runs the known-browser leg once at Config.Now, as the sweep
+// does, and returns how many it deleted.
+func SweepBrowsers(ctx context.Context, s *Service) int { return s.sweepBrowsers(ctx, s.now()) }
+
 // SweepLog runs the log leg once at Config.Now, as the sweep does.
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 
@@ -379,9 +383,9 @@ type Ticket struct {
 	Username string
 	// Temporary is a ticket a temporary password minted.
 	Temporary bool
-	// Bound is a ticket carrying its first step's device trust, Trusted
-	// whether that trust is a device's.
-	Bound, Trusted bool
+	// Bound is a ticket carrying its first step's browser, Known whether the
+	// account knew it.
+	Bound, Known bool
 }
 
 // TicketOf returns the live entry ticket names in s's cache, removing
@@ -397,7 +401,7 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 	out := Ticket{
 		Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID,
 		Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero(),
-		Bound: v.ticket.binding != ratelimit.Binding{}, Trusted: v.ticket.binding.Trusted(),
+		Bound: v.ticket.binding != ratelimit.Binding{}, Known: v.ticket.binding.Known(),
 	}
 	if d := v.ticket.draft; d != nil {
 		out.Draft = d.via
@@ -439,3 +443,10 @@ func CapsOnto(sess *access.Session, absolute time.Duration, at time.Time) time.D
 func EndOldCookie(ctx context.Context, s *Service, cookie string) (bool, error) {
 	return s.endOldCookie(ctx, cookie)
 }
+
+// The parts of a known browser's cookie.
+var (
+	NewBrowserToken = newBrowserToken
+	BrowserHash     = browserHash
+	NewID           = newID
+)

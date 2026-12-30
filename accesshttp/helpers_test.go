@@ -184,7 +184,6 @@ func newEnv(t testing.TB, o envOptions) *env {
 	}
 	e.hasher = hasher
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	if o.limits != nil {
 		o.limits(&lcfg)
 	}

@@ -1,4 +1,11 @@
 {
+  "authActivity": [
+    "kind",
+    "limit",
+    "seq_from",
+    "seq_to",
+    "sort"
+  ],
   "authAdminSSOReadiness": [
     "mode"
   ],

@@ -139,6 +139,41 @@ func (s *countingStore) DeleteOneTimeTokensIssuedBy(ctx context.Context, a1 []in
 	return s.next.DeleteOneTimeTokensIssuedBy(ctx, a1)
 }
 
+func (s *countingStore) CreateBrowser(ctx context.Context, a1 access.Browser) error {
+	s.count(ctx, "CreateBrowser")
+	return s.next.CreateBrowser(ctx, a1)
+}
+
+func (s *countingStore) BrowserByHash(ctx context.Context, a1 access.Hash) (access.Browser, bool, error) {
+	s.count(ctx, "BrowserByHash")
+	return s.next.BrowserByHash(ctx, a1)
+}
+
+func (s *countingStore) BrowserByID(ctx context.Context, a1 access.BrowserRef) (access.Browser, bool, error) {
+	s.count(ctx, "BrowserByID")
+	return s.next.BrowserByID(ctx, a1)
+}
+
+func (s *countingStore) BrowsersByUserID(ctx context.Context, a1 int64) ([]access.Browser, error) {
+	s.count(ctx, "BrowsersByUserID")
+	return s.next.BrowsersByUserID(ctx, a1)
+}
+
+func (s *countingStore) UpdateBrowser(ctx context.Context, a1 access.Browser) error {
+	s.count(ctx, "UpdateBrowser")
+	return s.next.UpdateBrowser(ctx, a1)
+}
+
+func (s *countingStore) DeleteBrowser(ctx context.Context, a1 access.BrowserRef) error {
+	s.count(ctx, "DeleteBrowser")
+	return s.next.DeleteBrowser(ctx, a1)
+}
+
+func (s *countingStore) EndedBrowsers(ctx context.Context, a1 time.Time, a2 int) ([]access.Browser, error) {
+	s.count(ctx, "EndedBrowsers")
+	return s.next.EndedBrowsers(ctx, a1, a2)
+}
+
 func (s *countingStore) DeletePasskey(ctx context.Context, a1 access.PasskeyRef) error {
 	s.count(ctx, "DeletePasskey")
 	return s.next.DeletePasskey(ctx, a1)

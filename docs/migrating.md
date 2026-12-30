@@ -12,6 +12,42 @@ Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for
 2. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.
 3. **`accessadmin` has a sixth command,** `set-address`. Set `accessadmin.Config.SetAddress` for it. Without that it answers `no_address_setting`.
 
+## An invited person may choose a passkey alone
+
+1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and advise a second passkey. Whoever loses the only one is helped on the server, by a temporary password that also resets the second factor.
+2. **Two routes more:** `authInviteAcceptPasskeyBegin` and `authInviteAcceptPasskeyFinish`. If your app does not want this way, leave both out with `Handler.Without` and do not offer the choice. In `accesswire` put them into `Mount` or `Skip`, or your app stops at the start.
+3. **`Rules.MethodUsable` is asked about the new account,** at an invitation's passkey and now at a sign-up with a passkey too. Where it refuses, both answer `auth_passkeys_unavailable` and create nobody.
+
+## A used temporary password ends the sessions since its issue
+
+Setting the new credential with a temporary password now ends every session of the account. The issue already ended those before it, and a passkey or single sign-on can have made one since. Your app changes nothing. When there was one, the security log has a `user_sessions_revoked`, by the person, before the entry of the new credential. Passkeys, a linked account, API keys and invites from that time stay ([Using it](totp.md#using-it)).
+
+## The security log says who it was
+
+1. **Show the names in your security log.** `username` in each entry and in its `actor` is what they were called when the entry was written, also for somebody who was renamed or deleted since ([Reading the log](security-log.md#reading-the-log)). In Go they are `LogEntry.Username` and `LogEntry.ActorUsername`. If your page looks the numbers up in the list of users, drop that. An entry about nobody has no name.
+2. **Say what a renamed account was called before.** At `user_renamed` there is `former_name`, in the security log and in a person's own log.
+3. **Your own log keeps the numbers.** No event of `OnEvent` carries a name.
+4. **A store of your own** keeps the three new fields of `LogEntry`: `Username`, `ActorUsername` and `FormerName`. Entries it holds from before have none, so show the number there.
+5. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
+
+## A person reads what happened on their account
+
+1. **Add it to your account page,** below the browsers: `activity()` in the browser client, `Service.Activity` in Go ([A person's own log](security-log.md#a-persons-own-log)). If your app serves a person's entries itself, drop that. Mount `authActivity`, or leave it out with `Handler.Without`. In `accesswire` put its row, `auth.activity`, into `Mount` or `Skip`, or your app stops at the start.
+2. **A store of your own** obeys the new `LogRange.UserID` in `ListLog`: the entries about that user alone. Give it an index on the user and the `Seq`.
+3. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the next section says.
+
+## The account knows its browsers, and a person can forget one
+
+A completed sign-in made a browser a trusted one by a sealed cookie, which nobody could take back, and a stolen one could lock all of them. The browsers are rows of your store now, each with its own count of failed tries ([Known browsers](configuration.md#known-browsers)).
+
+1. **Start with an empty accounts store.** The tables of `accessdb` changed, and nothing is carried over before 1.0.
+2. **Take `ratelimit.Config.Devices` out, with its key.** Nothing is sealed any more, so no key has to outlive a restart. `Config.Device` is gone, and `Config.Trusted` is `Config.Known`. Every browser counts as new until its next completed sign-in.
+3. **Add the list to your account page.** `browsers()` lists what the account knows, `forgetBrowser(id)` ends one and the sessions on it, and `forgetOtherBrowsers()` is `revokeOtherSessions()` that forgets the other browsers too. `browser_id` in `sessions()` names the browser, so the page can show one list of both. Mount the three routes, or leave them out with `Handler.Without`: `authBrowsers`, `authBrowserForget` and `authBrowsersForgetOthers`. In `accesswire` put their rows, `auth.browsers`, `auth.browsers.delete` and `auth.browsers.forget_others`, into `Mount` or `Skip`, or your app stops at the start.
+4. **`methods.locks` of `authMe` is a list of methods,** such as `["password"]`, without `trusted` and `untrusted`: a lock is for browsers the account does not know. In Go `account.Methods.Locks` is `[]access.Method`, and `account.MethodLock` and `accesshttp.MethodLockView` are gone.
+5. **The security log has a kind more, `browser_forgotten`,** and its entries no `trusted`. Give the kind a sentence in your page. `account.Event.Trusted` is gone.
+6. **A store of your own** gets the seven methods of `account.BrowserStore` ([rule 31](storage.md#the-contract-rules)), deletes a user's browsers with the user, keeps `access.Session.BrowserID` with the session, through `RotateSession` too, and keys a failure record by `Name` and `Method` alone, since `account.FailureRef.Trusted` is gone. Leave the browsers out of a backup.
+7. **An app that uses `ratelimit` by itself:** `Limiter.DeviceCookie`, `Limiter.KnownBrowser` and `Limiter.Trusted` are gone. Name a browser you know in `Attempt.Browser`, count its failures yourself, and ask `Limiter.Known` with its ID first. `Reservation.Known` is what `Reservation.Trusted` was.
+
 ## The security log is asked like every other list
 
 1. **`GET {Prefix}/security-log` has other names for its query.** `kinds` is `kind`, still one key per kind. `after=8` is `seq_from=9`, and `before=8` is `seq_to=7`: both numbers are part of the page now. A page that goes back stops at the entry 1, since `seq_to=0` is refused. `oldest_first=true` is `sort=seq`, and without it, or with `sort=-seq`, the newest come first. The old names are refused as unknown, and a refused kind is named `kind[0]`.

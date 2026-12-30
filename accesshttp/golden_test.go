@@ -91,7 +91,7 @@ func goldenUser() UserView {
 
 func goldenMethods() MethodsView {
 	return MethodsView{
-		Locks:    []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
+		Locks:    []access.Method{access.MethodPassword},
 		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true,
 		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
@@ -229,7 +229,16 @@ func fixtures() []fixture {
 		}}},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
-			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater, TrustedDevice: true,
+			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater, TrustedDevice: true, BrowserID: "b1",
+		}},
+		{name: "BrowserView", value: BrowserView{ID: "b1", UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: goldenTime, LastUsed: goldenLater, SignedIn: true, Current: true}},
+		{name: "ActivityView", value: ActivityView{
+			Entries: []ActivityEntryView{{
+				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Kind: string(account.EventPasskeyAdded), By: account.BySelf, IP: "192.0.2.1",
+				Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Detail: "fixture-detail", FormerName: "old@example.com", Method: access.MethodPasskey,
+				Added: []string{"read"}, Removed: []string{"write"}, SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+			}},
+			FailedTries: []FailedTriesView{{Method: access.MethodPassword, Count: 14, Locked: true}},
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
@@ -249,11 +258,11 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Trusted: true, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "fixture-detail", FormerName: "old@example.com", Username: "bob@example.com",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
-					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
+					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Username: "alice@example.com",
 				},
 			}},
 			Classes: []LogClassView{

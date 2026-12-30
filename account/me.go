@@ -105,12 +105,12 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 	}
 	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, method := range countedMethods {
-		lock, lockErr := lockOf(ctx, tx, name, method)
+		rec, lockErr := failureIn(ctx, tx, FailureRef{Name: name, Method: method})
 		if lockErr != nil {
 			return Methods{}, lockErr
 		}
-		if lock.Untrusted || lock.Trusted {
-			m.Locks = append(m.Locks, lock)
+		if rec.Locked {
+			m.Locks = append(m.Locks, method)
 		}
 	}
 	return m, nil
@@ -153,25 +153,4 @@ func (s *Service) totpState(ctx context.Context, tx Tx, r opRules, u *access.Use
 	st := TOTPState{Since: rec.CreatedAt, Enrolled: true, Usable: s.totpOn(r)}
 	st.Removable, err = s.removable(ctx, tx, r, u, credential{method: access.MethodTOTP})
 	return st, err
-}
-
-// lockOf reads from tx which trust contexts of name's method records are
-// locked.
-func lockOf(ctx context.Context, tx Tx, name string, method access.Method) (MethodLock, error) {
-	locked := func(trusted bool) (bool, error) {
-		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: method, Trusted: trusted})
-		if err != nil {
-			return false, err
-		}
-		return found && rec.Locked, nil
-	}
-	untrusted, err := locked(false)
-	if err != nil {
-		return MethodLock{}, err
-	}
-	trusted, err := locked(true)
-	if err != nil {
-		return MethodLock{}, err
-	}
-	return MethodLock{Method: method, Untrusted: untrusted, Trusted: trusted}, nil
 }

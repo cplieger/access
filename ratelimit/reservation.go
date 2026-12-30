@@ -19,10 +19,9 @@ type Reservation struct {
 
 // Succeed is for the step that completes a sign-in: it removes this
 // reservation's own entries and forgives the settled failures in the
-// succeeding account's bucket for this client (the device bucket for a
-// valid device cookie, else the untrusted bucket). Attempts on that bucket
-// still being checked stay counted, and it never touches other accounts'
-// failures in the IP window. The device cookie is Limiter.DeviceCookie's.
+// succeeding account's window, unless it is a known browser's. Attempts on
+// that window still being checked stay counted, and it never touches other
+// accounts' failures in the IP window.
 // A masked reservation verified nothing, so it settles as Fail.
 func (r *Reservation) Succeed() {
 	if r.masked {
@@ -31,10 +30,7 @@ func (r *Reservation) Succeed() {
 	}
 	r.settle(func() {
 		r.removeIP()
-		switch {
-		case r.Trusted():
-			r.l.device.forgive(r.deviceKey(), r.id)
-		case !r.account.isZero():
+		if r.inAccount() {
 			r.l.account.forgive(r.account, r.id)
 		}
 	})
@@ -43,10 +39,7 @@ func (r *Reservation) Succeed() {
 // Fail settles the reservation as the failure it already counts.
 func (r *Reservation) Fail() {
 	r.settle(func() {
-		switch {
-		case r.Trusted():
-			r.l.device.fail(r.deviceKey(), r.id)
-		case !r.account.isZero():
+		if r.inAccount() {
 			r.l.account.fail(r.account, r.id)
 		}
 	})
@@ -61,10 +54,7 @@ func (r *Reservation) Fail() {
 func (r *Reservation) Cancel() {
 	r.settle(func() {
 		r.removeIP()
-		switch {
-		case r.Trusted():
-			r.l.device.remove(r.deviceKey(), r.id)
-		case !r.account.isZero():
+		if r.inAccount() {
 			r.l.account.remove(r.account, r.id)
 		}
 	})
@@ -76,16 +66,16 @@ func (r *Reservation) removeIP() {
 	}
 }
 
-// Trusted reports whether the attempt carried a valid device cookie for its
-// account that its Attempt's Binding admits.
-func (r *Reservation) Trusted() bool { return r.binding.Trusted() }
+// Known reports whether the attempt counts as its Browser's: it named one its
+// Attempt's Binding admits.
+func (r *Reservation) Known() bool { return r.binding.Known() }
 
-// Binding is the device trust r fixed, for the later steps of its sign-in
-// to pass as their Attempt's Binding.
+// Binding is what r fixed for the later steps of its sign-in, to pass as their
+// Attempt's Binding.
 func (r *Reservation) Binding() Binding { return r.binding }
 
-// deviceKey is r's device bucket key, meaningful only when r is trusted.
-func (r *Reservation) deviceKey() deviceKey { return deviceKey{acct: r.account, id: r.binding.device} }
+// inAccount reports whether r is counted in its account's window.
+func (r *Reservation) inAccount() bool { return !r.Known() && !r.account.isZero() }
 
 // Masked reports whether a MaskAccountLimit attempt found its account's
 // window full and was admitted on the IP dimension alone.

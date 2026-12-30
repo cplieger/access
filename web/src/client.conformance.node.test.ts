@@ -90,6 +90,7 @@ describe("peer objects through the client", () => {
   const calls: Record<string, (c: AuthClient, id: string) => Promise<AuthResult<unknown>>> = {
     authSessionRename: (c, id) => c.renameSession(id, name),
     authSessionRevoke: (c, id) => c.revokeSession(id),
+    authBrowserForget: (c, id) => c.forgetBrowser(id),
     authPasskeyRename: (c, id) => c.renamePasskey(Number(id), name),
     authPasskeyRemove: (c, id) => c.removePasskey(Number(id)),
     authKeyRename: (c, id) => c.renameKey(Number(id), name),

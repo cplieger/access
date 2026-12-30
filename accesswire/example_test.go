@@ -63,7 +63,6 @@ func exampleAccounts() (*account.Service, func()) {
 	store := accesstest.Direct(accesstest.NewMemStore())
 	authn := must(access.New(store, access.Config{Cookie: access.CookieConfig{Name: "example_session"}}))
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter := must(ratelimit.New(ctx, lcfg))
 	svc := must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn,

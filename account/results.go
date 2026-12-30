@@ -218,16 +218,12 @@ type IssuedToken struct {
 	ID        string // the token's ID, which RevokeInvite takes
 }
 
-// MethodLock is a method locked by the failure cap, per trust context.
-type MethodLock struct {
-	Method             access.Method
-	Untrusted, Trusted bool
-}
-
 // Methods is what a user can sign in with.
 type Methods struct {
-	TOTP  TOTPState
-	Locks []MethodLock // locked methods only
+	TOTP TOTPState
+	// Locks are the methods the failure cap has locked for new browsers. A
+	// known one goes on.
+	Locks []access.Method
 	// StepUp is every method the user can step a session up with now, by
 	// each step-up operation's own checks, in this order: the password
 	// (held, no second factor held), a passkey under

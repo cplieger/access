@@ -127,19 +127,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt", "RotatedKeyView.Paused", "RotatedKeyView.PausedAbove",
 	}
 	methods := account.Methods{
-		Locks: []account.MethodLock{
-			{Method: access.MethodPassword, Untrusted: true},
-			{Method: access.MethodPasskey, Trusted: true},
-		},
+		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: account.TOTPState{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	wantMethods := MethodsView{
-		Locks: []MethodLockView{
-			{Method: access.MethodPassword, Untrusted: true},
-			{Method: access.MethodPasskey, Trusted: true},
-		},
+		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: TOTPView{Since: created, Enrolled: true, Usable: true, Removable: true},
@@ -174,13 +168,15 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), AbsoluteCap: 10 * time.Hour, TrustedDevice: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), AbsoluteCap: 10 * time.Hour, TrustedDevice: true, BrowserID: "b1",
 	}
 	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 4 * time.Hour}
 	wantSession := SessionView{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true, BrowserID: "b1",
 	}
+	browser := account.ListedBrowser{ID: "b1", UserID: 7, UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
+	wantBrowser := BrowserView{ID: "b1", UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	state := account.State{
 		SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
@@ -217,23 +213,35 @@ func TestViewsCarryEveryField(t *testing.T) {
 	logPage := account.LogPage{
 		Entries: []account.LogEntry{{
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
-			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
+			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", ActorUsername: "root@home", Username: "new@home", FormerName: "old@home", Detail: "d",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"},
-				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
+				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11,
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
 		}},
 		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}
+	activity := account.ActivityPage{
+		Entries:     []account.Activity{{LogEntry: logPage.Entries[0], By: account.ByKey}},
+		FailedTries: []account.FailedTries{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+	}
+	wantActivity := ActivityView{
+		Entries: []ActivityEntryView{{
+			Seq: 11, At: at(2), OccurredAt: at(1), Kind: "sso_mode_changed", By: account.ByKey, IP: "192.0.2.9", Method: access.MethodPasskey,
+			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+			Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
+		}},
+		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+	}
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
-			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d",
-			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
-			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
+			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", Username: "new@home",
+			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2,
+			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Username: "root@home", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}
@@ -251,6 +259,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "ListedUserView", got: listedUserView(appRights, &listed, 7), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},
+		{name: "BrowserView", got: browserView(&browser), want: wantBrowser},
+		{name: "ActivityView", got: activityView(&activity), want: wantActivity},
 		{name: "KeyView", got: keyView(&key, []string{"read"}, "alice@home", at(3)), want: wantKey},
 		{name: "RotatedKeyView", got: keyView(&rotated, []string{"read"}, "alice@home", at(3)), want: wantRotated},
 		{name: "TokenView", got: tokenView(&token), want: wantToken},
@@ -283,7 +293,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Methods{TOTP: account.TOTPState{Usable: true}}, MethodsView{TOTP: TOTPView{Usable: true}}, "totp_usable"},
 			{account.Methods{TOTP: account.TOTPState{Removable: true}}, MethodsView{TOTP: TOTPView{Removable: true}}, "totp_removable"},
 		} {
-			tc.want.Locks = []MethodLockView{}
+			tc.want.Locks = []access.Method{}
 			if tc.want.StepUp == nil {
 				tc.want.StepUp = []access.Method{}
 			}
@@ -356,10 +366,9 @@ func TestViewsCarryEveryField(t *testing.T) {
 		}
 	})
 	t.Run("fixture_check_reports_an_unset_field", func(t *testing.T) {
-		v := wantMethods
-		v.Locks = []MethodLockView{{Method: access.MethodPassword, Untrusted: true}}
-		if got := unsetFields(reflect.ValueOf(v), "MethodsView", nil); !slices.Equal(got, []string{"MethodsView.Locks[].Trusted"}) {
-			t.Errorf("unsetFields = %v, want [MethodsView.Locks[].Trusted]", got)
+		v := SecurityLogView{Entries: wantLogPage.Entries, Classes: []LogClassView{{Class: account.LogClassChange, Count: 6}}}
+		if got := unsetFields(reflect.ValueOf(v), "SecurityLogView", nil); !slices.Equal(got, []string{"SecurityLogView.Classes[].Evicted"}) {
+			t.Errorf("unsetFields = %v, want [SecurityLogView.Classes[].Evicted]", got)
 		}
 	})
 }

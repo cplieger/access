@@ -55,7 +55,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case modeRefused:
 		return nil, nil, false, refuse(ErrInvalidCredentials)
 	}
-	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
+	if reenabled, err = resetFailures(ctx, tx, &a.tally, a.lockedAt); err != nil {
 		return nil, nil, false, err
 	}
 	next, err := s.temporaryNext(ctx, tx, r, u, page)
@@ -72,7 +72,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 		return nil, full, reenabled, nil
 	}
 	if next == NextSecondFactor {
-		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, methods, browserOf(a.res.Trusted())); err != nil || ends {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, methods, browserOf(a.res.Known())); err != nil || ends {
 			return nil, ErrNoUsableMethod, reenabled, err
 		}
 	}

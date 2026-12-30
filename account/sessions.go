@@ -29,14 +29,19 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if err != nil {
 		return nil, err
 	}
-	timeouts, now := s.authn.Timeouts(), s.now()
-	live := slices.DeleteFunc(all, func(sess access.Session) bool {
-		return access.ValidateSession(&sess, timeouts, now) != nil
-	})
+	live := s.live(all)
 	slices.SortFunc(live, func(a, b access.Session) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
 	return live, nil
+}
+
+// live is all without the sessions the session verifier no longer accepts.
+func (s *Service) live(all []access.Session) []access.Session {
+	timeouts, now := s.authn.Timeouts(), s.now()
+	return slices.DeleteFunc(all, func(sess access.Session) bool {
+		return access.ValidateSession(&sess, timeouts, now) != nil
+	})
 }
 
 // RenameSession labels one of p's own sessions with the
@@ -97,6 +102,11 @@ func endOwnGrantsIn(ctx context.Context, tx Tx, userID int64) error {
 // names the ended IDs, when there were any. A p no longer live is
 // ErrSessionGone.
 func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
+	return s.endOthers(ctx, p, false)
+}
+
+// endOthers is RevokeOtherSessions, and ForgetOtherBrowsers with forget.
+func (s *Service) endOthers(ctx context.Context, p access.Principal, forget bool) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
@@ -110,6 +120,11 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
 			return err
+		}
+		if forget {
+			if err := s.forgetOthersIn(ctx, tx, j, p); err != nil {
+				return err
+			}
 		}
 		return endOwnGrantsIn(ctx, tx, p.User.ID)
 	})
@@ -128,7 +143,7 @@ func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p a
 
 // endOthersIn is a factor removal's end of the user's other sessions: it
 // also raises u's RecoveryGeneration, so the browsers behind them are new
-// ones for binding a first second factor (knownFor).
+// ones for binding a first second factor (enrols).
 func (s *Service) endOthersIn(ctx context.Context, tx Tx, j *journal, p access.Principal, u *access.User) error {
 	endRecoveries(u)
 	u.UpdatedAt = s.now()

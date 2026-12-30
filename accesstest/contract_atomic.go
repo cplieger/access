@@ -114,6 +114,7 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 	u, other := mustUser(t, s, "doomed"), mustUser(t, s, "other")
 	for _, holder := range []*access.User{u, other} {
 		mustSession(t, s, newSession(holder.ID, epoch))
+		check(t, "CreateBrowser", s.CreateBrowser(ctx, newBrowser(holder.ID, epoch)))
 		mustPasskey(t, s, newPasskey(holder.ID))
 		mustKey(t, s, newKey(holder.ID))
 		check(t, "SetTOTP", s.SetTOTP(ctx, newTOTP(holder.ID, 1)))
@@ -123,33 +124,34 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 	if err := s.DeleteUser(ctx, u.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
-	if got := userRows(t, s, u.ID); got != [6]int{} {
-		t.Errorf("after DeleteUser, sessions, passkeys, keys, TOTP, recovery code, temporary password = %v, want none", got)
+	if got := userRows(t, s, u.ID); got != [7]int{} {
+		t.Errorf("after DeleteUser, sessions, browsers, passkeys, keys, TOTP, recovery code, temporary password = %v, want none", got)
 	}
-	if got := userRows(t, s, other.ID); got != [6]int{1, 1, 1, 1, 1, 1} {
+	if got := userRows(t, s, other.ID); got != [7]int{1, 1, 1, 1, 1, 1, 1} {
 		t.Errorf("another user's rows = %v, want one of each untouched", got)
 	}
 }
 
-// userRows counts id's sessions, passkeys, keys, TOTP record, recovery code and
+// userRows counts id's sessions, browsers, passkeys, keys, TOTP record, recovery code and
 // temporary password.
-func userRows(t *testing.T, s DirectStore, id int64) [6]int {
+func userRows(t *testing.T, s DirectStore, id int64) [7]int {
 	t.Helper()
 	ctx := t.Context()
 	sessions, err1 := s.SessionsByUserID(ctx, id)
+	browsers, err7 := s.BrowsersByUserID(ctx, id)
 	passkeys, err2 := s.PasskeysByUserID(ctx, id)
 	keys, err3 := s.ListAPIKeysByUserID(ctx, id)
 	_, totp, err4 := s.TOTPByUserID(ctx, id)
 	_, code, err5 := s.RecoveryCodeByUserID(ctx, id)
 	_, temp, err6 := s.TemporaryPasswordByUserID(ctx, id)
-	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6))
+	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6, err7))
 	held := func(found bool) int {
 		if found {
 			return 1
 		}
 		return 0
 	}
-	return [6]int{len(sessions), len(passkeys), len(keys), held(totp), held(code), held(temp)}
+	return [7]int{len(sessions), len(browsers), len(passkeys), len(keys), held(totp), held(code), held(temp)}
 }
 
 func countIf[T any](xs []T, match func(*T) bool) int {
@@ -353,7 +355,7 @@ func (c *contract) updateFailureWriteBack(t *testing.T) {
 // record at writtenCount when put is set, else deletes it, in its own Update.
 func (c *contract) failureWriteBack(t *testing.T, name string, put bool) {
 	s, ctx := c.store(t), t.Context()
-	ref := failureRef("rebound", access.MethodPassword, false)
+	ref := failureRef("rebound", access.MethodPassword)
 	if err := s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: epoch}); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
@@ -528,7 +530,7 @@ func (c *contract) groupedCommit(t *testing.T) {
 		defer close(done)
 		raceN(writers, func(i int) {
 			if err := s.Update(ctx, func(tx account.Tx) error {
-				return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword, false), Count: 1})
+				return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword), Count: 1})
 			}); err != nil {
 				t.Errorf("Update: %v", err)
 			}
@@ -539,7 +541,7 @@ func (c *contract) groupedCommit(t *testing.T) {
 	}
 	<-done
 	for i := range writers {
-		if _, found, err := s.AuthFailure(ctx, failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword, false)); err != nil || !found {
+		if _, found, err := s.AuthFailure(ctx, failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword)); err != nil || !found {
 			t.Errorf("record %d after its Update = (%t, %v), want found", i, found, err)
 		}
 	}

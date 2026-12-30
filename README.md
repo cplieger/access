@@ -14,7 +14,7 @@ access is built for a Go service that owns its login pages and its database.
 
 - Every sign-in path, password, passkey, OIDC, invite, self-registration and first-user setup, runs through one admission path, which checks the rate limits before any password is hashed.
 - Passwords hash with Argon2id at OWASP's parameters. When every `Hasher` is given the same `HashBudget`, that bound is process-wide. With no `HashBudget`, each `Hasher` has its own budget of four derivations. An unknown username costs the same work as a wrong password.
-- Repeated wrong passwords lock the method durably: after 100 consecutive failures for one account, method and trust context, that method is locked in that context until it is bound again: a new password, authenticator app or recovery code, which ends its locks in every context. A browser that signed in before keeps its own context, so a stranger's guesses do not lock the account's holder out.
+- Repeated wrong passwords lock the method durably: after 100 consecutive failures for one account and method, no browser the account does not know can use that method there, until it is bound again as a new password, authenticator app or recovery code. A browser somebody signed in on before is known and has its own count, so a stranger's guesses do not lock the account's holder out. Ten failures in a row on one make it a new browser again. The person sees these browsers in a list and can forget each.
 - Your store keeps only the SHA-256 hash of each 256-bit random session token. The session cookie holds only the token, and the cookies that carry state are sealed with AES-256-GCM.
 - A password sign-in from a user with an authenticator app asks for its code or a passkey before any session exists, and under `RequireSecondFactor` every password sign-in proves or binds a second factor. A recovery code or an admin's single-use temporary password lets a person back in.
 - Passkey ceremonies accept only your exact origin by default.
@@ -33,7 +33,7 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `access/gate` | Guards your own routes: one table of routes, each with the class of caller it admits, answered through your error writer. It needs nothing of passkeys or OIDC |
 | `account` | Sign-in, sessions, passkeys, OIDC, keys, invites, the user set and the [security log](docs/security-log.md), run over your `account.Store` |
 | `accesshttp` | Every `account` operation as a JSON route with a descriptor, for your own mux |
-| `ratelimit` | Per-IP, per-account and per-device limits on failed attempts, with trusted-device cookies |
+| `ratelimit` | Limits on failed attempts, per IP address and per account |
 | `totp` | Authenticator-app codes, RFC 6238 |
 | `webauthn` | The passkey relying party, wired into `account` with `Method` |
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
@@ -91,13 +91,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	devices, err := access.NewSealer(loadKey("device.key")) // persisted, so trusted browsers survive a restart
-	if err != nil {
-		log.Fatal(err)
-	}
-	limits := ratelimit.DefaultConfig()
-	limits.Devices = devices
-	limiter, err := ratelimit.New(ctx, limits)
+	limiter, err := ratelimit.New(ctx, ratelimit.DefaultConfig())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -186,8 +180,8 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/acc
 
 ## The limits on guessing
 
-- The rate limiter counts failed attempts per IP address, per account and per trusted device. Its limits are exact for the `MaxEntries` keys each dimension used most recently, 10,000 by default. Past that, `MaxEntries` bounds its memory, not a spray of new keys, and the [rate limiter](docs/configuration.md#rate-limiter) section names what bounds each route.
-- The durable failure cap bounds what such a spray gets: at most 100 consecutive password guesses at each account in each trust context, counted in your store before the password is checked, so a restart does not reset it.
+- The rate limiter counts failed attempts per IP address and per account. Its limits are exact for the `MaxEntries` keys each dimension used most recently, 10,000 by default. Past that, `MaxEntries` bounds its memory, not a spray of new keys, and the [rate limiter](docs/configuration.md#rate-limiter) section names what bounds each route.
+- The durable failure cap bounds what such a spray gets: at most 100 consecutive password guesses at each account, counted in your store before the password is checked, so a restart does not reset it.
 - These are the library's own bounds. It makes no claim of conformance to a password-guessing standard.
 
 ## Security

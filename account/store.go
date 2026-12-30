@@ -19,7 +19,7 @@ type UserStore interface {
 	// UpdateUser errors: ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken.
 	UpdateUser(ctx context.Context, user *access.User) error
 	// DeleteUser removes the user and, in the same transaction, every
-	// session, passkey and key of the user, and the user's TOTP, RecoveryCode
+	// session, browser, passkey and key of the user, and the user's TOTP, RecoveryCode
 	// and TemporaryPassword. ErrNotFound when no user has id.
 	DeleteUser(ctx context.Context, id int64) error
 	UserCount(ctx context.Context) (int, error)
@@ -67,6 +67,23 @@ type Rotation struct {
 	// current session and changes only the fields the operation names.
 	Next   access.Session
 	UserID int64
+}
+
+// BrowserStore holds the browsers people have signed in on (rule 31).
+type BrowserStore interface {
+	// CreateBrowser stores b. An ID or a TokenHash another browser has is an
+	// error.
+	CreateBrowser(ctx context.Context, b access.Browser) error
+	BrowserByHash(ctx context.Context, tokenHash access.Hash) (b access.Browser, found bool, err error)
+	BrowserByID(ctx context.Context, ref access.BrowserRef) (b access.Browser, found bool, err error)
+	BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error)
+	// UpdateBrowser writes b over the browser of b.UserID whose ID is b.ID.
+	// ErrNotFound when there is none.
+	UpdateBrowser(ctx context.Context, b access.Browser) error
+	DeleteBrowser(ctx context.Context, ref access.BrowserRef) error
+	// EndedBrowsers returns at most limit browsers [access.Browser.Known]
+	// refuses at now.
+	EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error)
 }
 
 // PasskeyStore holds the passkey credentials.
@@ -193,18 +210,18 @@ type SessionPolicyStore interface {
 	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
 }
 
-// FailureRef names one failure record.
+// FailureRef names one failure record. The tries of a known browser are not in
+// it ([access.Browser.Failures]).
 type FailureRef struct {
 	// Name is the hex HMAC-SHA256, under the service's failure key, of the
 	// ID of the user the attempts were on, or of the canonical typed
 	// username when no user has it. No name or ID is stored in the clear.
-	Name    string
-	Method  access.Method
-	Trusted bool // the attempts carried a valid device cookie for that account
+	Name   string
+	Method access.Method
 }
 
 // FailureCount is one record: consecutive failed attempts, counted before
-// verification, for one (name, method, trust context).
+// verification, for one name and method.
 type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
 	FailureRef
@@ -227,8 +244,8 @@ type FailureStore interface {
 	UnreportedLocks(ctx context.Context) ([]FailureCount, error)
 	// DeleteAuthFailure removes ref's one record; an absent one is skipped.
 	DeleteAuthFailure(ctx context.Context, ref FailureRef) error
-	// DeleteAuthFailures removes name's records for each listed method, in
-	// both trust contexts; an absent record is skipped.
+	// DeleteAuthFailures removes name's records for each listed method; an
+	// absent record is skipped.
 	DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error
 	// PruneAuthFailures removes every record whose Name is not in keep and
 	// returns how many it removed.
@@ -275,8 +292,10 @@ type LogClassStats struct {
 }
 
 // LogRange is one [LogStore.ListLog] call: an open Seq range, 0 BeforeSeq
-// being unbounded.
+// being unbounded, of the entries whose Event.UserID is UserID, 0 being every
+// entry. Keep an index by user: a person's own log asks for one page at a time.
 type LogRange struct {
+	UserID              int64
 	AfterSeq, BeforeSeq uint64
 	Limit               int
 	Descending          bool
@@ -296,6 +315,7 @@ type LogPrune struct {
 type Tx interface {
 	UserStore
 	SessionStore
+	BrowserStore
 	PasskeyStore
 	KeyStore
 	TokenStore

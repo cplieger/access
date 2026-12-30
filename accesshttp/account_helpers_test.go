@@ -244,6 +244,18 @@ func (s stubAccount) RegisterPassword(ctx context.Context, c account.Client, in 
 	return stubbed(s, "RegisterPassword", func() (account.RegistrationResult, error) { return s.accountAPI.RegisterPassword(ctx, c, in) })
 }
 
+func (s stubAccount) AcceptInvitePasskeyBegin(ctx context.Context, c account.Client, token access.Secret) (account.PendingCeremony, error) {
+	return stubbed(s, "AcceptInvitePasskeyBegin", func() (account.PendingCeremony, error) {
+		return s.accountAPI.AcceptInvitePasskeyBegin(ctx, c, token)
+	})
+}
+
+func (s stubAccount) AcceptInvitePasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error) {
+	return stubbed(s, "AcceptInvitePasskeyFinish", func() (account.SignedIn, error) {
+		return s.accountAPI.AcceptInvitePasskeyFinish(ctx, c, ceremonyID, body)
+	})
+}
+
 func (s stubAccount) RegisterPasskeyBegin(ctx context.Context, c account.Client, in account.RegistrationPasskey) (account.PendingCeremony, error) {
 	return stubbed(s, "RegisterPasskeyBegin", func() (account.PendingCeremony, error) { return s.accountAPI.RegisterPasskeyBegin(ctx, c, in) })
 }
@@ -312,6 +324,22 @@ func (s stubAccount) RenewSession(ctx context.Context, p access.Principal, cooki
 
 func (s stubAccount) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
 	return stubbedErr(s, "RevokeOtherSessions", func() error { return s.accountAPI.RevokeOtherSessions(ctx, p) })
+}
+
+func (s stubAccount) Browsers(ctx context.Context, p access.Principal) ([]account.ListedBrowser, error) {
+	return stubbed(s, "Browsers", func() ([]account.ListedBrowser, error) { return s.accountAPI.Browsers(ctx, p) })
+}
+
+func (s stubAccount) ForgetBrowser(ctx context.Context, p access.Principal, id string) (bool, error) {
+	return stubbed(s, "ForgetBrowser", func() (bool, error) { return s.accountAPI.ForgetBrowser(ctx, p, id) })
+}
+
+func (s stubAccount) ForgetOtherBrowsers(ctx context.Context, p access.Principal) error {
+	return stubbedErr(s, "ForgetOtherBrowsers", func() error { return s.accountAPI.ForgetOtherBrowsers(ctx, p) })
+}
+
+func (s stubAccount) Activity(ctx context.Context, p access.Principal, f account.ActivityFilter) (account.ActivityPage, error) {
+	return stubbed(s, "Activity", func() (account.ActivityPage, error) { return s.accountAPI.Activity(ctx, p, f) })
 }
 
 func (s stubAccount) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) {

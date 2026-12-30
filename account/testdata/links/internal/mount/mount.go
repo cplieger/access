@@ -29,7 +29,6 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 		return err
 	}
 	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(ctx, limits)
 	if err != nil {
 		return err

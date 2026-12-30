@@ -241,13 +241,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 		},
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: base}
-			if modeErr := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
-				return nil, modeErr
-			}
-			if acceptErr := s.acceptIn(ctx, tx, d.token, &acc); acceptErr != nil || acc.spent {
-				return nil, acceptErr
-			}
-			return &acc.user, nil
+			return s.inviteeIn(ctx, tx, d.token, &acc)
 		},
 		announce: acc.announce,
 	})
@@ -265,16 +259,23 @@ func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) 
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err := checkPassword(r, invite.Username, in.Password); err != nil {
-		return access.OneTimeToken{}, draftOf{}, err
+	if pwErr := checkPassword(r, invite.Username, in.Password); pwErr != nil {
+		return access.OneTimeToken{}, draftOf{}, pwErr
 	}
+	d, err := s.inviteAdmits(ctx, &invite)
+	return invite, d, err
+}
+
+// inviteAdmits asks the Policy (OpCreateUser, ViaInvite) and the stored SSO mode
+// about invite's account, and answers the draftOf that creates it.
+func (s *Service) inviteAdmits(ctx context.Context, invite *access.OneTimeToken) (draftOf, error) {
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: invite.Rights}); err != nil {
-		return access.OneTimeToken{}, draftOf{}, err
+		return draftOf{}, err
 	}
 	if err := s.localAllowed(ctx, &access.User{Enabled: true}); err != nil {
-		return access.OneTimeToken{}, draftOf{}, err
+		return draftOf{}, err
 	}
-	return invite, draftOf{token: invite.Hash, via: ViaInvite}, nil
+	return draftOf{token: invite.Hash, via: ViaInvite}, nil
 }
 
 // liveInvite is the invite stored under hash while it can still create its
@@ -317,6 +318,18 @@ func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) 
 		created.KeyID = acc.issuer.ID
 	}
 	j.add(created)
+}
+
+// inviteeIn is acc's user, created by [Service.acceptIn] under a stored SSO mode
+// that leaves local methods usable (ErrSSOOnly), or nil once acc.spent.
+func (s *Service) inviteeIn(ctx context.Context, tx Tx, token access.Hash, acc *accepted) (*access.User, error) {
+	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
+		return nil, err
+	}
+	if err := s.acceptIn(ctx, tx, token, acc); err != nil || acc.spent {
+		return nil, err
+	}
+	return &acc.user, nil
 }
 
 // acceptIn is the acceptance's part of the Update, before its session:

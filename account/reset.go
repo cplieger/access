@@ -36,7 +36,7 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
 // break-glass guard, then the deletions and the enrolment they would leave.
 // The raised RecoveryGeneration makes the lost phone's browser a new one for
-// the next enrolment (knownFor).
+// the next enrolment (enrols).
 // A record kept dormant, by TOTP unwired or off or by the SSO mode, is
 // deleted like a usable one.
 func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {

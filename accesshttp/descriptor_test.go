@@ -41,6 +41,8 @@ var wantClasses = map[string]struct {
 	"authOIDCLinkPending":           {class: ClassRecentAuth},
 	"authOIDCUnlink":                {class: ClassRecentAuth},
 	"authInviteAcceptPassword":      {class: ClassPublic},
+	"authInviteAcceptPasskeyBegin":  {class: ClassPublic},
+	"authInviteAcceptPasskeyFinish": {class: ClassPublic},
 	"authInviteAcceptOIDC":          {class: ClassPublic},
 	"authRegisterPassword":          {class: ClassPublic},
 	"authRegisterPasskeyBegin":      {class: ClassPublic},
@@ -79,6 +81,10 @@ var wantClasses = map[string]struct {
 	"authSessionRevoke":             {class: ClassSession},
 	"authSessionRenew":              {class: ClassSession},
 	"authSessionsRevokeOthers":      {class: ClassRecentAuth},
+	"authBrowsers":                  {class: ClassSession},
+	"authBrowserForget":             {class: ClassSession},
+	"authBrowsersForgetOthers":      {class: ClassRecentAuth},
+	"authActivity":                  {class: ClassSession},
 	"authKeys":                      {class: ClassKeyRight, right: access.RightAPIKeys},
 	"authKeySelf":                   {class: ClassKey},
 	"authKeyCreate":                 {class: ClassRecentOrKeyRight, right: access.RightAPIKeys},
@@ -124,6 +130,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
+		"authActivity":          reflect.TypeFor[ActivityQuery](),
 		"authAdminSSOReadiness": reflect.TypeFor[SSOReadinessQuery](),
 	}
 	for i := range specs {
@@ -132,7 +139,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 			t.Errorf("%s Query = %v, want %v", d.Name, d.Query, want[d.Name])
 		}
 	}
-	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
+	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
 		if d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}); d.Query != nil {
 			t.Errorf("%s Query = %v, want nil", name, d.Query)
 		}
@@ -190,7 +197,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -349,7 +356,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}), "invites": idType(TokenView{}),
+		"sessions": idType(SessionView{}), "browsers": idType(BrowserView{}), "invites": idType(TokenView{}),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -385,7 +392,7 @@ func (p pathID) typ() reflect.Type {
 	switch p {
 	case pathInt:
 		return reflect.TypeFor[Number]()
-	case pathSession, pathInvite:
+	case pathSession, pathBrowser, pathInvite:
 		return reflect.TypeFor[string]()
 	default:
 		return nil

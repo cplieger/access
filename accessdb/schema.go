@@ -49,9 +49,23 @@ create table access_sessions(
 	renewed_at     integer,
 	previous_until integer,
 	renewal        text,
-	previous_renewal text
+	previous_renewal text,
+	browser_id     text not null
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
+
+create table access_browsers(
+	id         text primary key,
+	hash       text not null unique,
+	user_id    integer not null references access_users(id) on delete cascade,
+	user_agent text not null,
+	last_ip    text not null,
+	first_used integer,
+	last_used  integer,
+	generation integer,
+	failures   integer not null
+) strict, without rowid;
+create index access_browsers_user on access_browsers(user_id);
 
 create table access_passkeys(
 	id              integer primary key,
@@ -148,13 +162,12 @@ insert into access_settings(id) values(1);
 create table access_failures(
 	name       text not null,
 	method     text not null,
-	trusted    integer not null,
 	count      integer not null,
 	revision   integer not null,
 	locked     integer not null,
 	unreported integer not null,
 	locked_at  integer,
-	primary key(name, method, trusted)
+	primary key(name, method)
 ) strict, without rowid;
 create index access_failures_unreported on access_failures(name) where unreported;
 
@@ -166,6 +179,9 @@ create table access_log(
 	actor_label       text not null,
 	actor_user_agent  text not null,
 	actor_key_suffix  text not null,
+	actor_username    text not null,
+	username          text not null,
+	former_name       text not null,
 	detail            text not null,
 	kind              text not null,
 	event_at          integer,
@@ -181,10 +197,10 @@ create table access_log(
 	key_id            integer not null,
 	passkey_id        integer not null,
 	sso_mode          integer not null,
-	previous_sso_mode integer not null,
-	trusted           integer not null
+	previous_sso_mode integer not null
 ) strict;
 create index access_log_class on access_log(class, seq);
+create index access_log_user on access_log(user_id, seq);
 
 create table access_log_head(
 	id      integer primary key check(id = 1),
@@ -205,13 +221,13 @@ create table access_log_classes(
 // A backup holds who there is: number, address, display name, rights, switched on or
 // off, who made or invited them, the number and the name at the login service, and
 // which accounts they are ([account.LogHead]). It holds no password, second factor, passkey, key,
-// sign-in or log entry.
+// sign-in, known browser or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
 		Steps: []sqlitestore.Step{{SQL: step1}},
 		NoBackup: []string{
-			"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
+			"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
 			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_failures",
 			"access_log", "access_log_classes",
 		},

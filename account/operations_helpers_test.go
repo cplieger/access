@@ -658,6 +658,37 @@ func publicOperations() []operation {
 				},
 			}
 		}},
+		{name: "AcceptInvitePasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite = %v", err)
+			}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.AcceptInvitePasskeyBegin(ctx, w.client, inv.Plaintext)
+				return err
+			}, want: none}
+		}},
+		{name: "AcceptInvitePasskeyFinish", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite = %v", err)
+			}
+			pc, err := w.svc.AcceptInvitePasskeyBegin(t.Context(), localClient, inv.Plaintext)
+			if err != nil {
+				t.Fatalf("AcceptInvitePasskeyBegin = %v", err)
+			}
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
+			var in account.SignedIn
+			return opCall{
+				run: func(ctx context.Context) (err error) {
+					in, err = w.svc.AcceptInvitePasskeyFinish(ctx, w.client, pc.ID, bytes.NewReader(body))
+					return err
+				},
+				want: func() []account.Event {
+					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: plainRights}, signedIn(in, access.MethodPasskey)}
+				},
+			}
+		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
@@ -873,6 +904,26 @@ func sessionOperations() []operation {
 				want: events(account.Event{Kind: account.EventSessionRevoked, UserID: u.ID, SessionIDs: []string{target.ID}, Actor: actorOf(p)}),
 			}
 		}},
+		{name: "Browsers", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Browsers(ctx, p); return err }, want: none}
+		}},
+		{name: "Activity", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.Activity(ctx, p, account.ActivityFilter{})
+				return err
+			}, want: none}
+		}},
+		{name: "ForgetBrowser", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u := w.owner(t, p)
+			b := browserOf(t, w.mem, knownCookie(t, w.mem, u))
+			target := liveSession(t, u)
+			target.BrowserID = b.ID
+			ended := putSession(t, w.mem, target)
+			return opCall{
+				run:  func(ctx context.Context) error { _, err := w.svc.ForgetBrowser(ctx, p, b.ID); return err },
+				want: events(account.Event{Kind: account.EventBrowserForgotten, UserID: u.ID, SessionIDs: []string{ended.ID}, Actor: actorOf(p)}),
+			}
+		}},
 		{name: "APIKeys", class: classOwnKeys, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.APIKeys(ctx, p); return err }, want: none}
 		}},
@@ -1030,6 +1081,19 @@ func recentOperations() []operation {
 			return opCall{
 				run:  func(ctx context.Context) error { return w.svc.RevokeOtherSessions(ctx, p) },
 				want: events(account.Event{Kind: account.EventUserSessionsRevoked, UserID: u.ID, SessionIDs: others, Actor: actorOf(p)}),
+			}
+		}},
+		{name: "ForgetOtherBrowsers", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u := w.owner(t, p)
+			knownCookie(t, w.mem, u)
+			putSession(t, w.mem, liveSession(t, u))
+			others := w.otherSessions(t, u, p.SessionID)
+			return opCall{
+				run: func(ctx context.Context) error { return w.svc.ForgetOtherBrowsers(ctx, p) },
+				want: events(
+					account.Event{Kind: account.EventUserSessionsRevoked, UserID: u.ID, SessionIDs: others, Actor: actorOf(p)},
+					account.Event{Kind: account.EventBrowserForgotten, UserID: u.ID, Actor: actorOf(p)},
+				),
 			}
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

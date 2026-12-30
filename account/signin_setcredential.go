@@ -48,7 +48,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		credentialOnly: true,
 		gate: admission{
 			refusals: func() error { return checkPassword(r, entry.user.Username, password) },
-			limit:    s.stepAttempt(c, &entry),
+			limit:    s.stepAttempt(ctx, c, &entry),
 		},
 		replaces: ticket,
 		prepare: func(*ratelimit.Reservation) error {
@@ -82,10 +82,10 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // A u who passed a kept second factor may hold no recovery code: then drawn is
 // issued and returned.
 func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, u *access.User, hash access.Hash, drawn *issuable) (access.Secret, error) {
-	if err := s.spendTicketIn(ctx, tx, entry, u); err != nil {
+	actor := EventActor{UserID: u.ID}
+	if err := s.spendTicketIn(ctx, tx, j, entry, u, actor); err != nil {
 		return access.Secret{}, err
 	}
-	actor := EventActor{UserID: u.ID}
 	if err := s.writeChosenIn(ctx, tx, j, u, hash, actor); err != nil || !entry.ticket.proved {
 		return access.Secret{}, err
 	}
@@ -255,7 +255,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
-		gate:           admission{limit: s.stepAttempt(c, &entry)},
+		gate:           admission{limit: s.stepAttempt(ctx, c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())
@@ -266,17 +266,18 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+			actor := EventActor{UserID: u.ID}
+			if spendErr := s.spendTicketIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
 			}
-			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, EventActor{UserID: u.ID}); spendErr != nil {
+			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
 			}
 			pk, addErr := s.addPasskey(ctx, tx, &set, u, &cred, ErrDuplicateCredential)
 			if addErr != nil {
 				return addErr
 			}
-			j.add(Event{Kind: EventPasskeyAdded, At: pk.CreatedAt, UserID: u.ID, PasskeyID: pk.ID, Actor: EventActor{UserID: u.ID}})
+			j.add(Event{Kind: EventPasskeyAdded, At: pk.CreatedAt, UserID: u.ID, PasskeyID: pk.ID, Actor: actor})
 			return nil
 		},
 	})

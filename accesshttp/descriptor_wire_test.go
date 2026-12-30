@@ -34,8 +34,8 @@ func TestDescriptorWireFacts(t *testing.T) {
 			t.Errorf("%s Status %d, want %d", d.Name, d.Status, want)
 		}
 	}
-	if finishes != 7 {
-		t.Errorf("%d passkey finishes, want the 7 routes that read a credential JSON", finishes)
+	if finishes != 8 {
+		t.Errorf("%d passkey finishes, want the 8 routes that read a credential JSON", finishes)
 	}
 }
 

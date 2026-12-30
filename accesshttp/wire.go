@@ -28,7 +28,8 @@ type SetupPasswordRequest struct {
 	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
-// TokenRequest is authInviteAcceptOIDC's body.
+// TokenRequest is authInviteAcceptOIDC's and authInviteAcceptPasskeyBegin's
+// body.
 type TokenRequest struct {
 	Token string `json:"token" wire:"nonempty"`
 }
@@ -602,17 +603,12 @@ type PendingLinkResponse struct {
 	Fresh bool `json:"fresh"`
 }
 
-// MethodLockView is one locked method, per trust context.
-type MethodLockView struct {
-	Method    access.Method `json:"method"`
-	Untrusted bool          `json:"untrusted"`
-	Trusted   bool          `json:"trusted"`
-}
-
 // MethodsView is what a user can sign in with.
 type MethodsView struct {
-	TOTP  TOTPView         `json:"totp"`
-	Locks []MethodLockView `json:"locks"` // [] when none
+	TOTP TOTPView `json:"totp"`
+	// Locks are the methods locked for browsers the account does not know; []
+	// when none.
+	Locks []access.Method `json:"locks"`
 	// StepUp is account.Methods.StepUp: what step-up may offer, in that
 	// order, never null.
 	StepUp            []access.Method `json:"step_up"`
@@ -747,6 +743,22 @@ type SessionView struct {
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
 	TrustedDevice    bool          `json:"trusted_device"`
+	// BrowserID is the browser it was signed in on, absent for none. No
+	// BrowserView has it once the account knows that browser no more.
+	BrowserID string `json:"browser_id,omitempty"`
+}
+
+// BrowserView is one browser the account knows, never its cookie's hash.
+type BrowserView struct {
+	FirstUsed time.Time `json:"first_used"`
+	// LastUsed is the last completed sign-in or step-up on it.
+	LastUsed  time.Time `json:"last_used"`
+	ID        string    `json:"id"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	// LastIP is where that one came from.
+	LastIP   string `json:"last_ip,omitempty"`
+	SignedIn bool   `json:"signed_in"`
+	Current  bool   `json:"current"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -830,11 +842,14 @@ type LogEntryView struct {
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
 	Actor           LogActorView        `json:"actor"`
-	Seq             Number              `json:"seq"`
-	UserID          Number              `json:"user_id,omitempty"`
-	KeyID           Number              `json:"key_id,omitempty"`
-	PasskeyID       Number              `json:"passkey_id,omitempty"`
-	Trusted         bool                `json:"trusted,omitempty"`
+	// Username is what the user was called at At, absent for an entry about
+	// nobody. FormerName is, at user_renamed, the name until then.
+	Username   string `json:"username,omitempty"`
+	FormerName string `json:"former_name,omitempty"`
+	Seq        Number `json:"seq"`
+	UserID     Number `json:"user_id,omitempty"`
+	KeyID      Number `json:"key_id,omitempty"`
+	PasskeyID  Number `json:"passkey_id,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -845,6 +860,7 @@ type LogActorView struct {
 	Label     string `json:"label,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
 	KeySuffix string `json:"key_suffix,omitempty"`
+	Username  string `json:"username,omitempty"` // as LogEntryView.Username
 	UserID    Number `json:"user_id,omitempty"`
 	KeyID     Number `json:"key_id,omitempty"`
 }
@@ -874,7 +890,55 @@ type AdminSecurityLogQuery struct {
 	Limit    int64    `json:"limit,omitempty"`     // LogFilter.Limit
 }
 
-// The values of AdminSecurityLogQuery.Sort.
+// ActivityQuery is authActivity's query: AdminSecurityLogQuery's without the
+// keys that name somebody.
+type ActivityQuery struct {
+	Kind    []string `json:"kind,omitempty"`
+	Sort    string   `json:"sort,omitempty"`
+	SeqFrom int64    `json:"seq_from,omitempty"`
+	SeqTo   int64    `json:"seq_to,omitempty"`
+	Limit   int64    `json:"limit,omitempty"`
+}
+
+// ActivityView is a page of what happened on the account.
+type ActivityView struct {
+	Entries []ActivityEntryView `json:"entries"`
+	// FailedTries are the methods with tries that failed in a row from browsers
+	// the account does not know; [] when none.
+	FailedTries []FailedTriesView `json:"failed_tries"`
+}
+
+// FailedTriesView is one method's failed tries.
+type FailedTriesView struct {
+	Method access.Method `json:"method"`
+	Count  Count         `json:"count"`
+	Locked bool          `json:"locked"`
+}
+
+// ActivityEntryView is one entry about the caller's own account. IP, Label,
+// UserAgent, KeySuffix and Detail are of the actor, and absent where By is
+// "admin" or "server".
+type ActivityEntryView struct {
+	At         time.Time          `json:"at"`
+	OccurredAt time.Time          `json:"occurred_at"` // Event.At
+	Kind       string             `json:"kind"`
+	By         account.ActivityBy `json:"by,omitempty"` // absent where nobody was signed in, or access acted itself
+	IP         string             `json:"ip,omitempty"`
+	Label      string             `json:"label,omitempty"`
+	UserAgent  string             `json:"user_agent,omitempty"`
+	KeySuffix  string             `json:"key_suffix,omitempty"`
+	Detail     string             `json:"detail,omitempty"`
+	FormerName string             `json:"former_name,omitempty"` // at user_renamed, the name until then
+	Method     access.Method      `json:"method,omitempty"`
+	Added      []string           `json:"added,omitempty"`
+	Removed    []string           `json:"removed,omitempty"`
+	SessionIDs []string           `json:"session_ids,omitempty"`
+	Seq        Number             `json:"seq"`
+	KeyID      Number             `json:"key_id,omitempty"`
+	PasskeyID  Number             `json:"passkey_id,omitempty"`
+}
+
+// The values of a log query's Sort.
 const (
 	sortNewest = "-seq"
 	sortOldest = "seq"
@@ -990,7 +1054,12 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, TrustedDevice: s.TrustedDevice,
+		BrowserID: s.BrowserID,
 	}
+}
+
+func browserView(b *account.ListedBrowser) BrowserView {
+	return BrowserView{ID: b.ID, UserAgent: b.UserAgent, LastIP: b.LastIP, FirstUsed: b.FirstUsed, LastUsed: b.LastUsed, SignedIn: b.SignedIn, Current: b.Current}
 }
 
 // keyView is k at now without its hashes, counting its rights that count;
@@ -1034,10 +1103,10 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: Number(ev.UserID), SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
-		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Trusted: ev.Trusted, Detail: e.Detail,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Detail: e.Detail, Username: e.Username, FormerName: e.FormerName,
 		Actor: LogActorView{
 			UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
-			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
+			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Username: e.ActorUsername,
 		},
 	}
 	if e.IP.IsValid() {
@@ -1049,11 +1118,32 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	return v
 }
 
-func methodsView(m *account.Methods) MethodsView {
-	locks := make([]MethodLockView, 0, len(m.Locks))
-	for _, l := range m.Locks {
-		locks = append(locks, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
+func activityView(p *account.ActivityPage) ActivityView {
+	v := ActivityView{Entries: make([]ActivityEntryView, len(p.Entries)), FailedTries: make([]FailedTriesView, len(p.FailedTries))}
+	for i := range p.Entries {
+		v.Entries[i] = activityEntryView(&p.Entries[i])
 	}
+	for i, f := range p.FailedTries {
+		v.FailedTries[i] = FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked}
+	}
+	return v
+}
+
+func activityEntryView(e *account.Activity) ActivityEntryView {
+	ev := &e.Event
+	v := ActivityEntryView{
+		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Kind: string(ev.Kind), By: e.By, //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
+		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Detail: e.Detail, FormerName: e.FormerName,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
+	}
+	if e.IP.IsValid() {
+		v.IP = e.IP.String()
+	}
+	return v
+}
+
+func methodsView(m *account.Methods) MethodsView {
+	locks := append([]access.Method{}, m.Locks...)
 	return MethodsView{
 		Password:          m.HasPassword,
 		PasskeyCount:      Count(m.PasskeyCount),

@@ -22,7 +22,7 @@ func ceil(t time.Time) int64 {
 
 // owned are the tables beside the users, each after the one its rows belong to.
 var owned = []string{
-	"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
+	"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
 	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures",
 	"access_log", "access_log_head", "access_log_classes",
 }
@@ -104,7 +104,7 @@ func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
 		return takeOver(ctx, today, tx)
 	}
-	for _, q := range []string{"delete from access_sessions", "delete from access_tokens", "delete from access_temporary_passwords"} {
+	for _, q := range []string{"delete from access_sessions", "delete from access_browsers", "delete from access_tokens", "delete from access_temporary_passwords"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}

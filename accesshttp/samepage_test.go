@@ -24,8 +24,8 @@ func ceremonyBegins(t *testing.T) []string {
 			}
 		}
 	}
-	if len(out) != 7 {
-		t.Fatalf("passkey begins %v, want the 7", out)
+	if len(out) != 8 {
+		t.Fatalf("passkey begins %v, want the 8", out)
 	}
 	return out
 }

@@ -61,6 +61,8 @@ type accountAPI interface {
 	AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error)
 	Logout(ctx context.Context, tokenHash access.Hash) error
 	AcceptInvitePassword(ctx context.Context, c account.Client, in account.AcceptInvite) (account.LoginResult, error)
+	AcceptInvitePasskeyBegin(ctx context.Context, c account.Client, token access.Secret) (account.PendingCeremony, error)
+	AcceptInvitePasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
 	StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error)
 	StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error)
 	BeginTOTP(ctx context.Context, c account.Client, p access.Principal) (account.TOTPEnrolment, error)
@@ -84,6 +86,10 @@ type accountAPI interface {
 	RevokeSession(ctx context.Context, p access.Principal, id string) error
 	RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error)
 	RevokeOtherSessions(ctx context.Context, p access.Principal) error
+	Browsers(ctx context.Context, p access.Principal) ([]account.ListedBrowser, error)
+	ForgetBrowser(ctx context.Context, p access.Principal, id string) (own bool, err error)
+	ForgetOtherBrowsers(ctx context.Context, p access.Principal) error
+	Activity(ctx context.Context, p access.Principal, f account.ActivityFilter) (account.ActivityPage, error)
 	APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error)
 	CreateAPIKey(ctx context.Context, a account.Actor, userID int64, in account.NewKey) (account.CreatedKey, error)
 	RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error
