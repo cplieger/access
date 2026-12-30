@@ -224,11 +224,7 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 // stepUp is the refusal of p by the account service's recent sign-in
 // check, or its recent full sign-in check when full is set.
 func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (access.Error, bool) {
-	check := g.cfg.Accounts.RequireRecentAuth
-	if full {
-		check = g.cfg.Accounts.RequireRecentFullAuth
-	}
-	err := check(*p)
+	err := g.recentAuth(p, full)
 	if err == nil {
 		return access.Error{}, false
 	}
@@ -241,6 +237,13 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 		g.log().WarnContext(ctx, "accesswire: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
 	}
 	return e, true
+}
+
+func (g *Guard) recentAuth(p *access.Principal, full bool) error {
+	if full {
+		return g.cfg.Accounts.RequireRecentFullAuth(*p)
+	}
+	return g.cfg.Accounts.RequireRecentAuth(*p)
 }
 
 // kind is how httpwire names an access principal.
