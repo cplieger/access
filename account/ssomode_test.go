@@ -902,7 +902,7 @@ func TestLinkUnderMode(t *testing.T) {
 		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
 			t.Run(path+"_"+mode.String(), func(t *testing.T) {
 				t.Parallel()
-				f, u := linkFixture(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true })})
+				f, u := linkFixture(t, pwOptions{})
 				addPasskey(t, f.mem, u, rpID)
 				f.keyPrincipalFor(t, nil, u, time.Time{}, nil)
 				storeMode(t, f.mem, mode)

@@ -18,8 +18,13 @@ import (
 const newPassword = "fresh-horse-battery-11"
 
 func (p *pwFixture) setPassword(ctx context.Context, pr access.Principal, current, next string) (account.Issued, error) {
-	set, err := p.svc.SetPassword(ctx, localClient, pr, secretOrZero(current), access.NewSecret(next))
+	set, err := p.svc.SetPassword(ctx, localClient, pr, toPassword(current, next))
 	return set.Issued, err
+}
+
+// toPassword is a change from current, empty for somebody who has none, to next.
+func toPassword(current, next string) account.PasswordChange {
+	return account.PasswordChange{Current: secretOrZero(current), Password: access.NewSecret(next)}
 }
 
 func secretOrZero(s string) access.Secret {
@@ -115,7 +120,6 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{
 			store: fs,
-			rules: func() account.Rules { return account.Rules{RevokeKeysOnCredentialChange: true} },
 		})
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		p.keyPrincipal(t, u, "read")
@@ -147,6 +151,22 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 		}
 		if n := len(eventsOf(p.events, account.EventKeyRevoked)); n != 2 {
 			t.Errorf("EventKeyRevoked = %d, want 2", n)
+		}
+	})
+	t.Run("kept", func(t *testing.T) {
+		t.Parallel()
+		p, _, u, pr := setup(t)
+		invite := seedToken(t, p.mem, access.PurposeInvite, 0, 24*time.Hour)
+		ch := toPassword(goodPassword, newPassword)
+		ch.KeepKeys = true
+		if _, err := p.svc.SetPassword(t.Context(), localClient, pr, ch); err != nil {
+			t.Fatalf("SetPassword = %v", err)
+		}
+		if keys := keysOf(t, p.mem, u.ID); len(keys) != 2 || !tokenStored(t, p.mem, invite) {
+			t.Errorf("keys = %d and the invite stored = %t, want both keys and the invite", len(keys), tokenStored(t, p.mem, invite))
+		}
+		if n := len(eventsOf(p.events, account.EventKeyRevoked)); n != 0 || !p.verifies(t, u, newPassword) {
+			t.Errorf("EventKeyRevoked = %d and the new password works = %t, want none and true", n, p.verifies(t, u, newPassword))
 		}
 	})
 	t.Run("key_delete_fails", func(t *testing.T) {

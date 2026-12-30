@@ -320,7 +320,7 @@ func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 			case "step_up":
 				_, err = f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword))
 			case "password_change":
-				_, err = f.svc.SetPassword(t.Context(), c, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+				_, err = f.svc.SetPassword(t.Context(), c, pr, toPassword(goodPassword, newPassword))
 			default:
 				_, err = f.svc.RemovePassword(t.Context(), c, pr, access.NewSecret(goodPassword))
 			}

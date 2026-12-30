@@ -267,7 +267,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authPasswordSet", "", jsonOf(t, accesshttp.PasswordChangeRequest{CurrentPassword: password, Password: newPassword}), c)
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, client(), p, access.NewSecret(password), access.NewSecret(newPassword))
+					_, err := w.svc.SetPassword(ctx, client(), p, account.PasswordChange{Current: access.NewSecret(password), Password: access.NewSecret(newPassword)})
 					return err
 				},
 			}

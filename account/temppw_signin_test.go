@@ -382,7 +382,7 @@ func TestSetPasswordDeletesTemporaryPassword(t *testing.T) {
 	alice := passwordUser(t, f.mem, nil, "alice@home", "")
 	issueTemp(t, f, account.OutOfBand("cli"), alice)
 	p := f.sessionPrincipal(t, alice, time.Now())
-	if _, err := f.svc.SetPassword(t.Context(), localClient, p, access.Secret{}, access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.SetPassword(t.Context(), localClient, p, toPassword("", goodPassword)); err != nil {
 		t.Fatalf("SetPassword = %v", err)
 	}
 	if _, found := tempRecord(t, f.mem, alice.ID); found {

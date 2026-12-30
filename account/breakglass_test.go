@@ -212,7 +212,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 			t.Fatalf("BreakGlass = %v, want the owner with no password", got)
 		}
 		pr := f.sessionPrincipal(t, h.u, time.Now())
-		if _, err := f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret(goodPassword)); err != nil {
+		if _, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword("", goodPassword)); err != nil {
 			t.Fatalf("SetPassword = %v, want the first password set", err)
 		}
 		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {

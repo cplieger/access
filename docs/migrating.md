@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Whoever changes their password decides about their API keys
+
+`Rules.RevokeKeysOnCredentialChange` is gone. The person decides at each change, and without a word from them the keys end. A password is often changed because somebody else may know it, and whoever did could have made a key.
+
+1. **Take `RevokeKeysOnCredentialChange` out of your `Rules`.** With it off until now, a change of the password ends the person's API keys and the open invitations they gave from this version on, unless the call keeps them.
+2. **Add a tick to the form for the password, "End my API keys too",** ticked at first, and show it only to somebody who has keys. Without the tick send `keep_keys: true` with `authPasswordSet`. The pages of `@cplieger/ui` have it.
+3. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
+
 ## Every line in the log has a name
 
 access writes the lines about sign-ins, changes of accounts and refusals itself now, the same in every app ([The lines in your app's log](log-lines.md)).

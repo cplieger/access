@@ -122,7 +122,7 @@ func TestSettingsShowTheSameCode(t *testing.T) {
 		t.Parallel()
 		f, alice, p, b := world(t)
 		first, _ := b.begin(t, f, p)
-		if _, err := f.svc.SetPassword(t.Context(), clientAt(1), p, access.NewSecret(goodPassword), access.NewSecret("another long good password")); err != nil {
+		if _, err := f.svc.SetPassword(t.Context(), clientAt(1), p, toPassword(goodPassword, "another long good password")); err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
 		if again, _ := b.begin(t, f, f.sessionPrincipal(t, alice, t0)); again == first {
@@ -177,7 +177,7 @@ func TestFirstSignInShowsTheSameCode(t *testing.T) {
 		f, alice, b := accountWorld(t)
 		const newPassword = "another long good password"
 		first := b.beginPending(t, f, b.signIn(t, f, goodPassword))
-		if _, err := f.svc.SetPassword(t.Context(), b.c, f.sessionPrincipal(t, alice, time.Now()), access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+		if _, err := f.svc.SetPassword(t.Context(), b.c, f.sessionPrincipal(t, alice, time.Now()), toPassword(goodPassword, newPassword)); err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
 		b.c.Device = f.knownDevice("alice@home")

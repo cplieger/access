@@ -190,7 +190,6 @@ func tokensGone(t *testing.T, w *opWorld, gone func(access.OneTimeToken) bool) {
 
 func txScenarios() []txScenario {
 	scoped := worldOptions{}
-	revokingKeys := worldOptions{rules: func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true }}
 	return []txScenario{
 		{name: "setup_password", world: worldOptions{empty: true}, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			return func(ctx context.Context) error {
@@ -210,8 +209,8 @@ func txScenarios() []txScenario {
 			}
 			return acceptCall(w, inv), acceptedCheck(w, inv)
 		}},
-		{name: "set_password_revoking_keys", counted: "alice@home", world: revokingKeys, prep: setPasswordRevoking(goodPassword)},
-		{name: "first_password_revoking_keys", world: revokingKeys, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		{name: "set_password_revoking_keys", counted: "alice@home", prep: setPasswordRevoking(goodPassword)},
+		{name: "first_password_revoking_keys", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			u := storedUser(t, w.mem, w.alice.ID)
 			u.PasswordHash = access.Hash{}
 			if err := w.mem.UpdateUser(t.Context(), u); err != nil {

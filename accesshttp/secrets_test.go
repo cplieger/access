@@ -80,8 +80,8 @@ func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _
 	return account.Issued{}, nil
 }
 
-func (a *recordingAccount) SetPassword(_ context.Context, _ account.Client, _ access.Principal, current, password access.Secret) (account.PasswordSet, error) {
-	a.record("authPasswordSet", current, password)
+func (a *recordingAccount) SetPassword(_ context.Context, _ account.Client, _ access.Principal, ch account.PasswordChange) (account.PasswordSet, error) {
+	a.record("authPasswordSet", ch.Current, ch.Password)
 	return account.PasswordSet{}, nil
 }
 

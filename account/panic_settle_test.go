@@ -191,7 +191,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
-				_, _ = f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(acceptedPassword))
+				_, _ = f.svc.SetPassword(t.Context(), localClient, pr, toPassword(goodPassword, acceptedPassword))
 			}
 		}},
 		{name: "a_password_count_before_its_compare", want: failed, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {

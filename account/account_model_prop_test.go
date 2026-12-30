@@ -458,7 +458,7 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 	if unchanged {
 		pw = norm.NFD.String(u.password)
 	}
-	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
+	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), toPassword(current, pw))
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
 		return

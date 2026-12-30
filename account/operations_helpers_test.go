@@ -986,7 +986,7 @@ func recentOperations() []operation {
 			others := w.otherSessions(t, u, p.SessionID)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, w.client, p, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+					_, err := w.svc.SetPassword(ctx, w.client, p, toPassword(goodPassword, newPassword))
 					return err
 				},
 				want: func() []account.Event {

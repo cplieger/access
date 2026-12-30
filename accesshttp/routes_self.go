@@ -54,9 +54,9 @@ func servePasswordSet(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	current := access.NewSecret(req.CurrentPassword)
-	password := access.NewSecret(req.Password)
-	set, err := h.acct.SetPassword(c.r.Context(), c.client, c.p, current, password)
+	set, err := h.acct.SetPassword(c.r.Context(), c.client, c.p, account.PasswordChange{
+		Current: access.NewSecret(req.CurrentPassword), Password: access.NewSecret(req.Password), KeepKeys: req.KeepKeys,
+	})
 	if err != nil {
 		return err
 	}
