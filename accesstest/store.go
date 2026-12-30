@@ -32,6 +32,8 @@ var (
 	errHandleTaken      = errors.New("accesstest: WebAuthn handle already stored")
 	errNoHash           = errors.New("accesstest: record has no hash")
 	errNoSessionID      = errors.New("accesstest: session has no ID")
+	errNoBrowserID      = errors.New("accesstest: browser has no ID")
+	errBrowserIDTaken   = errors.New("accesstest: browser ID taken")
 	errNoTokenID        = errors.New("accesstest: token has no ID")
 	errTokenIDTaken     = errors.New("accesstest: token ID already stored")
 	errNoCredentialID   = errors.New("accesstest: passkey has no credential ID")
@@ -68,6 +70,7 @@ func NewMemStore() *MemStore {
 		handles:    map[string]int64{},
 		sessions:   map[access.HashKey]access.Session{},
 		sessionIDs: map[string]access.HashKey{},
+		browsers:   map[string]access.Browser{},
 		passkeys:   map[int64]access.PasskeyCredential{},
 		credIDs:    map[string]int64{},
 		keys:       map[int64]access.Key{},
@@ -92,6 +95,7 @@ type state struct {
 	handles    map[string]int64 // string(WebAuthnHandle)
 	sessions   map[access.HashKey]access.Session
 	sessionIDs map[string]access.HashKey
+	browsers   map[string]access.Browser // by ID
 	passkeys   map[int64]access.PasskeyCredential
 	credIDs    map[string]int64 // string(CredentialID)
 	keys       map[int64]access.Key
@@ -128,6 +132,7 @@ func (s *state) clone() *state {
 	c.handles = maps.Clone(s.handles)
 	c.sessions = maps.Clone(s.sessions)
 	c.sessionIDs = maps.Clone(s.sessionIDs)
+	c.browsers = maps.Clone(s.browsers)
 	c.passkeys = maps.Clone(s.passkeys)
 	c.credIDs = maps.Clone(s.credIDs)
 	c.keys = maps.Clone(s.keys)
@@ -306,6 +311,7 @@ func (t *memTx) DeleteUser(_ context.Context, id int64) error {
 	}
 	t.unindexUser(id)
 	t.deleteUserSessions(id, "")
+	t.deleteUserBrowsers(id)
 	t.deleteUserPasskeys(id)
 	t.deleteUserKeys(id)
 	delete(t.s.totp, id)
@@ -484,6 +490,103 @@ func (t *memTx) deleteUserSessions(userID int64, exceptID string) []string {
 
 func (t *memTx) DeleteUserSessions(_ context.Context, userID int64, exceptID string) ([]string, error) {
 	return t.deleteUserSessions(userID, exceptID), nil
+}
+
+// --- Browsers ---
+
+// browserHashFree reports whether hash is one no browser but self has.
+func (t *memTx) browserHashFree(hash access.Hash, self string) error {
+	if hash.IsZero() {
+		return errNoHash
+	}
+	for id := range t.s.browsers {
+		if id != self && t.s.browsers[id].TokenHash.Equal(hash) {
+			return errHashTaken
+		}
+	}
+	return nil
+}
+
+func (t *memTx) CreateBrowser(_ context.Context, b access.Browser) error {
+	if b.ID == "" {
+		return errNoBrowserID
+	}
+	if _, ok := t.s.browsers[b.ID]; ok {
+		return errBrowserIDTaken
+	}
+	if err := t.browserHashFree(b.TokenHash, ""); err != nil {
+		return err
+	}
+	t.s.browsers[b.ID] = b
+	return nil
+}
+
+func (t *memTx) BrowserByHash(_ context.Context, tokenHash access.Hash) (access.Browser, bool, error) {
+	for id := range t.s.browsers {
+		if b := t.s.browsers[id]; !tokenHash.IsZero() && b.TokenHash.Equal(tokenHash) {
+			return b, true, nil
+		}
+	}
+	return access.Browser{}, false, nil
+}
+
+func (t *memTx) browsersWhere(match func(b *access.Browser) bool) []access.Browser {
+	out := []access.Browser{}
+	for _, id := range slices.Sorted(maps.Keys(t.s.browsers)) {
+		if b := t.s.browsers[id]; match(&b) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func (t *memTx) BrowsersByUserID(_ context.Context, userID int64) ([]access.Browser, error) {
+	return t.browsersWhere(func(b *access.Browser) bool { return b.UserID == userID }), nil
+}
+
+func (t *memTx) ownedBrowser(ref access.BrowserRef) bool {
+	b, ok := t.s.browsers[ref.ID]
+	return ok && ref.UserID != 0 && b.UserID == ref.UserID
+}
+
+func (t *memTx) UpdateBrowser(_ context.Context, b access.Browser) error {
+	if !t.ownedBrowser(access.BrowserRef{ID: b.ID, UserID: b.UserID}) {
+		return account.ErrNotFound
+	}
+	if err := t.browserHashFree(b.TokenHash, b.ID); err != nil {
+		return err
+	}
+	t.s.browsers[b.ID] = b
+	return nil
+}
+
+func (t *memTx) DeleteBrowser(_ context.Context, ref access.BrowserRef) error {
+	if !t.ownedBrowser(ref) {
+		return account.ErrNotFound
+	}
+	delete(t.s.browsers, ref.ID)
+	return nil
+}
+
+func (t *memTx) deleteUserBrowsers(userID int64) []string {
+	ids := []string{}
+	for _, b := range t.browsersWhere(func(b *access.Browser) bool { return b.UserID == userID }) {
+		ids = append(ids, b.ID)
+		delete(t.s.browsers, b.ID)
+	}
+	return ids
+}
+
+func (t *memTx) DeleteUserBrowsers(_ context.Context, userID int64) ([]string, error) {
+	return t.deleteUserBrowsers(userID), nil
+}
+
+func (t *memTx) EndedBrowsers(_ context.Context, now time.Time, limit int) ([]access.Browser, error) {
+	if limit < 1 {
+		return nil, errLimit
+	}
+	ended := t.browsersWhere(func(b *access.Browser) bool { return !b.Known(now) })
+	return ended[:min(limit, len(ended))], nil
 }
 
 // --- Passkeys ---

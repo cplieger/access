@@ -154,6 +154,34 @@ func (d direct) DeleteUserSessions(ctx context.Context, userID int64, exceptID s
 	return call1(ctx, d.s.Update, func(tx account.Tx) ([]string, error) { return tx.DeleteUserSessions(ctx, userID, exceptID) })
 }
 
+func (d direct) CreateBrowser(ctx context.Context, b access.Browser) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateBrowser(ctx, b) })
+}
+
+func (d direct) BrowserByHash(ctx context.Context, tokenHash access.Hash) (access.Browser, bool, error) {
+	return call2(ctx, d.s.View, func(tx account.Tx) (access.Browser, bool, error) { return tx.BrowserByHash(ctx, tokenHash) })
+}
+
+func (d direct) BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) ([]access.Browser, error) { return tx.BrowsersByUserID(ctx, userID) })
+}
+
+func (d direct) UpdateBrowser(ctx context.Context, b access.Browser) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateBrowser(ctx, b) })
+}
+
+func (d direct) DeleteBrowser(ctx context.Context, ref access.BrowserRef) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteBrowser(ctx, ref) })
+}
+
+func (d direct) DeleteUserBrowsers(ctx context.Context, userID int64) ([]string, error) {
+	return call1(ctx, d.s.Update, func(tx account.Tx) ([]string, error) { return tx.DeleteUserBrowsers(ctx, userID) })
+}
+
+func (d direct) EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) ([]access.Browser, error) { return tx.EndedBrowsers(ctx, now, limit) })
+}
+
 func (d direct) CreatePasskey(ctx context.Context, cred *access.PasskeyCredential) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreatePasskey(ctx, cred) })
 }

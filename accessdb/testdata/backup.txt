@@ -1,3 +1,4 @@
+access_browsers: no rows
 access_failures: no rows
 access_key_secrets: no rows
 access_keys: no rows

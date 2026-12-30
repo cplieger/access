@@ -320,6 +320,18 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
 		fails: []string{"rule_05_update/sweep_beside_update"},
 	},
+	"browser-update-keeps-hash": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserKeepsHashStore{v} }),
+		fails: []string{"rule_31_browsers/one_hash"},
+	},
+	"browser-deleted-by-anybody": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserAnyUserStore{v} }),
+		fails: []string{"rule_31_browsers/own_user"}, only: true,
+	},
+	"browser-ended-by-age-alone": {
+		make:  brokenTx(func(v vtx) account.Tx { return browserAgeStore{v} }),
+		fails: []string{"rule_31_browsers/ended"}, only: true,
+	},
 	"settles-again": {
 		make:  brokenTx(func(v vtx) account.Tx { return settlesAgainStore{v} }),
 		fails: []string{"rule_29_settle/once"},

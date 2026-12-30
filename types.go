@@ -70,8 +70,9 @@ type User struct {
 	// temporary-password sign-ins in progress: an issue, SetPassword, a
 	// change of its RightUsers (a single sign-on sync's included), an owner or
 	// enabled-state change, a second-factor reset, and each finish of one.
-	// A device cookie seals it, so each raise also makes every browser a new
-	// one for binding a first second factor. A store keeps it as written.
+	// A [Browser] keeps the one of its last sign-in, so each raise also makes
+	// every browser a new one for binding a first second factor. A store keeps
+	// it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	// GrantGeneration is raised with RecoveryGeneration and by every other
 	// change that may take the account back from somebody: a sign-in method
@@ -136,6 +137,9 @@ type Session struct {
 	StepUpTime time.Time
 	ID         string // 128-bit random hex; stable across a token rotation
 	TokenHash  Hash   `json:"-"`
+	// BrowserID names the [Browser] the session was made on, also once that is
+	// gone; empty for one made before the browser was known.
+	BrowserID  string
 	AuthMethod Method
 	UserAgent  string // sanitised and capped at 256 bytes by its writer
 	Label      string // user-editable, at most 64 runes
@@ -183,6 +187,43 @@ func (s Session) LogValue() slog.Value {
 
 // SessionRef names one session of one user; the zero value matches nothing.
 type SessionRef struct {
+	ID     string
+	UserID int64
+}
+
+// Browser is one a person has completed a sign-in on. Until it has failed
+// [BrowserFailures] times in a row, or went [BrowserLifetime] without a sign-in,
+// its tries at that person's account are counted on it alone, so nobody who
+// guesses from elsewhere can keep it out.
+type Browser struct {
+	FirstUsed time.Time // its first completed sign-in
+	LastUsed  time.Time // its last one
+	ID        string    // 128-bit random hex; stays when the token changes
+	// TokenHash is the hash of the token in its cookie. Each completed sign-in
+	// gives it another.
+	TokenHash Hash   `json:"-"`
+	UserAgent string // of its last sign-in, sanitised and capped as a session's
+	UserID    int64
+	// Generation is its user's [User.RecoveryGeneration] at its last sign-in:
+	// after a reset it is a new browser for binding a first second factor.
+	Generation uint64
+	Failures   int // failed tries since its last completed sign-in
+}
+
+const (
+	// BrowserFailures is how many failed tries in a row end a [Browser].
+	BrowserFailures = 10
+	// BrowserLifetime is how long a [Browser] lasts without a sign-in.
+	BrowserLifetime = 180 * 24 * time.Hour
+)
+
+// Known reports whether b is still a known browser at now.
+func (b *Browser) Known(now time.Time) bool {
+	return b.Failures < BrowserFailures && now.Before(b.LastUsed.Add(BrowserLifetime))
+}
+
+// BrowserRef names one browser of one user; the zero value matches nothing.
+type BrowserRef struct {
 	ID     string
 	UserID int64
 }

@@ -45,6 +45,10 @@ func (c *contract) absence(t *testing.T) {
 			v, f, err := s.AuthFailure(ctx, account.FailureRef{Name: "absent", Method: access.MethodPassword})
 			return v.Name == "", f, err
 		},
+		"BrowserByHash": func() (bool, bool, error) {
+			v, f, err := s.BrowserByHash(ctx, h)
+			return reflect.ValueOf(v).IsZero(), f, err
+		},
 		"TOTPByUserID": func() (bool, bool, error) {
 			v, f, err := s.TOTPByUserID(ctx, 1)
 			return reflect.ValueOf(v).IsZero(), f, err
@@ -66,6 +70,8 @@ func (c *contract) absence(t *testing.T) {
 	lists := map[string]func() (int, error){
 		"ListUsers":        func() (int, error) { v, err := s.ListUsers(ctx); return len(v), err },
 		"SessionsByUserID": func() (int, error) { v, err := s.SessionsByUserID(ctx, 1); return len(v), err },
+		"BrowsersByUserID": func() (int, error) { v, err := s.BrowsersByUserID(ctx, 1); return len(v), err },
+		"EndedBrowsers":    func() (int, error) { v, err := s.EndedBrowsers(ctx, epoch, 10); return len(v), err },
 		"PasskeysByUserID": func() (int, error) { v, err := s.PasskeysByUserID(ctx, 1); return len(v), err },
 		opListUserKeys:     func() (int, error) { v, err := s.ListAPIKeysByUserID(ctx, 1); return len(v), err },
 		opListAllKeys:      func() (int, error) { v, err := s.ListAPIKeys(ctx); return len(v), err },

@@ -49,9 +49,22 @@ create table access_sessions(
 	renewed_at     integer,
 	previous_until integer,
 	renewal        text,
-	previous_renewal text
+	previous_renewal text,
+	browser_id     text not null
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
+
+create table access_browsers(
+	id         text primary key,
+	hash       text not null unique,
+	user_id    integer not null references access_users(id) on delete cascade,
+	user_agent text not null,
+	first_used integer,
+	last_used  integer,
+	generation integer,
+	failures   integer not null
+) strict, without rowid;
+create index access_browsers_user on access_browsers(user_id);
 
 create table access_passkeys(
 	id              integer primary key,
@@ -205,13 +218,13 @@ create table access_log_classes(
 // A backup holds who there is: number, address, display name, rights, switched on or
 // off, who made or invited them, the number and the name at the login service, and
 // which accounts they are ([account.LogHead]). It holds no password, second factor, passkey, key,
-// sign-in or log entry.
+// sign-in, known browser or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
 		Steps: []sqlitestore.Step{{SQL: step1}},
 		NoBackup: []string{
-			"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
+			"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
 			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_failures",
 			"access_log", "access_log_classes",
 		},
