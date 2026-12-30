@@ -233,6 +233,9 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventTemporaryPasswordWithdrawn: "user",
 		account.EventKeyMinted:                  "user",
 		account.EventKeyRotated:                 "user",
+		account.EventKeyRightsChanged:           "key",
+		account.EventKeyPaused:                  "key",
+		account.EventKeyResumed:                 "kept", // it was held by nobody
 		// No held session, key, rights or deadline changes; a mode change's
 		// forbidden sessions end through their own user_sessions_revoked.
 		account.EventSignedIn:              "kept",

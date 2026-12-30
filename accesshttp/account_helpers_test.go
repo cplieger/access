@@ -322,6 +322,18 @@ func (s stubAccount) RenameAPIKey(ctx context.Context, p access.Principal, id in
 	return stubbedErr(s, "RenameAPIKey", func() error { return s.accountAPI.RenameAPIKey(ctx, p, id, label) })
 }
 
+func (s stubAccount) SetAPIKeyRights(ctx context.Context, p access.Principal, id int64, rights []string) error {
+	return stubbedErr(s, "SetAPIKeyRights", func() error { return s.accountAPI.SetAPIKeyRights(ctx, p, id, rights) })
+}
+
+func (s stubAccount) PauseAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	return stubbedErr(s, "PauseAPIKey", func() error { return s.accountAPI.PauseAPIKey(ctx, p, id) })
+}
+
+func (s stubAccount) ResumeAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	return stubbedErr(s, "ResumeAPIKey", func() error { return s.accountAPI.ResumeAPIKey(ctx, p, id) })
+}
+
 func (s stubAccount) RotateAPIKey(ctx context.Context, a account.Actor, id int64) (account.RotatedKey, error) {
 	return stubbed(s, "RotateAPIKey", func() (account.RotatedKey, error) { return s.accountAPI.RotateAPIKey(ctx, a, id) })
 }

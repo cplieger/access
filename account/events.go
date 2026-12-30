@@ -28,6 +28,9 @@ const (
 	EventKeyMinted           EventKind = "key_minted"
 	EventKeyRevoked          EventKind = "key_revoked"
 	EventKeyRotated          EventKind = "key_rotated"
+	EventKeyRightsChanged    EventKind = "key_rights_changed" // Added and Removed hold the rights
+	EventKeyPaused           EventKind = "key_paused"
+	EventKeyResumed          EventKind = "key_resumed"
 	EventSteppedUp           EventKind = "stepped_up"
 	EventUserDisabled        EventKind = "user_disabled"
 	EventUserEnabled         EventKind = "user_enabled"
@@ -152,6 +155,9 @@ var eventKinds = [...]struct {
 	{EventKeyMinted, LogClassChange, AudienceOwn, holdsOfUser},
 	{EventKeyRevoked, LogClassChange, AudienceOwn, holdsOfKey},
 	{EventKeyRotated, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventKeyRightsChanged, LogClassChange, AudienceOwn, holdsOfKey},
+	{EventKeyPaused, LogClassChange, AudienceOwn, holdsOfKey},
+	{EventKeyResumed, LogClassChange, AudienceOwn, holdsKept},
 	{EventSteppedUp, LogClassSession, AudienceOwn, holdsOfSessions},
 	{EventUserDisabled, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventUserEnabled, LogClassChange, AudienceAccounts, holdsKept},

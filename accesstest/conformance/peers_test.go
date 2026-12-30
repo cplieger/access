@@ -76,6 +76,15 @@ func peerRows(t testing.TB) []peerRow {
 		{route: "authKeyRename", body: name, target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
 			return w.svc.RenameAPIKey(ctx, p, int64Of(t, id), "renamed@home")
 		}},
+		{route: "authKeyRights", body: `{"rights":["read"]}`, target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.SetAPIKeyRights(ctx, p, int64Of(t, id), []string{"read"})
+		}},
+		{route: "authKeyPause", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.PauseAPIKey(ctx, p, int64Of(t, id))
+		}},
+		{route: "authKeyResume", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.ResumeAPIKey(ctx, p, int64Of(t, id))
+		}},
 		{route: "authKeyRotate", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
 			_, err := w.svc.RotateAPIKey(ctx, account.As(p), int64Of(t, id))
 			return err

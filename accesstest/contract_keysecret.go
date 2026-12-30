@@ -12,6 +12,12 @@ import (
 
 // keySecrets: rule 23, with rule 21's zeroing write and rule 6's scoping of
 // UpdateAPIKeySecret and UpdateAPIKeyLabel.
+// The cases of a reference that names no key.
+const (
+	noSuchKey = "an unknown ID"
+	zeroRef   = "a zero ref"
+)
+
 func (c *contract) keySecrets(t *testing.T) {
 	for _, cs := range []struct {
 		run  func(t *testing.T)
@@ -28,6 +34,7 @@ func (c *contract) keySecrets(t *testing.T) {
 		{c.clearRetired, "clear_retired"},
 		{c.clearBound, "clear_bound"},
 		{c.labelWrite, "label_write"},
+		{c.useWrite, "use_write"},
 	} {
 		t.Run(cs.name, cs.run)
 	}
@@ -145,7 +152,7 @@ func (c *contract) secretWrite(t *testing.T) {
 	if d := sameKey(k, got); d != "" {
 		t.Errorf("rule 23: after UpdateAPIKeySecret the key differs at %s, want the five fields written and LastUsedAt zero", d)
 	}
-	for name, ref := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+	for name, ref := range map[string]access.KeyRef{noSuchKey: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
 		if err := s.UpdateAPIKeySecret(ctx, ref, rotation(k, overlapEnd)); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 23: UpdateAPIKeySecret(%s) = %v, want ErrNotFound", name, err)
 		}
@@ -308,6 +315,30 @@ func (c *contract) clearBound(t *testing.T) {
 	}
 }
 
+func (c *contract) useWrite(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	u := mustUser(t, s, "use")
+	k := touched(t, s, u.ID, epoch)
+	rotate(t, s, k, rotation(k, overlapEnd))
+	for _, use := range []access.KeyUse{{Rights: []string{"b", "a"}, Paused: true}, {Rights: []string{"b"}, PausedAbove: true}, {Rights: []string{"b"}}} {
+		k.Rights, k.Paused, k.PausedAbove = use.Rights, use.Paused, use.PausedAbove
+		check(t, "UpdateAPIKeyUse", s.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}, use))
+		if k.Off() { // a request let in just before spends nothing
+			check(t, "TouchAPIKey", s.TouchAPIKey(ctx, k.ID, k.KeyHash, overlapEnd))
+		}
+		for name, h := range bothHashes(k.KeyHash, k.PreviousHash) {
+			if d := sameKey(k, keyBy(t, s, h)); d != "" {
+				t.Errorf("rules 6 and 23: after UpdateAPIKeyUse(%+v), the %s hash finds a key differing at %s, want only its use written", use, name, d)
+			}
+		}
+	}
+	for name, bad := range map[string]access.KeyRef{noSuchKey: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
+		if err := s.UpdateAPIKeyUse(ctx, bad, access.KeyUse{Paused: true}); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("rule 6: UpdateAPIKeyUse(%s) = %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
 func (c *contract) labelWrite(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	u := mustUser(t, s, "label")
@@ -320,7 +351,7 @@ func (c *contract) labelWrite(t *testing.T) {
 			t.Errorf("rules 6 and 23: after UpdateAPIKeyLabel, the %s hash finds a key differing at %s, want only the label written", name, d)
 		}
 	}
-	for name, bad := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+	for name, bad := range map[string]access.KeyRef{noSuchKey: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
 		if err := s.UpdateAPIKeyLabel(ctx, bad, "x"); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 6: UpdateAPIKeyLabel(%s) = %v, want ErrNotFound", name, err)
 		}

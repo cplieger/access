@@ -7,6 +7,7 @@
   "InviteAcceptRequest",
   "InviteRequest",
   "KeyCreatedResponse",
+  "KeyRightsRequest",
   "KeyView",
   "LoginRequest",
   "MeResponse",

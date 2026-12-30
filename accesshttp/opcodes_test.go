@@ -397,7 +397,7 @@ var refutedReasons = func() []refutedReason {
 	}
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
 		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
-		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
+		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRights", "authKeyResume", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
 		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword",
 		"authAdminTokens", "authAdminSecurityLog")
 	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {

@@ -140,6 +140,8 @@ func TestFullSignInRoutes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ route, id, body string }{
 		{route: "authKeyCreate", body: `{"label":"ci","rights":["read"]}`},
+		{route: "authKeyRights", id: "1", body: `{"rights":["read"]}`},
+		{route: "authKeyResume", id: "1"},
 		{route: "authKeyRotate", id: "1"},
 		{route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {

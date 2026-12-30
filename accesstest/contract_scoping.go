@@ -51,6 +51,7 @@ func (o owned) ops(t *testing.T, s DirectStore, tg target) map[string]func() err
 		"UpdateSessionLabel": func() error { return s.UpdateSessionLabel(ctx, sref, "renamed") },
 		opDeleteKey:          func() error { return s.DeleteAPIKey(ctx, kref) },
 		"UpdateAPIKeyLabel":  func() error { return s.UpdateAPIKeyLabel(ctx, kref, "renamed") },
+		"UpdateAPIKeyUse":    func() error { return s.UpdateAPIKeyUse(ctx, kref, access.KeyUse{Paused: true}) },
 		"UpdateAPIKeySecret": func() error {
 			return s.UpdateAPIKeySecret(ctx, kref, access.KeySecret{KeyHash: access.NewHash(fresh("scoped")), PreviousHash: o.key.KeyHash, PreviousUntil: epoch.Add(time.Hour)})
 		},
