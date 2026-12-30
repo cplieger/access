@@ -20,7 +20,7 @@ type firstOwner struct{ s *Set }
 
 func (firstOwner) OwnerCodes() []errcode.Code { return nil }
 
-func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.FirstSetup) error { //nolint:gocritic // account's interface
+func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.FirstSetup) error {
 	at := first.Client.Origin
 	if at.Scheme() != "https" || at != first.Client.OriginHeader || !isName(at) {
 		return nil

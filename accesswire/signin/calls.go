@@ -194,21 +194,12 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	in := accessdb.In(tx)
 	if now.SecondFactor && !old.SecondFactor {
-		p, _ := accesswire.Principal(ctx)
-		if err := c.accounts.CheckSecondFactorReady(ctx, in, p); errors.Is(err, account.ErrEnableWithoutSecondFactor) {
-			f.Refuse("second_factor", CodeYoursFirst, "second_factor")
-			return nil
-		} else if err != nil {
-			return err
-		}
-		f.Warn(CodeSignInAgain)
+		ok, err = c.turnsOn(ctx, in, f, rules)
+	} else {
+		err = c.accounts.CheckRules(ctx, in, rules)
 	}
-	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {
-		if e, is := errors.AsType[*account.RulesError](refused); !is || !now.SecondFactor || old.SecondFactor || e.Field != "RequireSecondFactor" {
-			return refused
-		}
-		f.Refuse("second_factor", CodeOwnerNeedsFactor, "second_factor")
-		return nil
+	if err != nil || !ok {
+		return err
 	}
 	takes, err := c.accounts.RulesImpact(ctx, in, rules)
 	if err != nil {
@@ -216,6 +207,27 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	f.WarnCount(CodeNoOtherWayIn, takes.LockedOut)
 	return nil
+}
+
+// turnsOn judges a second factor for everybody: whoever saves it has one, and
+// every owner could still sign in. It is false once it has refused.
+func (c calls) turnsOn(ctx context.Context, in account.Tx, f *settingsapi.Findings, rules account.Rules) (bool, error) {
+	p, _ := accesswire.Principal(ctx)
+	err := c.accounts.CheckSecondFactorReady(ctx, in, p)
+	if errors.Is(err, account.ErrEnableWithoutSecondFactor) {
+		f.Refuse("second_factor", CodeYoursFirst, "second_factor")
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	err = c.accounts.CheckRules(ctx, in, rules)
+	if e, is := errors.AsType[*account.RulesError](err); is && e.Field == "RequireSecondFactor" {
+		f.Refuse("second_factor", CodeOwnerNeedsFactor, "second_factor")
+		return false, nil
+	}
+	f.Warn(CodeSignInAgain)
+	return err == nil, err
 }
 
 // opened judges now by the name its page was opened by.
