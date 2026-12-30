@@ -575,14 +575,8 @@ func (t *memTx) DeleteBrowser(_ context.Context, ref access.BrowserRef) error {
 	return nil
 }
 
-func (t *memTx) deleteUserBrowsers(userID int64) []string {
-	theirs := t.browsersWhere(func(b *access.Browser) bool { return b.UserID == userID })
-	ids := make([]string, 0, len(theirs))
-	for _, b := range theirs {
-		ids = append(ids, b.ID)
-		delete(t.s.browsers, b.ID)
-	}
-	return ids
+func (t *memTx) deleteUserBrowsers(userID int64) {
+	maps.DeleteFunc(t.s.browsers, func(_ string, b access.Browser) bool { return b.UserID == userID })
 }
 
 func (t *memTx) EndedBrowsers(_ context.Context, now time.Time, limit int) ([]access.Browser, error) {

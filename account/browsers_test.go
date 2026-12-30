@@ -125,6 +125,31 @@ func TestOnlyACompletedSignInEndsTheTries(t *testing.T) {
 	requireSameBrowser(t, f.mem, was, c.Device, in.DeviceCookie)
 }
 
+// A sign-in whose answer never arrives leaves the browser its old cookie. The
+// next one there is a new browser's, and no try counts as failed.
+func TestALostAnswerIsNoFailedTry(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{})
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	c := clientAt(1)
+	c.Device = knownCookie(t, p.mem, u)
+	lost, err := p.login(t.Context(), c, "alice@home", goodPassword)
+	if err != nil {
+		t.Fatalf("the sign-in whose answer is lost = %v", err)
+	}
+	in, err := p.login(t.Context(), c, "alice@home", goodPassword)
+	if err != nil {
+		t.Fatalf("the next sign-in with the old cookie = %v", err)
+	}
+	requireOtherBrowser(t, p.mem, lost.DeviceCookie, in.DeviceCookie)
+	if got := triesOn(t, p.mem, lost.DeviceCookie); got != 0 {
+		t.Errorf("tries on the browser = %d, want none", got)
+	}
+	if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+		t.Errorf("the new browsers' record = %+v, want none", rec)
+	}
+}
+
 // A computer that people share knows each of them, whoever signed in last.
 func TestOneBrowserKnowsSeveralPeople(t *testing.T) {
 	t.Parallel()
