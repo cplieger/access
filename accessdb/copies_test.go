@@ -239,7 +239,14 @@ func updatedAndBack(t *testing.T, more ...sqlitestore.Step) (accesstest.DirectSt
 	check(t, accesstest.Direct(newer).UpdateUser(ctx, &off))
 	_, q := db(t, newer)
 	check(t, q.set.Close(ctx))
-	check(t, sqlitestore.Back(ctx, p.cfg, ""))
+	err := sqlitestore.Back(ctx, p.cfg, "")
+	if more != nil { // today's accounts would be lost, and a person agrees to that
+		if !errors.Is(err, sqlitestore.ErrToday) {
+			t.Fatalf("Back past an update of the accounts = %v, want ErrToday", err)
+		}
+		err = sqlitestore.Back(ctx, p.cfg, "", "app")
+	}
+	check(t, err)
 	return accesstest.Direct(open(t, p.cfg, sqlitestore.Open)), bob
 }
 
