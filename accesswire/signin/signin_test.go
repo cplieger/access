@@ -12,9 +12,11 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -569,6 +571,35 @@ func TestASectionForOthers(t *testing.T) {
 	}
 	if err := extra("settings"); err == nil {
 		t.Error("a section that everybody with the right saves was taken")
+	}
+}
+
+// TestBesideTheAppsOwnSettings: an app has settings of its own, and one table takes both.
+func TestBesideTheAppsOwnSettings(t *testing.T) {
+	w := newWorld(t)
+	type Look struct {
+		Dark bool `json:"dark"`
+	}
+	look := &settings.Section[Look]{Name: "look", Default: func() Look { return Look{} }}
+	own := settingsapi.Set{
+		Name: "settings", Settings: must(settings.New("notes_look", nil, look)), File: func() (*sqlitestore.DB, error) { return w.db, nil }, Who: func(context.Context) string { return "" },
+		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
+		Save: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
+		May:  func(context.Context, string) bool { return true },
+		Rows: []settingsapi.Row{&settingsapi.Section[Look, settingsapi.NoSecrets]{Section: look, Title: "Look"}},
+	}
+	adapter := must(w.set.Adapter(w.accounts, own))
+	if _, err := w.table(adapter); err != nil {
+		t.Fatalf("one table with both = %v", err)
+	}
+	names := map[string]bool{}
+	for i := range adapter.Endpoints {
+		names[adapter.Endpoints[i].Name] = true
+	}
+	for _, want := range []string{"settings.look.get", "settings.look.save", "signin.address.get", "signin.address.save"} {
+		if !names[want] {
+			t.Errorf("%s is missing", want)
+		}
 	}
 }
 

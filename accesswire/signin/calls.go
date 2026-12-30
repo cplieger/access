@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -75,11 +76,12 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 // Adapter answers the calls, for the Adapters of the app's table: signin.address,
 // signin.factors and signin.stay, each to read, to save and to check a save
 // before it. An owner saves, in a session of their own, after a recent full
-// sign-in.
-func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
+// sign-in. others are the app's own sets of settings: a table takes one adapter of
+// [settingsapi] alone, so this one answers for them too.
+func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
-	a, err := settingsapi.Adapter(settingsapi.Set{
+	a, err := settingsapi.Adapter(append([]settingsapi.Set{{
 		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
 		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
@@ -107,12 +109,12 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 			},
 			&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 		}, s.cfg.Rows...),
-	})
+	}}, others...)...)
 	if err != nil {
 		return nil, err
 	}
 	for i := range a.Endpoints {
-		if e := &a.Endpoints[i]; e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
+		if e := &a.Endpoints[i]; strings.HasPrefix(e.Name, name+".") && e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
 			return nil, fmt.Errorf("signin: %s asks for the right %q; an owner alone saves on this page, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
 		}
 	}
