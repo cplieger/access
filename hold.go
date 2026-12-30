@@ -24,7 +24,7 @@ import (
 // one; a registration a change ends is
 // retried once, unless its check cannot see that change: then the request
 // has to authenticate again. release, safe to repeat, frees its [Config.MaxHolds] place.
-func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Principal) error) (held context.Context, q Principal, release func(), err error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Principal) error) (held context.Context, q Principal, release func(), err error) {
 	if admit == nil {
 		return nil, Principal{}, nil, errors.New("access: Hold: nil admit")
 	}
@@ -46,7 +46,7 @@ func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Princi
 // register is one registration of p: its hold and the principal its check
 // answered, or the refusal, which is the held context's cause once that is
 // done, so a scan's end outranks the store read it cut short.
-func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Principal) error) (*hold, Principal, error) { //nolint:gocritic // hugeParam: as Hold
+func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Principal) error) (*hold, Principal, error) {
 	until, done := a.lifetimeOf(&p)
 	h := &hold{a: a, admit: admit, lifetime: done != nil}
 	h.held, h.cancel = context.WithCancelCause(ctx)
@@ -168,7 +168,7 @@ func (h *hold) admits(q *Principal, done <-chan struct{}) error {
 // check is p checked again: by Recheck, or for a lifetime hold by grant
 // alone. It takes at most one HoldRecheck and never outlasts p's absolute
 // deadline, so a store that does not answer keeps no hold open.
-func (h *hold) check(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p is the caller's copy, as Recheck takes it
+func (h *hold) check(p Principal) (Principal, error) {
 	if h.lifetime {
 		return h.a.grant(p)
 	}

@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A person keeps by name who invited them, and the log says which browser
+
+1. **Show who invited somebody by name.** Each step of `made_by` has `name`: what the user or the API key was called when the account was made. Take the current name from the list of people where the step is still in it, and `name` where it is gone. In the browser client `TreeNode.name` has it. In Go it is `access.Maker.Name`.
+2. **Say at a sign-in in the log whether the browser was known.** A `signed_in` and a `stepped_up` have `browser_id`, and `new_browser` where the account did not know that browser before. `browser_id` is the one of the list of browsers, so a page can say since when the person has used it. A `browser_forgotten` about one browser has it too. In Go they are `Event.BrowserID` and `Event.NewBrowser`.
+3. **A store of your own** keeps the two new fields of `Event`, and `Name` in each step of `User.MadeBy`. What it holds from before has none.
+4. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
+
 ## The security standard's rules on backups are new
 
 No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the security standard now describes backups that hold no secret, as `accessdb` and `sqlitestore` make them.

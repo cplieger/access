@@ -52,7 +52,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, k.key.ID); err != nil {
 		t.Fatalf("RevokeAPIKey = %v", err)
 	}
-	if got := stored(t, w.f, u1.ID).MadeBy; !slices.Equal(got, steps(w.root.ID, k.key.ID)) {
+	if got := numbered(stored(t, w.f, u1.ID).MadeBy); !slices.Equal(got, steps(w.root.ID, k.key.ID)) {
 		t.Errorf("una came by %v after the revocation, want root and the key", got)
 	}
 	t.Run("single_owner", func(t *testing.T) {
@@ -282,7 +282,7 @@ func TestKeyChainStaysUser(t *testing.T) {
 		if keys := keysOf(t, w.f.mem, u.ID); len(keys) != 0 {
 			t.Errorf("disabling uma left her keys %v", keyIDs(keys))
 		}
-		if got := stored(t, w.f, u.ID).MadeBy; !slices.Equal(got, steps(w.root.ID, k.key.LineageIDs...)) {
+		if got := numbered(stored(t, w.f, u.ID).MadeBy); !slices.Equal(got, steps(w.root.ID, k.key.LineageIDs...)) {
 			t.Errorf("uma came by %v, want root and the creating key's path", got)
 		}
 	}

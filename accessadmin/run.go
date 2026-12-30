@@ -37,7 +37,7 @@ type Command struct {
 // Run asks the running server for c and returns the process's exit code: 0,
 // 1 for a refusal or a server that does not answer, or 2 for arguments that
 // make no command.
-func Run(ctx context.Context, c Command) int { //nolint:gocritic // hugeParam: one call per process
+func Run(ctx context.Context, c Command) int {
 	out, errs := io.Writer(os.Stdout), io.Writer(os.Stderr)
 	if c.Stdout != nil {
 		out = c.Stdout

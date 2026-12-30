@@ -144,11 +144,11 @@ Disabling is the revocation. Delete an account only when the person must lose it
 
 ### Who made or invited whom
 
-Every account keeps the whole way it came: `User.MadeBy`, `made_by` in the user list, lists the users and keys from the first to the one who made or invited it. It is written with the account and never changed, and it names each step by its number, which no other user or key ever gets. An account that came by itself, by the first setup, a sign-up, the provider or a command on the server, has none. Whoever has a user or a key in their way is below it, also once somebody in between is gone.
+Every account keeps the whole way it came: `User.MadeBy`, `made_by` in the user list, lists the users and keys from the first to the one who made or invited it. It is written with the account and never changed, and it names each step by its number, which no other user or key ever gets, and by its `name` of then: the username, or the label of the key. So it still says who invited somebody after that account is gone. A backup holds it too. An account that came by itself, by the first setup, a sign-up, the provider or a command on the server, has none. Whoever has a user or a key in their way is below it, also once somebody in between is gone.
 
 When you delete somebody or a key, show who is below and let the person choose. access's browser client makes the tree from the two lists you show already:
 
-1. `belowUser(users, keys, id)` or `belowKey(users, keys, id)` answers the tree. Name somebody who is gone by their number. A user with `locked` cannot be ticked: `owner`, `manages_people` or `self`.
+1. `belowUser(users, keys, id)` or `belowKey(users, keys, id)` answers the tree. Name somebody who is gone by the `name` of their node. A user with `locked` cannot be ticked: `owner`, `manages_people` or `self`.
 2. **Only this one** sends `adminDeleteUsers({ users: [id] })`, and for a key alone `adminRevokeKey(id)`.
 3. **This one and everybody below** sends the one, `treeUsers(...)` of the tree and `whole: true`. Offer it only while nobody in the tree has `locked` and the one is no owner. Otherwise the person ticks, and an owner is deleted alone afterwards. While somebody is below who is not on the list, because they accepted an invite meanwhile, the answer is 409 `auth_tree_changed` and nobody is deleted: read the lists again, show the new tree and ask again.
 4. **This one and the ones I tick** sends the one and the ticked. The others stay, and their way still names whoever is gone.

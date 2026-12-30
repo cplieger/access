@@ -868,7 +868,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
 			"account.LogEntry.Username", "account.LogEntry.ActorUsername", "account.LogEntry.FormerName",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
-			"account.Event.Kind", "account.Event.Method", "account.Event.Added", "account.Event.Removed", "account.Event.SessionIDs",
+			"account.Event.Kind", "account.Event.Method", "account.Event.Added", "account.Event.Removed", "account.Event.SessionIDs", "account.Event.BrowserID",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {

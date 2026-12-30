@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -21,6 +22,15 @@ func steps(userID int64, keys ...int64) []access.Maker {
 	way := []access.Maker{{UserID: userID}}
 	for _, k := range keys {
 		way = append(way, access.Maker{KeyID: k})
+	}
+	return way
+}
+
+// numbered is way without its names, to compare with steps.
+func numbered(way []access.Maker) []access.Maker {
+	way = slices.Clone(way)
+	for i := range way {
+		way[i].Name = ""
 	}
 	return way
 }

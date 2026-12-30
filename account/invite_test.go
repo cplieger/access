@@ -96,7 +96,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	if in.User.Username != "newcomer@home" || in.User.May(access.RightUsers) || in.Session.UserID != in.User.ID || in.Token.IsZero() {
 		t.Errorf("accepted = %+v, want a signed-in a plain user newcomer", in)
 	}
-	if got := stored(t, w.f, in.User.ID).MadeBy; !slices.Equal(got, steps(w.root.ID)) {
+	if got := numbered(stored(t, w.f, in.User.ID).MadeBy); !slices.Equal(got, steps(w.root.ID)) {
 		t.Errorf("a session-issued invite made somebody who came by %v, want root alone", got)
 	}
 	if evs := eventsOf(w.f.events, account.EventUserCreated); len(evs) != 1 || evs[0].KeyID != 0 || evs[0].UserID != in.User.ID {
@@ -248,7 +248,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		if err != nil {
 			t.Fatalf("accept = %v", err)
 		}
-		if got := stored(t, ki.f, in.User.ID).MadeBy; !slices.Equal(got, steps(ki.k.key.UserID, ki.k.key.LineageIDs...)) {
+		if got := numbered(stored(t, ki.f, in.User.ID).MadeBy); !slices.Equal(got, steps(ki.k.key.UserID, ki.k.key.LineageIDs...)) {
 			t.Errorf("the invitee came by %v, want K's user and path %v", got, ki.k.key.LineageIDs)
 		}
 		if evs := eventsOf(ki.f.events, account.EventUserCreated); len(evs) != 1 || evs[0].KeyID != ki.k.key.ID {

@@ -409,7 +409,10 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 		if rot, rotErr = s.rotateOnAt(ctx, tx, c, p, u, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
-		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
+		j.add(Event{
+			Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p)),
+			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+		})
 		return nil
 	})
 	if err != nil {

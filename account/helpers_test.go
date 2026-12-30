@@ -295,6 +295,16 @@ func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access
 	return f.authn.Authenticate(req)
 }
 
+// principal is the principal the Authenticator grants for a session token.
+func (f *fixture) principal(t testing.TB, token access.Secret) access.Principal {
+	t.Helper()
+	pr, err := f.authenticate(t.Context(), token)
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	return pr
+}
+
 // plainPrincipalOf stores sess and returns the principal the Authenticator
 // grants for it, marked plain as an app's own Principal without Secure is:
 // Authenticate refuses every plain request itself.

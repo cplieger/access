@@ -61,7 +61,7 @@ var principalFields = []string{
 	"access.Principal.Method", "access.Principal.SessionID", "access.Principal.Rights",
 	"access.Principal.KeyLabel",
 	"access.User.Username", "access.User.DisplayName", "access.User.OIDCName", "access.User.Rights",
-	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
+	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject", "access.Maker.Name",
 }
 
 func TestPrincipalLogValue(t *testing.T) {

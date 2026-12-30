@@ -73,6 +73,10 @@
           "optional": true
         },
         {
+          "name": "browser_id",
+          "optional": true
+        },
+        {
           "name": "seq"
         },
         {
@@ -81,6 +85,10 @@
         },
         {
           "name": "passkey_id",
+          "optional": true
+        },
+        {
+          "name": "new_browser",
           "optional": true
         }
       ]
@@ -1373,6 +1381,10 @@
           "optional": true
         },
         {
+          "name": "browser_id",
+          "optional": true
+        },
+        {
           "name": "actor",
           "fields": [
             {
@@ -1430,6 +1442,10 @@
         },
         {
           "name": "passkey_id",
+          "optional": true
+        },
+        {
+          "name": "new_browser",
           "optional": true
         }
       ]
@@ -1931,6 +1947,10 @@
     {
       "name": "made_by",
       "fields": [
+        {
+          "name": "name",
+          "optional": true
+        },
         {
           "name": "user",
           "optional": true

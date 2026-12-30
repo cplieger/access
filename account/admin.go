@@ -93,7 +93,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal) ([]ListedUser, 
 }
 
 // usersIn is Users' read of every row through tx.
-func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, error) {
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return nil, err

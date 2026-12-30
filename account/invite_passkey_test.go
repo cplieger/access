@@ -51,7 +51,7 @@ func TestAcceptInviteByPasskey(t *testing.T) {
 			if u.Username != "newcomer@home" || u.Owner || !u.Enabled || !u.PasswordHash.IsZero() || u.May(access.RightUsers) {
 				t.Errorf("the account = %+v, want the invite's name and rights and no password", u)
 			}
-			if n := len(u.MadeBy); n == 0 || u.MadeBy[n-1] != (access.Maker{UserID: p.User.ID}) {
+			if n := len(u.MadeBy); n == 0 || u.MadeBy[n-1] != (access.Maker{UserID: p.User.ID, Name: p.User.Username}) {
 				t.Errorf("made by %v, want the invite's issuer last", u.MadeBy)
 			}
 			if _, held, err := f.mem.RecoveryCodeByUserID(t.Context(), u.ID); err != nil || held {

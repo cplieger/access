@@ -118,7 +118,7 @@ func TestViewsWhole(t *testing.T) {
 		if !slices.Equal(childView.LineageIDs, numbers(want)) || childView.ParentKeyID != Number(parent.Key.ID) {
 			t.Errorf("the child's lineage_ids %v, parent %d; want %v and %d", childView.LineageIDs, childView.ParentKeyID, want, parent.Key.ID)
 		}
-		way := []MakerView{{User: Number(e.user(t, "root@home").ID)}, {Key: Number(parent.Key.ID)}, {Key: Number(child.Key.ID)}}
+		way := []MakerView{{User: Number(e.user(t, "root@home").ID), Name: "root@home"}, {Key: Number(parent.Key.ID), Name: "parent"}, {Key: Number(child.Key.ID), Name: "child"}}
 		for _, u := range decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK) {
 			if carol := u.Username == "carol@home"; carol && !slices.Equal(u.MadeBy, way) || !carol && u.MadeBy != nil {
 				t.Errorf("%s has made_by %v, want carol alone to have %v", u.Username, u.MadeBy, way)

@@ -108,7 +108,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A session ID names a session; using one still needs its token.
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Rights",
 			"access.Principal.KeyLabel",
-			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
+			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject", "access.Maker.Name",
 			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
