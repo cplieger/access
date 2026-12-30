@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -174,6 +175,8 @@ func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
 	t.Parallel()
 	idp := accesstest.NewIdP(t, family1)
 	var asked atomic.Int64
+	var refused atomic.Bool
+	refused.Store(true)
 	cfg := configFor(idp)
 	cfg.LastingKeys = access.NewEphemeralSealer()
 	cfg.HTTPClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -181,6 +184,18 @@ func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
 			return idp.Client().Transport.RoundTrip(r)
 		}
 		asked.Add(1)
+		if !refused.Load() { // Keycloak gives a key without the scope too
+			resp, err := idp.Client().Transport.RoundTrip(r)
+			if err != nil {
+				return nil, err
+			}
+			body, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			resp.Body = io.NopCloser(strings.NewReader(strings.Replace(string(body), "{", `{"refresh_token":"of the stay",`, 1)))
+			resp.ContentLength = -1
+			resp.Header.Del("Content-Length")
+			return resp, err
+		}
 		rec := httptest.NewRecorder()
 		answers(400, `{"error":"not_allowed","error_description":"Offline tokens not allowed for the user or client"}`)(rec, r, nil)
 		return rec.Result(), nil
@@ -197,6 +212,11 @@ func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
 	authURL, _, err := b.begin(p, signIn, header)
 	if err != nil || strings.Contains(authURL, "offline_access") {
 		t.Errorf("that browser's next sign-in = %v at %s, want no such scope", err, authURL)
+	}
+	refused.Store(false)
+	cb, loc := b.authorize(idp, authURL)
+	if got := b.finish(p, cb, loc.String()); got.err != nil || got.claims.Key.Sealed != "" {
+		t.Errorf("it = %v with a key %t, want signed in with none: that one ends with the stay at Keycloak", got.err, got.claims.Key.Sealed != "")
 	}
 }
 

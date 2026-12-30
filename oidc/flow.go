@@ -211,7 +211,13 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 		}
 		return st.flow, wiring.OIDCClaims{}, err
 	}
-	if hint := hintCookie(&session); claims.Key.Sealed != "" && hint.ReadCookie(r) == hintConsent {
+	switch hint := hintCookie(&session); {
+	case claims.Key.Sealed == "":
+	case p.offline && hint.ReadCookie(r) == hintPlain:
+		// Asked for without the scope, it ends with the person's stay at the
+		// provider: after 30 minutes at Keycloak, which would look like a no.
+		claims.Key = wiring.OIDCKey{}
+	case hint.ReadCookie(r) == hintConsent:
 		hint.ClearCookie(w)
 	}
 	return st.flow, claims, nil
