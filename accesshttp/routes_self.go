@@ -238,6 +238,15 @@ func serveKeys(h *Handler, c *call) error {
 	return nil
 }
 
+func serveKeySelf(h *Handler, c *call) error {
+	key, err := h.acct.KeySelf(c.r.Context(), c.p)
+	if err != nil {
+		return err
+	}
+	c.answer(keyView(&key, h.acct.CountingRights(&key, c.p.User), "", time.Now()))
+	return nil
+}
+
 // serveKeyCreate mints a key for the caller's own user; a session caller's
 // rotated session comes back in Issued, a key caller's is zero.
 func serveKeyCreate(h *Handler, c *call) error {

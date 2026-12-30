@@ -539,7 +539,14 @@ const RESEND = new Set([
   "rotates_session",
   "converging",
 ]);
-const CLASSES = new Set(["public", "session", "recent_auth", "key_right", "recent_or_key_right"]);
+const CLASSES = new Set([
+  "public",
+  "session",
+  "recent_auth",
+  "key",
+  "key_right",
+  "recent_or_key_right",
+]);
 
 function isStrings(x: unknown): x is readonly string[] {
   return Array.isArray(x) && x.every((v) => typeof v === "string");

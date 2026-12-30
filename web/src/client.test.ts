@@ -104,7 +104,8 @@ const NO_CONTENT: AuthResult<unknown> = {
 };
 
 // A well-known route is read by password and credential managers, never by the client.
-const jsonRoutes = routes.filter((r) => r.kind === "json" && !r.well_known);
+// A page signs in with a session, so a route for API keys alone has no client method.
+const jsonRoutes = routes.filter((r) => r.kind === "json" && !r.well_known && r.class !== "key");
 
 function expectedPath(r: WireRoute): string {
   return r.path

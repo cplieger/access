@@ -86,6 +86,11 @@ func censusAnswer(op *operation, who string) error {
 			return account.ErrPolicyRefused
 		}
 		return sessionAnswer("recent", "recent_user")
+	case classKey:
+		if slices.Contains([]string{"unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key"}, who) {
+			return nil
+		}
+		return account.ErrKeyRequired
 	case classAdminScope:
 		return keyAnswer("users_key", manager(sessionAnswer("full", "recent")))
 	case classManageUsers:

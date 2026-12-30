@@ -48,6 +48,10 @@ func (h *Handler) admit(d *Descriptor, p access.Principal) error {
 			return account.ErrSessionRequired
 		}
 		return h.acct.RequireRecentAuth(p)
+	case ClassKey:
+		if !p.IsAPIKey() {
+			return account.ErrKeyRequired
+		}
 	case ClassKeyRight:
 		return h.acct.RequireKeyRight(p, d.Right)
 	case ClassRecentOrKeyRight:
