@@ -178,7 +178,23 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return OIDCOutcome{}, failureTarget(flow), err
 	}
+	if set.WantKey != nil && s.keyless(ctx, &done.out) {
+		set.WantKey(w, s.authn.Cookie())
+	}
 	return done.out, "", nil
+}
+
+// keyless reports whether out signed somebody in about whom nobody can ask later.
+func (s *Service) keyless(ctx context.Context, out *OIDCOutcome) bool {
+	id := out.Issued.Session.UserID
+	if out.SignedIn.User != nil {
+		id = out.SignedIn.User.ID
+	}
+	if id == 0 {
+		return false
+	}
+	rec, found, err := lookup(ctx, s, func(tx Tx) (ProviderCheck, bool, error) { return tx.ProviderCheckByUserID(ctx, id) })
+	return err == nil && found && rec.Key == ""
 }
 
 // failureTarget is where a failed callback of flow returns: a link's or a
@@ -304,7 +320,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 	case in.User == nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: res.pending}, nil
 	}
-	s.askSoon(ctx, in.User.ID)
+	s.askSoon(ctx, &r, in.User.ID)
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 }
 

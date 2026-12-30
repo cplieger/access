@@ -977,9 +977,9 @@ func (t *faultTx) SetProviderCheck(ctx context.Context, rec account.ProviderChec
 	return t.inner.SetProviderCheck(ctx, rec)
 }
 
-func (t *faultTx) SilentProviderChecks(ctx context.Context, before time.Time) (people int, since time.Time, err error) {
+func (t *faultTx) SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error) {
 	t.s.read(ctx, t.update, "SilentProviderChecks", "")
-	return t.inner.SilentProviderChecks(ctx, before)
+	return t.inner.SilentProviderChecks(ctx, asked, silent)
 }
 
 func (t *faultTx) DeleteProviderCheck(ctx context.Context, userID int64) error {

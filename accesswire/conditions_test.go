@@ -48,16 +48,22 @@ func TestConditions(t *testing.T) {
 		}
 	}
 	codes()
-	people := map[string]time.Duration{accesstest.DefaultIdPSubject: 0, "b@home": 2 * 24 * time.Hour, "c@home": 4 * 24 * time.Hour, "d@home": 5 * 24 * time.Hour}
 	now := time.Now()
-	for name, silent := range people {
+	const day = 24 * time.Hour
+	for name, p := range map[string]struct{ good, silent, asked time.Duration }{
+		accesstest.DefaultIdPSubject: {asked: time.Hour},
+		"b@home":                     {good: 9 * day, silent: 2 * day},
+		"c@home":                     {good: 5 * day, silent: 4 * day},
+		"d@home":                     {good: 5 * day}, // whose key is lost
+		"on holiday":                 {good: 30 * day, silent: 30 * day, asked: 30 * day},
+	} {
 		u := &access.User{Username: name, Enabled: true, OIDC: access.OIDCIdentity{Issuer: idp.Issuer(), Subject: name}, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 		if err := f.store.CreateUser(t.Context(), u); err != nil {
 			t.Fatal(err)
 		}
-		rec := account.ProviderCheck{UserID: u.ID, Key: "sealed", SignedInAt: now, GoodAt: now}
-		if silent > 0 {
-			rec.SilentSince = now.Add(-silent)
+		rec := account.ProviderCheck{UserID: u.ID, SignedInAt: now, GoodAt: now.Add(-p.good), AskedAt: now.Add(-p.asked)}
+		if p.silent > 0 {
+			rec.SilentSince = now.Add(-p.silent)
 		}
 		if err := f.store.SetProviderCheck(t.Context(), rec); err != nil {
 			t.Fatal(err)

@@ -87,25 +87,25 @@ func newProviderCheck(userID int64, n int) account.ProviderCheck {
 	}
 }
 
-// silentChecks: only the records with a key whose SilentSince is set and not after
-// the time asked for count, and the earliest of them is answered.
+// silentChecks: only a record asked about after the first time counts, once what was
+// last heard, or the silence since, is no later than the second.
 func (c *contract) silentChecks(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	for i, silent := range []time.Time{{}, epoch.Add(2 * time.Hour), epoch.Add(time.Hour), epoch.Add(3 * time.Hour), epoch.Add(time.Minute)} {
-		rec := newProviderCheck(mustUser(t, s, fmt.Sprint("person", i)).ID, i)
-		rec.SilentSince = silent
-		if i == 4 {
-			rec.Key = ""
+	at := func(hours int) time.Time {
+		if hours == 0 {
+			return time.Time{}
 		}
+		return epoch.Add(time.Duration(hours) * time.Hour)
+	}
+	for i, r := range []struct{ good, silent, asked int }{{1, 0, 10}, {1, 3, 10}, {2, 0, 10}, {1, 0, 5}, {1, 0, 0}} {
+		rec := newProviderCheck(mustUser(t, s, fmt.Sprint("person", i)).ID, i)
+		rec.GoodAt, rec.SilentSince, rec.AskedAt = at(r.good), at(r.silent), at(r.asked)
 		check(t, "SetProviderCheck", s.SetProviderCheck(ctx, rec))
 	}
-	for _, tc := range []struct {
-		before, since time.Time
-		people        int
-	}{{before: epoch}, {before: epoch.Add(time.Hour), since: epoch.Add(time.Hour), people: 1}, {before: epoch.Add(150 * time.Minute), since: epoch.Add(time.Hour), people: 2}, {before: epoch.Add(4 * time.Hour), since: epoch.Add(time.Hour), people: 3}} {
-		people, since, err := s.SilentProviderChecks(ctx, tc.before)
-		if err != nil || people != tc.people || !since.Equal(tc.since) {
-			t.Errorf("SilentProviderChecks(%v) = %d, %v, %v; want %d, %v", tc.before, people, since, err, tc.people, tc.since)
+	for _, tc := range []struct{ asked, silent, people, since int }{{4, 1, 2, 1}, {5, 1, 1, 1}, {5, 2, 2, 1}, {5, 3, 3, 1}, {10, 9, 0, 0}} {
+		people, since, err := s.SilentProviderChecks(ctx, at(tc.asked), at(tc.silent))
+		if err != nil || people != tc.people || !since.Equal(at(tc.since)) {
+			t.Errorf("SilentProviderChecks(%dh, %dh) = %d, %v, %v; want %d, %v", tc.asked, tc.silent, people, since, err, tc.people, at(tc.since))
 		}
 	}
 }

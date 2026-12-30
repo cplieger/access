@@ -86,7 +86,7 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 | `access.TOTP` | `UserID`, `Sealed`, `CreatedAt`, `LastStep` | `TOTPByUserID`, `SetTOTP`, `DeleteTOTP`, `ListTOTP` |
 | `access.RecoveryCode` | `UserID`, `Hash`, `CreatedAt` | `RecoveryCodeByUserID`, `SetRecoveryCode`, `DeleteRecoveryCode` |
 | `access.TemporaryPassword` | `UserID`, `Hash`, `CreatedAt`, `ExpiresAt`, `Dormant` | `TemporaryPasswordByUserID`, `SetTemporaryPassword`, `DeleteTemporaryPassword` |
-| `account.ProviderCheck` | `UserID`, `Key`, `KeyFrom`, `KeyUntil`, `SignedInAt`, `GoodAt`, `AskedAt`, `SilentSince`, `Sent`, `Tried` | `ProviderCheckByUserID`, `SetProviderCheck`, `DeleteProviderCheck`, `SilentProviderChecks` |
+| `account.ProviderCheck` | `UserID`, `Key`, `KeyFrom`, `KeyUntil`, `SignedInAt`, `GoodAt`, `AskedAt`, `SilentSince`, `NamelessSince`, `Sent`, `Tried` | `ProviderCheckByUserID`, `SetProviderCheck`, `DeleteProviderCheck`, `SilentProviderChecks` |
 
 - `TOTP.Sealed` is the secret sealed with `Config.TOTP.Sealer`, bound to its user ID. Store it as the text you were given and never decode it. `ListTOTP` serves `Service.ResealTOTP`, which re-seals every record after a key rotation ([Second factors and temporary passwords](totp.md#rotating-the-totp-sealer-key)).
 - Keep the temporary password apart from `User.PasswordHash`. A store that drops the record fails closed: the person gets no sign-in, never a permanent password.

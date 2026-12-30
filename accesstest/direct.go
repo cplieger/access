@@ -334,8 +334,8 @@ func (d direct) SetProviderCheck(ctx context.Context, rec account.ProviderCheck)
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SetProviderCheck(ctx, rec) })
 }
 
-func (d direct) SilentProviderChecks(ctx context.Context, before time.Time) (people int, since time.Time, err error) {
-	return call2(ctx, d.s.View, func(tx account.Tx) (int, time.Time, error) { return tx.SilentProviderChecks(ctx, before) })
+func (d direct) SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error) {
+	return call2(ctx, d.s.View, func(tx account.Tx) (int, time.Time, error) { return tx.SilentProviderChecks(ctx, asked, silent) })
 }
 
 func (d direct) DeleteProviderCheck(ctx context.Context, userID int64) error {

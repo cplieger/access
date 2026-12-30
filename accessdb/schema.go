@@ -160,6 +160,7 @@ create table access_provider_checks(
 	good_at      integer,
 	asked_at     integer,
 	silent_since integer,
+	nameless_since integer,
 	sent         integer not null,
 	tried        integer not null
 ) strict;

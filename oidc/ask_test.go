@@ -122,9 +122,9 @@ func TestAskIsRefused(t *testing.T) {
 	}{
 		"most":                       {answers(400, `{"error":"invalid_grant"}`), wiring.OIDCRefused, "invalid_grant"},
 		"auth0_deleted":              {answers(403, `{"error":"invalid_grant"}`), wiring.OIDCRefused, "invalid_grant"},
-		"pocket_id_out_of_the_group": {answers(403, `{"error":"access_denied"}`), wiring.OIDCRefused, "access_denied"},
+		"pocket_id_out_of_the_group": {answers(403, `{"error":"access_denied"}`), wiring.OIDCDenied, "access_denied"},
 		"entra_wants_the_person":     {answers(400, `{"error":"interaction_required"}`), wiring.OIDCRefused, "interaction_required"},
-		"zitadel_switched_off":       {answers(400, `{"error":"invalid_request","error_description":"Errors.User.NotActive"}`), wiring.OIDCRefused, "invalid_request"},
+		"zitadel_switched_off":       {answers(400, `{"error":"invalid_request","error_description":"Errors.User.NotActive"}`), wiring.OIDCDenied, "invalid_request"},
 		"zitadel_used_key":           {answers(400, `{"error":"invalid_request","error_description":"Errors.OIDCSession.RefreshTokenInvalid"}`), wiring.OIDCRefused, "invalid_request"},
 		"zitadel_unreadable_key":     {answers(400, `{"error":"invalid_request","error_description":"Errors.User.RefreshToken.Invalid"}`), wiring.OIDCNoAnswer, "invalid_request"},
 		"kanidm_unreadable_key":      {answers(400, `{"error":"invalid_request"}`), wiring.OIDCNoAnswer, "invalid_request"},
@@ -133,7 +133,7 @@ func TestAskIsRefused(t *testing.T) {
 		"too_many":                   {answers(429, `{"error":"access_denied"}`), wiring.OIDCNoAnswer, "access_denied"},
 		"zitadel_without_the_grant":  {answers(400, `{"error":"unauthorized_client"}`), wiring.OIDCNotSetUp, "unauthorized_client"},
 		"grant_not_ticked":           {answers(400, `{"error":"unsupported_grant_type"}`), wiring.OIDCNotSetUp, "unsupported_grant_type"},
-		"another_client_secret":      {answers(401, `{"error":"invalid_client"}`), wiring.OIDCNotSetUp, "invalid_client"},
+		"another_client_secret":      {answers(401, `{"error":"invalid_client"}`), wiring.OIDCNoAnswer, "invalid_client"},
 		"a_code_of_its_own":          {answers(400, `{"error":"<b>so what</b>"}`), wiring.OIDCNoAnswer, "other"},
 		"a_page_in_place_of_json":    {answers(502, `<html>bad gateway</html>`), wiring.OIDCNoAnswer, ""},
 		"a_token_without_a_token":    {answers(200, `{"token_type":"Bearer"}`), wiring.OIDCNoAnswer, ""},
@@ -152,6 +152,19 @@ func TestAskIsRefused(t *testing.T) {
 				t.Errorf("Ask = %+v, want outcome %d with code %q", got, tc.want, tc.code)
 			}
 		})
+	}
+}
+
+// RFC 6749 §6: a refresh brings what the scopes of the sign-in give. A rule that
+// reads a claim nobody read then has no answer from this key, whatever it brings.
+func TestAClaimThatNobodyReadAtTheSignIn(t *testing.T) {
+	t.Parallel()
+	a := newAsker(t, family1)
+	if got := a.ops.Ask(t.Context(), a.key.Sealed, []string{"groups", "roles"}, func(wiring.OIDCKey) error { return nil }); got.Outcome != wiring.OIDCUnusable || got.Sent {
+		t.Errorf("Ask = %+v, want nothing sent", got)
+	}
+	if got := a.ask(t); got.Outcome != wiring.OIDCGood {
+		t.Errorf("for the claims of the sign-in Ask = %+v, want good", got)
 	}
 }
 

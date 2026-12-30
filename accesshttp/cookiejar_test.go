@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -208,17 +209,36 @@ func TestCookieJarCoexistence(t *testing.T) {
 	})
 }
 
+// refusedScope is the cookies of a sign-in that the provider refuses because the app
+// asked for a lasting key.
+func (e *env) refusedScope(t *testing.T) map[string]*http.Cookie {
+	t.Helper()
+	b := newBrowserAt(t, testOrigin)
+	start := e.route(t, "authOIDCStartSignIn")
+	u := startURL(t, b.send(start, b.request(start, jsonBody(t, RedirectRequest{}))))
+	parsed, err := url.Parse(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := testCallback + "?state=" + url.QueryEscape(parsed.Query().Get("state")) + "&error=invalid_scope"
+	set := setCookies(t, b.send(e.route(t, "authOIDCCallback"), httptest.NewRequestWithContext(t.Context(), http.MethodGet, back, nil)))
+	maps.DeleteFunc(set, func(_ string, c *http.Cookie) bool { return c.MaxAge < 0 })
+	return set
+}
+
 // TestCookieNamesAreTheSetOnes: CookieConfig.Names is exactly the set of
 // cookies a password sign-in with its device cookie, a single sign-on flow, a
-// pending link and an authenticator app's enrolment set, the session cookie first, so a plain listener
+// pending link, a sign-in that the provider refuses over a scope and an authenticator
+// app's enrolment set, the session cookie first, so a plain listener
 // that refuses those names refuses every cookie access sets.
 func TestCookieNamesAreTheSetOnes(t *testing.T) {
 	for name, o := range map[string]envOptions{"default": {}, "own_name": ownCookie} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, with(totpOn, o))
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{LastingKeys: true}, nil)
 			e.createUser(t, "alice@home", userRights)
 			set := e.cookieWalk(t, idp, testOrigin).set
+			maps.Copy(set, e.refusedScope(t))
 			maps.Copy(set, setCookies(t, do(e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", e.sessionCookie(t, "alice@home")))))
 			cfg := e.authn.Cookie()
 			names := cfg.Names()

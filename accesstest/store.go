@@ -1017,14 +1017,18 @@ func (t *memTx) SetProviderCheck(_ context.Context, rec account.ProviderCheck) e
 	return nil
 }
 
-func (t *memTx) SilentProviderChecks(_ context.Context, before time.Time) (people int, since time.Time, err error) {
+func (t *memTx) SilentProviderChecks(_ context.Context, asked, silent time.Time) (people int, since time.Time, err error) {
 	for _, rec := range t.s.checks {
-		if rec.Key == "" || rec.SilentSince.IsZero() || rec.SilentSince.After(before) {
+		last := rec.GoodAt
+		if rec.SilentSince.After(last) {
+			last = rec.SilentSince
+		}
+		if !rec.AskedAt.After(asked) || last.After(silent) {
 			continue
 		}
 		people++
-		if since.IsZero() || rec.SilentSince.Before(since) {
-			since = rec.SilentSince
+		if since.IsZero() || last.Before(since) {
+			since = last
 		}
 	}
 	return people, since, nil

@@ -172,6 +172,9 @@ type OIDCOps struct {
 	// OIDCNoAnswer. One key is sent once: a second use can be taken for a theft.
 	// nil while the provider is configured to ask nothing.
 	Ask func(ctx context.Context, key string, needed []string, keep func(OIDCKey) error) OIDCAnswer
+	// WantKey makes the browser's next sign-in ask its person for their consent
+	// again, for a provider that gives a key at no other. nil for any other.
+	WantKey func(w http.ResponseWriter, session access.CookieConfig)
 	// Issuer is the provider's issuer identifier.
 	Issuer string
 	// Name is the provider's display name in its RFC 8266 enforced form.
@@ -203,6 +206,8 @@ const (
 	// OIDCGone is a person of whom the provider states no name any more, where it
 	// did when they signed in.
 	OIDCGone
+	// OIDCDenied is a refusal of the person, which no other key would change.
+	OIDCDenied
 	// OIDCRefused is a refusal of the key. Whether the person has gone, or the key
 	// has run out or was used, the age of the last good answer says.
 	OIDCRefused

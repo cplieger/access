@@ -204,9 +204,9 @@ func (s *countingStore) DeleteTemporaryPassword(ctx context.Context, a1 int64) e
 	return s.next.DeleteTemporaryPassword(ctx, a1)
 }
 
-func (s *countingStore) SilentProviderChecks(ctx context.Context, a1 time.Time) (int, time.Time, error) {
+func (s *countingStore) SilentProviderChecks(ctx context.Context, a1, a2 time.Time) (int, time.Time, error) {
 	s.count(ctx, "SilentProviderChecks")
-	return s.next.SilentProviderChecks(ctx, a1)
+	return s.next.SilentProviderChecks(ctx, a1, a2)
 }
 
 func (s *countingStore) DeleteProviderCheck(ctx context.Context, a1 int64) error {

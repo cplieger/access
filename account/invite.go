@@ -287,6 +287,7 @@ func (s *Service) inviteAdmits(ctx context.Context, invite *access.OneTimeToken)
 // answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8). It counts
 // as a use of the app by its giver, about whom the provider may be asked.
 func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneTimeToken, error) {
+	linked := false
 	invite, err := read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
 		invite, found, err := tx.OneTimeTokenByHash(ctx, hash)
 		switch {
@@ -301,10 +302,12 @@ func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneT
 		case held:
 			return access.OneTimeToken{}, refuse(access.ErrTokenInvalid)
 		}
-		return invite, nil
+		giver, found, giverErr := tx.UserByID(ctx, invite.IssuedByUser)
+		linked = giverErr == nil && found && !isOwner(giver) && !giver.OIDC.IsZero()
+		return invite, giverErr
 	})
-	if err == nil { // its giver may not have used the app since the provider let go of them
-		_, err = s.stillThere(ctx, invite.IssuedByUser, false)
+	if err == nil && linked { // they may not have used the app since the provider let go of them
+		s.usedNow(ctx, invite.IssuedByUser)
 	}
 	return invite, err
 }

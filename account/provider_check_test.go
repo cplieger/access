@@ -203,8 +203,29 @@ func TestSteppedUpAtTheProvider(t *testing.T) {
 	}
 }
 
-// A session that came through the service stays one, whatever confirms it later: a
-// store keeps the mark, and a new token too.
+// A session that came through the service and is confirmed with the password of the
+// app since stays one of the service's.
+func TestAPasswordHidesNothing(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u := passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword)
+	linkIdentity(t, s.mem, u, s.rig.identity())
+	_, session := s.signIn(t)
+	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), access.NewSecret(goodPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issued.Session.AuthMethod != access.MethodPassword {
+		t.Fatalf("the session is by %s, want the password", issued.Session.AuthMethod)
+	}
+	s.rig.idp.Forget()
+	s.wait(time.Hour)
+	if _, err := s.authenticate(t.Context(), issued.Token); !errors.Is(err, access.ErrUnauthenticated) {
+		t.Errorf("the session = %v, want signed out", err)
+	}
+}
+
+// A new token takes the mark along.
 func TestASessionStaysTheProviders(t *testing.T) {
 	t.Parallel()
 	s := newStay(t, nil)
@@ -297,9 +318,13 @@ type scripted struct {
 	during func(ctx context.Context, keep func(wiring.OIDCKey) error) // runs while the service is asked, when set
 	keys   []string
 	off    atomic.Bool // the app has no service any more
-	asks   atomic.Bool // the app asks its service
-	claim  atomic.Pointer[string]
-	broken atomic.Int64 // how many more reads of the rules fail
+	// missing is a service that could not be reached at the app's start.
+	missing atomic.Bool
+	wanted  atomic.Int64 // how often a browser was told to ask for consent again
+	noKeys  atomic.Bool  // a sign-in brings no key
+	asks    atomic.Bool  // the app asks its service
+	claim   atomic.Pointer[string]
+	broken  atomic.Int64 // how many more reads of the rules fail
 }
 
 func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
@@ -320,7 +345,20 @@ func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
 			r.OIDC = account.OIDCMethod{}
 			return
 		}
+		if a.missing.Load() {
+			r.OIDC = oidc.Method(nil)
+			return
+		}
 		ops, _ := wiring.ResolveOIDC(r.OIDC)
+		ops.WantKey = func(http.ResponseWriter, access.CookieConfig) { a.wanted.Add(1) }
+		finish := ops.Finish
+		ops.Finish = func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback, needed []string) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
+			flow, claims, err := finish(w, r, session, cb, needed)
+			if a.noKeys.Load() {
+				claims.Key = wiring.OIDCKey{}
+			}
+			return flow, claims, err
+		}
 		ops.Ask = nil
 		if a.asks.Load() {
 			ops.Ask = func(ctx context.Context, key string, _ []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
@@ -364,8 +402,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 	answers := func(o wiring.OIDCOutcome) wiring.OIDCAnswer { return wiring.OIDCAnswer{Outcome: o, Sent: true} }
 	// ago is a record whose times lie so far back once the question is asked.
 	type ago struct {
-		signedIn, good, asked, silent, from, until time.Duration
-		noKey, sent, untried                       bool
+		signedIn, good, asked, silent, nameless, from, until time.Duration
+		noKey, sent, untried                                 bool
 	}
 	for name, tc := range map[string]struct {
 		rec                  ago
@@ -377,34 +415,39 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		silent               bool // the record says that no answer comes
 		away                 access.Away
 	}{
-		"good":                                {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: good, asked: true},
-		"good_after_six_days_without":         {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day, sent: true}, answer: good, asked: true},
-		"refused":                             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCRefused), asked: true, out: true, rests: true, away: access.AwayRefused},
-		"no_name":                             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCGone), asked: true, silent: true},
-		"no_name_for_nine_minutes":            {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 5 * time.Minute, silent: 9 * time.Minute}, answer: answers(wiring.OIDCGone), asked: true, silent: true},
-		"no_name_for_ten_minutes":             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 5 * time.Minute, silent: 10 * time.Minute}, answer: answers(wiring.OIDCGone), asked: true, out: true, rests: true, away: access.AwayRefused},
-		"refused_with_an_old_key":             {rec: ago{signedIn: 90 * day, good: 3 * day, asked: 3 * day}, answer: answers(wiring.OIDCRefused), asked: true, lost: true, out: true},
-		"refused_with_a_key_sent_before":      {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, silent: time.Hour, sent: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
-		"refused_with_a_key_never_tried":      {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, untried: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
-		"no_name_with_a_key_never_tried":      {rec: ago{signedIn: time.Hour, good: time.Hour, asked: 5 * time.Minute, silent: 10 * time.Minute, untried: true}, answer: answers(wiring.OIDCGone), asked: true, lost: true},
-		"no_answer":                           {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
-		"no_answer_for_six_days":              {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
-		"no_answer_for_a_week":                {rec: ago{signedIn: 90 * day, good: 8 * day, asked: 5 * time.Minute, silent: 7 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, out: true, rests: true, away: access.AwayUnreachable},
-		"no_answer_the_first_time_in_a_month": {rec: ago{signedIn: 90 * day, good: 30 * day, asked: 30 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
-		"asked_four_minutes_ago_in_vain":      {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 4 * time.Minute, silent: time.Hour}, answer: good, silent: true},
-		"a_clock_set_back":                    {rec: ago{signedIn: day, good: time.Hour, asked: -3 * day}, answer: good, asked: true},
-		"a_key_not_yet_taken":                 {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, from: -time.Minute}, answer: good},
-		"a_key_that_ran_out_today":            {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: 2 * time.Hour, until: time.Minute}, answer: good},
-		"a_key_that_ran_out_yesterday":        {rec: ago{signedIn: 90 * day, good: 25 * time.Hour, asked: 25 * time.Hour, until: day}, answer: good, out: true},
-		"no_key":                              {rec: ago{signedIn: 23 * time.Hour, good: 23 * time.Hour, noKey: true}, answer: good},
-		"no_key_for_a_day":                    {rec: ago{signedIn: day, good: day, noKey: true}, answer: good, out: true},
-		"no_key_for_a_week":                   {rec: ago{signedIn: 7 * day, good: 7 * day, noKey: true}, answer: good, out: true, rests: true, away: access.AwayUnreachable},
-		"a_key_nobody_can_open":               {rec: ago{signedIn: day / 2, good: day / 2, asked: time.Hour}, answer: answers(wiring.OIDCUnusable), asked: true, lost: true},
-		"the_app_may_not_ask":                 {rec: ago{signedIn: day / 2, good: day / 2, asked: time.Hour}, answer: answers(wiring.OIDCNotSetUp), asked: true, lost: true},
-		"no_group_rule":                       {rec: ago{signedIn: 23 * time.Hour, good: time.Hour, asked: time.Hour}, answer: good, noGroups: true, asked: true},
-		"no_group_rule_for_a_day":             {rec: ago{signedIn: day, good: time.Hour, asked: time.Hour}, answer: good, noGroups: true, asked: true, out: true},
-		"an_app_that_asks_nothing":            {rec: ago{signedIn: 23 * time.Hour, good: 23 * time.Hour}, answer: good, noQuestion: true},
-		"an_app_that_asks_nothing_for_a_day":  {rec: ago{signedIn: 30 * day, good: 30 * day}, answer: good, noQuestion: true, out: true},
+		"good":                                 {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: good, asked: true},
+		"good_after_six_days_without":          {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day, sent: true}, answer: good, asked: true},
+		"refused":                              {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCRefused), asked: true, out: true, rests: true, away: access.AwayRefused},
+		"denied_with_an_old_key":               {rec: ago{signedIn: 90 * day, good: 3 * day, asked: 3 * day}, answer: answers(wiring.OIDCDenied), asked: true, out: true, rests: true, away: access.AwayRefused},
+		"denied_with_a_key_sent_before":        {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, silent: time.Hour, sent: true}, answer: answers(wiring.OIDCDenied), asked: true, out: true, rests: true, away: access.AwayRefused},
+		"denied_with_a_key_never_tried":        {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, untried: true}, answer: answers(wiring.OIDCDenied), asked: true, lost: true},
+		"no_name":                              {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCGone), asked: true},
+		"no_name_for_59_minutes":               {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, nameless: 59 * time.Minute}, answer: answers(wiring.OIDCGone), asked: true},
+		"no_name_for_an_hour":                  {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, nameless: time.Hour}, answer: answers(wiring.OIDCGone), asked: true, out: true, rests: true, away: access.AwayRefused},
+		"no_name_after_two_days_of_silence":    {rec: ago{signedIn: 90 * day, good: 2 * day, asked: 5 * time.Minute, silent: 2 * day}, answer: answers(wiring.OIDCGone), asked: true},
+		"refused_with_an_old_key":              {rec: ago{signedIn: 90 * day, good: 3 * day, asked: 3 * day}, answer: answers(wiring.OIDCRefused), asked: true, lost: true, out: true},
+		"refused_with_a_key_sent_before":       {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, silent: time.Hour, sent: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
+		"refused_with_a_key_never_tried":       {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, untried: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
+		"no_name_with_a_key_never_tried":       {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, nameless: time.Hour, untried: true}, answer: answers(wiring.OIDCGone), asked: true, lost: true},
+		"no_answer":                            {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
+		"no_answer_for_six_days":               {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
+		"no_answer_for_a_week":                 {rec: ago{signedIn: 90 * day, good: 8 * day, asked: 5 * time.Minute, silent: 7 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, out: true, rests: true, away: access.AwayUnreachable},
+		"no_answer_the_first_time_in_a_month":  {rec: ago{signedIn: 90 * day, good: 30 * day, asked: 30 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
+		"no_answer_before_and_after_a_holiday": {rec: ago{signedIn: 90 * day, good: 14 * day, asked: 14 * day, silent: 14 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
+		"asked_four_minutes_ago_in_vain":       {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 4 * time.Minute, silent: time.Hour}, answer: good, silent: true},
+		"a_clock_set_back":                     {rec: ago{signedIn: day, good: time.Hour, asked: -3 * day}, answer: good, asked: true},
+		"a_key_not_yet_taken":                  {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, from: -time.Minute}, answer: good},
+		"a_key_that_ran_out_today":             {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: 2 * time.Hour, until: time.Minute}, answer: good},
+		"a_key_that_ran_out_yesterday":         {rec: ago{signedIn: 90 * day, good: 25 * time.Hour, asked: 25 * time.Hour, until: day}, answer: good, out: true},
+		"no_key":                               {rec: ago{signedIn: 23 * time.Hour, good: 23 * time.Hour, noKey: true}, answer: good},
+		"no_key_for_a_day":                     {rec: ago{signedIn: day, good: day, noKey: true}, answer: good, out: true},
+		"no_key_for_a_week":                    {rec: ago{signedIn: 7 * day, good: 7 * day, noKey: true}, answer: good, out: true, rests: true, away: access.AwayUnreachable},
+		"a_key_nobody_can_open":                {rec: ago{signedIn: day / 2, good: day / 2, asked: time.Hour}, answer: answers(wiring.OIDCUnusable), asked: true, lost: true},
+		"the_app_may_not_ask":                  {rec: ago{signedIn: day / 2, good: day / 2, asked: time.Hour}, answer: answers(wiring.OIDCNotSetUp), asked: true, lost: true},
+		"no_group_rule":                        {rec: ago{signedIn: 23 * time.Hour, good: time.Hour, asked: time.Hour}, answer: good, noGroups: true, asked: true},
+		"no_group_rule_for_a_day":              {rec: ago{signedIn: day, good: time.Hour, asked: time.Hour}, answer: good, noGroups: true, asked: true, out: true},
+		"an_app_that_asks_nothing":             {rec: ago{signedIn: 23 * time.Hour, good: 23 * time.Hour}, answer: good, noQuestion: true},
+		"an_app_that_asks_nothing_for_a_day":   {rec: ago{signedIn: 30 * day, good: 30 * day}, answer: good, noQuestion: true, out: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -422,7 +465,7 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 				return then.Add(-d)
 			}
 			rec := account.ProviderCheck{
-				Key: "sealed", SignedInAt: at(tc.rec.signedIn), GoodAt: at(tc.rec.good), AskedAt: at(tc.rec.asked), SilentSince: at(tc.rec.silent),
+				Key: "sealed", SignedInAt: at(tc.rec.signedIn), GoodAt: at(tc.rec.good), AskedAt: at(tc.rec.asked), SilentSince: at(tc.rec.silent), NamelessSince: at(tc.rec.nameless),
 				KeyFrom: at(tc.rec.from), KeyUntil: at(tc.rec.until), Sent: tc.rec.sent, Tried: !tc.rec.untried,
 			}
 			if tc.rec.noKey {
@@ -694,11 +737,18 @@ func TestWhatRestsAndWhatDoesNot(t *testing.T) {
 		edit  func(t *testing.T, a *scripted, u *access.User)
 		rests bool
 	}{
-		"managed":    {edit: func(*testing.T, *scripted, *access.User) {}, rests: true},
-		"a_password": {edit: func(t *testing.T, a *scripted, u *access.User) { u.PasswordHash = seedHash(t, a.hasher, goodPassword) }},
-		"an_owner":   {edit: func(_ *testing.T, _ *scripted, u *access.User) { u.Owner = true }},
-		"no_service": {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.off.Store(true) }},
-		"asks_none":  {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.asks.Store(false) }},
+		"managed":                          {edit: func(*testing.T, *scripted, *access.User) {}, rests: true},
+		"a_password":                       {edit: func(t *testing.T, a *scripted, u *access.User) { u.PasswordHash = seedHash(t, a.hasher, goodPassword) }},
+		"an_owner":                         {edit: func(_ *testing.T, _ *scripted, u *access.User) { u.Owner = true }},
+		"no_service":                       {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.off.Store(true) }},
+		"a_service_not_there_at_the_start": {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.missing.Store(true) }, rests: true},
+		"a_password_asleep_by_the_mode": {edit: func(t *testing.T, a *scripted, u *access.User) {
+			u.PasswordHash = seedHash(t, a.hasher, goodPassword)
+			if err := a.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
+				t.Fatal(err)
+			}
+		}, rests: true},
+		"asks_none": {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.asks.Store(false) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -714,5 +764,71 @@ func TestWhatRestsAndWhatDoesNot(t *testing.T) {
 				t.Errorf("the API key = %v, want it to rest %t", err, tc.rests)
 			}
 		})
+	}
+}
+
+// A service that is not there when the app starts, as after a power cut: the week
+// begins, nobody is out before, and a question is sent once it is back.
+func TestAServiceMissingAtTheStart(t *testing.T) {
+	t.Parallel()
+	a := newScripted(t, true, nil)
+	a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCGood, Sent: true, Claims: wiring.OIDCClaims{PreferredUsername: "alice", Strings: map[string][]string{"groups": {"family"}}}}
+	at := a.now()
+	u, session, _ := a.managed(t, account.ProviderCheck{Key: "sealed", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+	// use is a request, and the question it brought about, for which nobody waits once
+	// one got no answer.
+	use := func() error {
+		_, err := a.authenticate(t.Context(), session)
+		eventually(t, "the end of the question", func() bool { return !account.AsksAbout(a.svc, u.ID) })
+		return err
+	}
+	a.missing.Store(true)
+	for range 6 {
+		a.wait(24 * time.Hour)
+		if err := use(); err != nil {
+			t.Fatalf("within the week a request = %v, want signed in", err)
+		}
+	}
+	silence, err := a.svc.ProviderSilence(t.Context(), 3*24*time.Hour)
+	if err != nil || silence.People != 1 || len(a.keys) != 0 {
+		t.Errorf("ProviderSilence = %+v, %v after %d questions; want one person and no question", silence, err, len(a.keys))
+	}
+	a.missing.Store(false)
+	a.wait(time.Hour)
+	if err := use(); err != nil || len(a.keys) != 1 {
+		t.Errorf("once the service is back a request = %v after %d questions, want one good one", err, len(a.keys))
+	}
+	a.missing.Store(true)
+	for day := range 8 {
+		a.wait(24 * time.Hour)
+		if err := use(); err != nil {
+			t.Fatalf("on day %d without the service a request = %v", day+1, err)
+		}
+	}
+	if err := use(); !errors.Is(err, access.ErrUnauthenticated) {
+		t.Errorf("after a week without the service a request = %v, want signed out", err)
+	}
+	if got := storedUser(t, a.mem, u.ID).Away; got != access.AwayUnreachable {
+		t.Errorf("Away = %q, want unreachable", got)
+	}
+}
+
+// Google gives a key at the first consent alone: a sign-in after which nobody can
+// ask makes that browser's next one ask for consent again.
+func TestASignInWithoutAKey(t *testing.T) {
+	t.Parallel()
+	a := newScripted(t, true, nil)
+	a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCGood, Sent: true, Claims: wiring.OIDCClaims{PreferredUsername: "alice", Strings: map[string][]string{"groups": {"family"}}}}
+	for _, step := range []struct {
+		noKey  bool
+		wanted int64
+	}{{true, 1}, {false, 1}, {true, 1}} { // the last one still has the key of the one before
+		a.noKeys.Store(step.noKey)
+		if _, err := complete(t, a.svc, localClient, a.signInFlow(t)); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.wanted.Load(); got != step.wanted {
+			t.Errorf("after a sign-in with no key %t the browser was told %d times, want %d", step.noKey, got, step.wanted)
+		}
 	}
 }

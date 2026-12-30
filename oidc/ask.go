@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
@@ -37,21 +38,35 @@ type lastingKey struct {
 }
 
 // stated is where the provider stated a claim, or the person's name under
-// theName, when they signed in: inIDToken or atUserInfo. A claim it did not state
-// is missing.
+// theName, when they signed in: inIDToken, atUserInfo or nowhere. A claim that no
+// rule read then is missing, and its scope may not have been asked for.
 type stated map[string]string
 
 const (
 	inIDToken  = "t"
 	atUserInfo = "u"
+	nowhere    = ""
 	// theName is no claim's name, since a claim of that name could be needed.
 	theName = "\x00name"
 )
+
+// has reports whether each of needed was read when the person signed in. A refresh
+// brings what the scopes of then give (RFC 6749 §6), so the absence of any other says
+// nothing of the person.
+func (s stated) has(needed []string) bool {
+	for _, name := range needed {
+		if _, read := s[name]; !read {
+			return false
+		}
+	}
+	return true
+}
 
 // inToken is where the ID token m stated what c has of needed, and the name.
 func inToken(m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims) stated {
 	from := stated{}
 	for _, name := range needed {
+		from[name] = nowhere
 		if _, is := nonNull(m, name); is {
 			from[name] = inIDToken
 		}
@@ -64,27 +79,39 @@ func inToken(m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims)
 
 // lasting asks cfg for a lasting key, unless the app asks nothing or the provider
 // has refused this browser's sign-in for it. Google has a parameter for it in place
-// of the scope: https://developers.google.com/identity/protocols/oauth2/web-server#offline
-func (p *Provider) lasting(cfg *oauth2.Config, plain bool) []oauth2.AuthCodeOption {
+// of the scope, and gives one at the first consent alone:
+// https://developers.google.com/identity/protocols/oauth2/web-server#offline
+func (p *Provider) lasting(cfg *oauth2.Config, hint string) []oauth2.AuthCodeOption {
 	switch {
 	case p.cfg.LastingKeys == nil:
+	case p.cfg.IssuerURL == googleIssuer && hint == hintConsent:
+		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline, oauth2.ApprovalForce}
 	case p.cfg.IssuerURL == googleIssuer:
 		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline}
-	case p.offline && !plain && !slices.Contains(cfg.Scopes, scopeOffline):
+	case p.offline && hint != hintPlain && !slices.Contains(cfg.Scopes, scopeOffline):
 		cfg.Scopes = append(cfg.Scopes, scopeOffline)
 	}
 	return nil
 }
 
-// plainFor is how long a browser's sign-ins go without the scope offline_access
-// after the provider refused one that asked for it.
-const plainFor = 30 * 24 * time.Hour
+// What a browser's next sign-in does otherwise, for hintFor: it goes without the
+// scope offline_access, which the provider refused, or asks for consent again.
+const (
+	hintPlain   = "plain"
+	hintConsent = "consent"
+	hintFor     = 30 * 24 * time.Hour
+)
 
-// plainCookie remembers that refusal in the browser it happened in. Whoever
-// writes the cookie themselves is asked about by the key of an earlier sign-in, or
-// signs in every day.
-func plainCookie(session *access.CookieConfig) access.CookieConfig {
-	return session.Derive("oidc_plain", http.SameSiteLaxMode)
+// hintCookie remembers it in the browser it happened in. Whoever writes the cookie
+// themselves is asked about by the key of an earlier sign-in, or signs in every day.
+func hintCookie(session *access.CookieConfig) access.CookieConfig {
+	return session.Derive("oidc_hint", http.SameSiteLaxMode)
+}
+
+// wantKey is wiring.OIDCOps.WantKey.
+func (p *Provider) wantKey(w http.ResponseWriter, session access.CookieConfig) {
+	hint := hintCookie(&session)
+	hint.SetCookie(w, hintConsent, int(hintFor/time.Second))
 }
 
 // refusedScope reports whether code refuses a sign-in that the scope offline_access
@@ -164,7 +191,7 @@ func timesOf(token string) (from, until time.Time) {
 func (p *Provider) ask(ctx context.Context, sealed string, needed []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
 	plain, _, err := p.cfg.LastingKeys.OpenAtRest(p.keyPurpose(), sealed)
 	var k lastingKey
-	if err != nil || json.Unmarshal(plain, &k) != nil {
+	if err != nil || json.Unmarshal(plain, &k) != nil || !k.From.has(needed) {
 		return wiring.OIDCAnswer{Outcome: wiring.OIDCUnusable}
 	}
 	out, tok := p.refresh(ctx, &k)
@@ -282,26 +309,31 @@ func elsewhere(m map[string]jsontext.Value, claim string) bool {
 	return err == nil && there || some && claim == "groups"
 }
 
-// refusals are the codes that refuse the person or the key: RFC 6749 §5.2's
-// invalid_grant, access_denied, which Pocket ID and Ory Hydra send for somebody
-// who may not use the app any more, and the three by which a provider asks for the
-// person themselves (OpenID Connect Core 1.0 §3.1.2.6), as Entra ID does.
-var refusals = []string{"invalid_grant", "access_denied", "interaction_required", "login_required", "consent_required"}
-
-// zitadelRefusals are what Zitadel describes a 400 invalid_request with when it
-// refuses: it never sends invalid_grant there
+// denials are the codes and descriptions that refuse the person: access_denied,
+// which Pocket ID and Ory Hydra send for somebody who may not use the app any more,
+// and Zitadel's word for somebody switched off, with a 400 invalid_request
 // (https://github.com/zitadel/zitadel/blob/v4.23.2/internal/api/oidc/error.go#L43).
-// At others that code says that the request could not be read.
-var zitadelRefusals = []string{"Errors.User.NotActive", "Errors.OIDCSession.RefreshTokenInvalid"}
+const (
+	codeDenied       = "access_denied"
+	zitadelOff       = "Errors.User.NotActive"
+	zitadelKeyIsOver = "Errors.OIDCSession.RefreshTokenInvalid"
+)
 
-// notSetUp are RFC 6749 §5.2's codes for an app that may not ask at all.
-var notSetUp = []string{"invalid_client", codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
+// refusals are the codes that refuse the key or the person, nobody can tell which:
+// RFC 6749 §5.2's invalid_grant, and the three by which a provider asks for the
+// person themselves (OpenID Connect Core 1.0 §3.1.2.6), as Entra ID does.
+var refusals = []string{"invalid_grant", "interaction_required", "login_required", "consent_required"}
+
+// notSetUp are RFC 6749 §5.2's codes for an app that may not ask at all. A wrong
+// client secret is none of them: once it is right the same key works.
+var notSetUp = []string{codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
 
 // refresh sends k once, with the way to name the client that worked at the
 // sign-in. x/oauth2's own refresh tries two ways, and the first may have used the
 // key up. It answers a token, or what the answer says without one.
-func (p *Provider) refresh(ctx context.Context, k *lastingKey) (wiring.OIDCAnswer, *oauth2.Token) {
-	var out wiring.OIDCAnswer
+func (p *Provider) refresh(ctx context.Context, k *lastingKey) (out wiring.OIDCAnswer, tok *oauth2.Token) {
+	var sent atomic.Bool // a transport may still write it after it has answered
+	defer func() { out.Sent = sent.Load() }()
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {k.Token}}
 	id, secret := p.cfg.ClientID, p.cfg.ClientSecret.Reveal()
 	if k.InBody {
@@ -310,7 +342,7 @@ func (p *Provider) refresh(ctx context.Context, k *lastingKey) (wiring.OIDCAnswe
 			form.Set("client_secret", secret)
 		}
 	}
-	trace := &httptrace.ClientTrace{WroteHeaders: func() { out.Sent = true }}
+	trace := &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}
 	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, p.endpoint.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return out, nil
@@ -362,14 +394,17 @@ func tokenOf(m map[string]jsontext.Value) *oauth2.Token {
 func refusalOf(status int, m map[string]jsontext.Value) (outcome wiring.OIDCOutcome, code string) {
 	code, _ = jsonmember.String(m["error"])
 	described, _ := jsonmember.String(m["error_description"])
+	bad := status == http.StatusBadRequest && code == codeInvalidRequest
 	switch {
 	case status < 400 || status >= 500 || status == http.StatusTooManyRequests:
-	case slices.Contains(refusals, code), status == http.StatusBadRequest && code == codeInvalidRequest && slices.Contains(zitadelRefusals, described):
+	case code == codeDenied, bad && described == zitadelOff:
+		outcome = wiring.OIDCDenied
+	case slices.Contains(refusals, code), bad && described == zitadelKeyIsOver:
 		outcome = wiring.OIDCRefused
 	case slices.Contains(notSetUp, code):
 		outcome = wiring.OIDCNotSetUp
 	}
-	if code != "" && !slices.Contains(tokenErrorCodes, code) && !slices.Contains(refusals, code) {
+	if code != "" && code != codeDenied && !slices.Contains(tokenErrorCodes, code) && !slices.Contains(refusals, code) {
 		code = codeOther
 	}
 	return outcome, code

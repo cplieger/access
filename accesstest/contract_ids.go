@@ -390,7 +390,7 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, _, err := tx.TemporaryPasswordByUserID(ctx, id); return err }, "TemporaryPasswordByUserID"},
 		{func(ctx context.Context) error { return tx.SetProviderCheck(ctx, newProviderCheck(id, 1)) }, "SetProviderCheck"},
 		{func(ctx context.Context) error { _, _, err := tx.ProviderCheckByUserID(ctx, id); return err }, "ProviderCheckByUserID"},
-		{func(ctx context.Context) error { _, _, err := tx.SilentProviderChecks(ctx, epoch); return err }, "SilentProviderChecks"},
+		{func(ctx context.Context) error { _, _, err := tx.SilentProviderChecks(ctx, epoch, epoch); return err }, "SilentProviderChecks"},
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
 		{func(ctx context.Context) error {

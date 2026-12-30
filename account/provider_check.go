@@ -3,6 +3,7 @@ package account
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -25,7 +26,10 @@ const (
 	// nameless is how long the provider states no name of somebody before that
 	// means that they have gone: one that asks a directory states none while the
 	// directory is down.
-	nameless = 10 * time.Minute
+	nameless = time.Hour
+	// longGap is after how long without a question a silence from before it says
+	// nothing any more: the provider may have been back all the time.
+	longGap = 3 * 24 * time.Hour
 	// saveTries is how often what a provider said is saved before it is given up.
 	saveTries = 3
 )
@@ -116,7 +120,8 @@ func (s *Service) seenIn(ctx context.Context, tx Tx, u *access.User, key wiring.
 		return err
 	}
 	now := s.now()
-	rec.UserID, rec.SignedInAt, rec.GoodAt, rec.AskedAt, rec.SilentSince = u.ID, now, now, time.Time{}, time.Time{}
+	rec.UserID, rec.SignedInAt, rec.GoodAt = u.ID, now, now
+	rec.AskedAt, rec.SilentSince, rec.NamelessSince = time.Time{}, time.Time{}, time.Time{}
 	if key.Sealed != "" {
 		rec.Key, rec.KeyFrom, rec.KeyUntil, rec.Sent, rec.Tried = key.Sealed, key.From, key.Until, false, false
 	}
@@ -127,15 +132,25 @@ func (s *Service) seenIn(ctx context.Context, tx Tx, u *access.User, key wiring.
 	return tx.UpdateUser(ctx, u)
 }
 
-// restsIn reports whether the keys and invitations of u rest, since the provider
-// that manages them alone lets them in no more. An account that got a way in of
-// its own since, and an app that asks its provider nothing any more, look at none
-// of it.
+// asksWith reports whether the app asks its provider about people, one of whom has
+// rec. A provider that could not be reached at the app's start (oidc.Method(nil))
+// tells nothing of that, and a key says that it did.
+func (r *opRules) asksWith(rec *ProviderCheck) bool {
+	if r.oidcOff != nil {
+		return wiring.OIDCWired(r.OIDC) && rec.Key != ""
+	}
+	return r.oidc.Ask != nil
+}
+
+// restsIn reports whether the keys and invitations of u rest, since the provider,
+// the only way in they have, lets them in no more. An account that got one of its
+// own since, and an app that has taken its provider out or asks it nothing any more,
+// look at none of it.
 func restsIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bool, error) {
-	if u.Away == "" || r.oidcOff != nil || r.oidc.Ask == nil {
+	if u.Away == "" || !wiring.OIDCWired(r.OIDC) || r.oidcOff == nil && r.oidc.Ask == nil {
 		return false, nil
 	}
-	return managedIn(ctx, tx, u)
+	return providerAloneIn(ctx, tx, r, u)
 }
 
 // question is what the save before it found: whether the provider is to be asked
@@ -146,10 +161,11 @@ type question struct {
 	key    string // the one it went out with, then the one that came back
 	claims []string
 	rec    ProviderCheck
-	first  bool // key had never left before
+	last   time.Time // the question before
+	first  bool      // key had never left before
 	ask    bool
 	over   bool // something has ended by the clock
-	fresh  bool // there is no record yet
+	note   bool // there is nothing to ask with, which rec has to say
 }
 
 // questionIn reads whether userID is to be asked about. Nobody is of whom
@@ -166,12 +182,12 @@ func (s *Service) questionIn(ctx context.Context, tx Tx, userID int64) (question
 	if err != nil {
 		return q, err
 	}
-	if q.fresh = !found; q.fresh { // of a store from before, or linked by the app's own code: its time begins now
+	if !found { // of a store from before, or linked by the app's own code: their time begins now
 		rec = ProviderCheck{UserID: userID, SignedInAt: now, GoodAt: now}
 	}
-	st := standingOf(&rec, now, r.oidc.Ask != nil, r.OIDCAdmission.Claim != "")
-	q.next, q.ask, q.over = st.next, st.ask, st.sessionsOver || st.keysOver
-	q.ops, q.claims, q.key, q.first, q.rec = r.oidc, pendingClaimNames(&r.Rules), rec.Key, !rec.Sent, rec
+	st := standingOf(&rec, now, r.asksWith(&rec), r.OIDCAdmission.Claim != "")
+	q.next, q.ask, q.over, q.note = st.next, st.ask, st.sessionsOver || st.keysOver, rec.Key == "" || !found
+	q.ops, q.claims, q.key, q.first, q.last, q.rec = r.oidc, pendingClaimNames(&r.Rules), rec.Key, !rec.Sent, rec.AskedAt, rec
 	return q, nil
 }
 
@@ -179,15 +195,15 @@ func (s *Service) questionIn(ctx context.Context, tx Tx, userID int64) (question
 // word about them, else nil.
 func (s *Service) askableIn(ctx context.Context, tx Tx, userID int64) (opRules, *access.User, error) {
 	r, err := s.loadRulesIn(ctx, tx)
-	if err != nil || r.oidcOff != nil {
+	if err != nil || !wiring.OIDCWired(r.OIDC) {
 		return r, nil, err
 	}
 	u, found, err := tx.UserByID(ctx, userID)
 	if err != nil || !found || !u.Enabled || isOwner(u) || u.OIDC.IsZero() || u.Away != "" {
 		return r, nil, err
 	}
-	managed, err := managedIn(ctx, tx, u)
-	if err != nil || managed {
+	alone, err := providerAloneIn(ctx, tx, &r, u)
+	if err != nil || alone {
 		return r, u, err
 	}
 	sessions, err := tx.SessionsByUserID(ctx, userID)
@@ -208,8 +224,8 @@ func (s *Service) askAbout(ctx context.Context, userID int64) (asked, error) {
 	switch {
 	case err != nil:
 		return asked{}, err
-	case q.fresh:
-		return asked{next: q.next}, s.saveFresh(ctx, userID)
+	case !q.ask && !q.over && q.note:
+		return asked{next: q.next}, s.saveNote(ctx, userID)
 	case !q.ask && !q.over:
 		return asked{next: q.next}, nil
 	}
@@ -219,25 +235,34 @@ func (s *Service) askAbout(ctx context.Context, userID int64) (asked, error) {
 			return asked{}, err
 		}
 	}
-	next, err := s.saveHeard(ctx, userID, &q, &heard)
+	var next time.Time
+	err = s.saveAgain(ctx, func(ctx context.Context) (err error) {
+		next, err = s.applyHeard(ctx, userID, &q, &heard)
+		return err
+	})
 	return asked{next: next, changed: true, asked: q.ask, outcome: heard.Outcome, code: heard.Code, status: heard.Status}, err
 }
 
-// saveFresh stores the first record about userID.
-func (s *Service) saveFresh(ctx context.Context, userID int64) error {
+// saveNote writes that userID uses the app and nobody can ask about them.
+func (s *Service) saveNote(ctx context.Context, userID int64) error {
 	return s.update(ctx, func(tx Tx) error {
 		q, err := s.questionIn(ctx, tx, userID)
-		if err != nil || !q.fresh {
+		if err != nil || !q.note {
 			return err
 		}
+		q.rec.AskedAt = s.now()
 		return tx.SetProviderCheck(ctx, q.rec)
 	})
 }
 
 // hearAbout asks the provider about userID with q, which it reads again in the
-// write that says that the key leaves. While the provider is away and another
-// question tries it, nothing is sent and no answer comes.
+// write that says that the key leaves. Without a provider since the app's start, and
+// while one is away and another question tries it, nothing is sent and no answer
+// comes.
 func (s *Service) hearAbout(ctx context.Context, userID int64, q *question) (wiring.OIDCAnswer, error) {
+	if q.ops.Ask == nil {
+		return wiring.OIDCAnswer{}, nil
+	}
 	release, ok := s.asks.slot(ctx)
 	if !ok {
 		return wiring.OIDCAnswer{}, nil
@@ -259,18 +284,18 @@ func (s *Service) hearAbout(ctx context.Context, userID int64, q *question) (wir
 // keepKey stores k, which the provider gave in place of q's, unless a sign-in
 // came meanwhile.
 func (s *Service) keepKey(ctx context.Context, userID int64, q *question, k wiring.OIDCKey) error {
-	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveFor)
-	defer cancel()
-	err := s.update(saving, func(tx Tx) error {
-		rec, _, err := tx.ProviderCheckByUserID(saving, userID)
-		if err != nil {
-			return err
-		}
-		if !q.about(&rec) {
-			return refuse(ErrNotFound)
-		}
-		rec.Key, rec.KeyFrom, rec.KeyUntil, rec.Sent = k.Sealed, k.From, k.Until, false
-		return tx.SetProviderCheck(saving, rec)
+	err := s.saveAgain(ctx, func(ctx context.Context) error {
+		return s.update(ctx, func(tx Tx) error {
+			rec, _, err := tx.ProviderCheckByUserID(ctx, userID)
+			if err != nil {
+				return err
+			}
+			if !q.about(&rec) {
+				return refuse(ErrNotFound)
+			}
+			rec.Key, rec.KeyFrom, rec.KeyUntil, rec.Sent = k.Sealed, k.From, k.Until, false
+			return tx.SetProviderCheck(ctx, rec)
+		})
 	})
 	if err == nil {
 		q.key = k.Sealed
@@ -284,20 +309,18 @@ func (q *question) about(rec *ProviderCheck) bool {
 	return rec.Key == q.key && rec.SignedInAt.Equal(q.rec.SignedInAt)
 }
 
-// saveHeard is applyHeard, tried more than once: the key has been used, so what
-// came of it is written also at a shutdown, and a no is not asked for twice.
-func (s *Service) saveHeard(ctx context.Context, userID int64, q *question, a *wiring.OIDCAnswer) (next time.Time, err error) {
+// saveAgain runs save, and again after an error of the store: the key has been used,
+// so what came of it is written also at a shutdown, and asked for no second time.
+func (s *Service) saveAgain(ctx context.Context, save func(context.Context) error) error {
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveFor)
 	defer cancel()
-	for try := range saveTries {
-		if next, err = s.applyHeard(saving, userID, q, a); err == nil || saving.Err() != nil {
-			break
+	for try := 1; ; try++ {
+		err := save(saving)
+		if err == nil || errors.Is(err, ErrNotFound) || try == saveTries || saving.Err() != nil {
+			return err
 		}
-		if try < saveTries-1 {
-			time.Sleep(time.Second)
-		}
+		time.Sleep(time.Second)
 	}
-	return next, err
 }
 
 // applyHeard writes what a says, and what the clock ends, and answers when to
@@ -315,17 +338,17 @@ func (s *Service) applyHeard(ctx context.Context, userID int64, q *question, a *
 			return readErr
 		}
 		var no access.Away
-		if q.ask && q.about(&rec) && r.oidc.Ask != nil && bytes.Equal(r.oidc.Binding, q.ops.Binding) && slices.Equal(pendingClaimNames(&r.Rules), q.claims) {
+		if q.ask && q.about(&rec) && (r.oidc.Ask == nil) == (q.ops.Ask == nil) && bytes.Equal(r.oidc.Binding, q.ops.Binding) && slices.Equal(pendingClaimNames(&r.Rules), q.claims) {
 			if no, readErr = s.heardIn(ctx, tx, j, r, u, &rec, q, a); readErr != nil {
 				return readErr
 			}
 		}
-		st := standingOf(&rec, now, r.oidc.Ask != nil, r.OIDCAdmission.Claim != "")
+		st := standingOf(&rec, now, r.asksWith(&rec), r.OIDCAdmission.Claim != "")
 		next = st.next
 		if no != "" {
 			st.why, st.sessionsOver, st.keysOver = no, true, true
 		}
-		return s.endStandingIn(ctx, tx, j, u, &rec, st)
+		return s.endStandingIn(ctx, tx, j, &r, u, &rec, st)
 	})
 	return next, err
 }
@@ -335,50 +358,60 @@ func (s *Service) applyHeard(ctx context.Context, userID int64, q *question, a *
 // much about the provider's settings as about u.
 func (s *Service) heardIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, rec *ProviderCheck, q *question, a *wiring.OIDCAnswer) (no access.Away, err error) {
 	now := s.now()
+	named := rec.NamelessSince
+	rec.NamelessSince = time.Time{}
 	switch a.Outcome {
 	case wiring.OIDCGood:
 		if r.OIDCAdmission.admit(a.Claims) != nil {
-			no = access.AwayNotAdmitted
-			break
+			return rec.no(access.AwayNotAdmitted), nil
 		}
 		rec.GoodAt, rec.SilentSince, rec.Sent, rec.Tried = now, time.Time{}, false, true
 		if nameErr := s.renameLinkIn(ctx, tx, u, linkName(a.Claims)); nameErr != nil {
 			return "", nameErr
 		}
 		return "", s.syncHeardIn(ctx, tx, j, r, u, a.Claims)
+	case wiring.OIDCDenied:
+		return rec.no(access.AwayRefused), nil
 	case wiring.OIDCGone:
-		rec.Sent = false
-		if rec.SilentSince.IsZero() || now.Sub(rec.SilentSince) < nameless {
-			if rec.SilentSince.IsZero() {
-				rec.SilentSince = now
-			}
-			return "", nil
+		rec.Sent, rec.SilentSince = false, time.Time{}
+		if named.IsZero() {
+			named = now
 		}
-		no = access.AwayRefused
+		if now.Sub(named) >= nameless {
+			return rec.no(access.AwayRefused), nil
+		}
+		rec.NamelessSince = named
 	case wiring.OIDCRefused:
 		if q.first && now.Sub(rec.GoodAt) <= dayUnasked {
-			no = access.AwayRefused
-			break
+			return rec.no(access.AwayRefused), nil
 		}
 		rec.Key = "" // it may have run out, or been taken for a stolen one
-		return "", nil
 	case wiring.OIDCUnusable, wiring.OIDCNotSetUp:
 		rec.Key = ""
-		return "", nil
 	default:
-		if !a.Sent {
-			rec.AskedAt, rec.Sent = now, !q.first
-		}
-		if rec.SilentSince.IsZero() {
-			rec.SilentSince = now
-		}
-		return "", nil
+		rec.unanswered(now, q, a.Sent)
 	}
-	if !rec.Tried {
-		rec.Key = ""
-		return "", nil
+	return "", nil
+}
+
+// no is why the provider lets p's user in no more. Before a key has worked once, that
+// says as much about the settings there as about them, and only the key goes.
+func (p *ProviderCheck) no(why access.Away) access.Away {
+	if p.Tried {
+		return why
 	}
-	return no, nil
+	p.Key = ""
+	return ""
+}
+
+// unanswered notes that no answer came to q at now, sent if its key left.
+func (p *ProviderCheck) unanswered(now time.Time, q *question, sent bool) {
+	if !q.last.IsZero() && now.Sub(q.last) > longGap || p.SilentSince.IsZero() {
+		p.SilentSince = now
+	}
+	if !sent {
+		p.AskedAt, p.Sent = now, !q.first
+	}
 }
 
 // syncHeardIn gives u the rights claims map to, as a sign-in does.
@@ -394,18 +427,18 @@ func (s *Service) syncHeardIn(ctx context.Context, tx Tx, j *journal, r opRules,
 // endStandingIn ends what st says is over. Of an account with a way in of its own
 // that is the sign-ins from the provider and nothing else. A managed one loses
 // every sign-in, and unless only its day ran out, its keys and invitations rest.
-func (s *Service) endStandingIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *ProviderCheck, st standing) error {
-	managed, err := managedIn(ctx, tx, u)
+func (s *Service) endStandingIn(ctx context.Context, tx Tx, j *journal, r *opRules, u *access.User, rec *ProviderCheck, st standing) error {
+	alone, err := providerAloneIn(ctx, tx, r, u)
 	if err != nil {
 		return err
 	}
-	if managed && st.keysOver && st.why == "" {
+	if alone && st.keysOver && st.why == "" {
 		st.why = access.AwayUnreachable
 	}
-	if !st.sessionsOver && (!managed || !st.keysOver) {
+	if !st.sessionsOver && (!alone || !st.keysOver) {
 		return tx.SetProviderCheck(ctx, *rec)
 	}
-	ended, err := endViaProvider(ctx, tx, u.ID, managed)
+	ended, err := endViaProvider(ctx, tx, u.ID, alone)
 	if err != nil {
 		return err
 	}
@@ -416,7 +449,7 @@ func (s *Service) endStandingIn(ctx context.Context, tx Tx, j *journal, u *acces
 		return tx.SetProviderCheck(ctx, *rec)
 	}
 	j.addDetail(Event{Kind: EventProviderWithdrew, At: s.now(), UserID: u.ID, Method: access.MethodOIDC, SessionIDs: ended}, string(st.why))
-	if managed {
+	if alone {
 		u.Away, u.UpdatedAt = st.why, s.now()
 		if err := tx.UpdateUser(ctx, u); err != nil {
 			return err
@@ -424,7 +457,8 @@ func (s *Service) endStandingIn(ctx context.Context, tx Tx, j *journal, u *acces
 	}
 	// The rest stays: an account whose own ways in go later is one of the
 	// provider's then, and this is the last that was heard of it.
-	rec.Key, rec.KeyFrom, rec.KeyUntil, rec.SilentSince = "", time.Time{}, time.Time{}, time.Time{}
+	rec.Key, rec.KeyFrom, rec.KeyUntil = "", time.Time{}, time.Time{}
+	rec.SilentSince, rec.NamelessSince = time.Time{}, time.Time{}
 	return tx.SetProviderCheck(ctx, *rec)
 }
 

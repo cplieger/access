@@ -171,7 +171,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	s.askSoon(ctx, proof.userID)
+	s.askSoon(ctx, begun, proof.userID)
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: rot.issued()}, nil
 }
 

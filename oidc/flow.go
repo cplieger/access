@@ -163,8 +163,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	cfg.Scopes = p.scopesFor(req.Claims)
-	plain := plainCookie(&session)
-	opts = append(opts, p.lasting(&cfg, plain.ReadCookie(r) != "")...)
+	hint := hintCookie(&session)
+	opts = append(opts, p.lasting(&cfg, hint.ReadCookie(r))...)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
 	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
@@ -206,10 +206,13 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 	claims, err := p.complete(r.Context(), &st, cb, needed)
 	if err != nil {
 		if p.refusedScope(cb.Error) {
-			plain := plainCookie(&session)
-			plain.SetCookie(w, "1", int(plainFor/time.Second))
+			hint := hintCookie(&session)
+			hint.SetCookie(w, hintPlain, int(hintFor/time.Second))
 		}
 		return st.flow, wiring.OIDCClaims{}, err
+	}
+	if hint := hintCookie(&session); claims.Key.Sealed != "" && hint.ReadCookie(r) == hintConsent {
+		hint.ClearCookie(w)
 	}
 	return st.flow, claims, nil
 }

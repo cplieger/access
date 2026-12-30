@@ -195,11 +195,15 @@ type ProviderCheck struct {
 	// GoodAt when it last said that they are there, that sign-in included.
 	SignedInAt time.Time
 	GoodAt     time.Time
-	// AskedAt is the last question since that sign-in, and SilentSince the first
-	// of the last ones in a row that got no answer; each zero for none.
+	// AskedAt is the last question since that sign-in, or the last look at a record
+	// without a Key, and SilentSince the first of the last questions in a row that
+	// got no answer; each zero for none.
 	AskedAt     time.Time
 	SilentSince time.Time
-	UserID      int64
+	// NamelessSince is the first of the last answers in a row that stated no name
+	// of the user, zero for none.
+	NamelessSince time.Time
+	UserID        int64
 	// Sent is whether Key has left for the login service before.
 	Sent bool
 	// Tried is whether a question since Key's sign-in got a good answer.
@@ -213,9 +217,10 @@ type ProviderCheckStore interface {
 	// SetProviderCheck writes rec over any record rec.UserID holds.
 	SetProviderCheck(ctx context.Context, rec ProviderCheck) error
 	DeleteProviderCheck(ctx context.Context, userID int64) error // idempotent
-	// SilentProviderChecks answers how many records with a Key have a SilentSince
-	// that is set and not after before, and the earliest of them, zero for none.
-	SilentProviderChecks(ctx context.Context, before time.Time) (people int, since time.Time, err error)
+	// SilentProviderChecks answers how many records have an AskedAt after asked
+	// while the later one of GoodAt and SilentSince is not after silent, and the
+	// earliest of these, zero for none.
+	SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error)
 }
 
 // SSOModeStore holds the one stored [SSOMode] and whether it was ever set

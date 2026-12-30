@@ -207,24 +207,33 @@ func (s *Service) stillThere(ctx context.Context, userID int64, away bool) (agai
 		}
 		return false, err
 	}
+	return s.usedNow(ctx, userID), nil
+}
+
+// usedNow has the provider asked about userID, who uses the app now, when it is time
+// to, and reports whether an answer came while the caller waited.
+func (s *Service) usedNow(ctx context.Context, userID int64) bool {
 	q, wait := s.asks.begin(userID, s.now())
 	if q == nil || !s.startQuestion(ctx, userID) || !wait {
-		return false, nil
+		return false
 	}
 	limit := time.NewTimer(waitFor)
 	defer limit.Stop()
 	select {
 	case <-q.done:
-		return q.changed, nil
+		return q.changed
 	case <-limit.C:
 	case <-ctx.Done():
 	}
-	return false, nil
+	return false
 }
 
 // askSoon asks about userID right after a sign-in, so that the first question says
 // whether its key works while the person is there for sure. Nobody waits for it.
-func (s *Service) askSoon(ctx context.Context, userID int64) {
+func (s *Service) askSoon(ctx context.Context, r *opRules, userID int64) {
+	if r.oidc.Ask == nil {
+		return
+	}
 	s.asks.again(userID)
 	if q, _ := s.asks.begin(userID, s.now()); q != nil {
 		s.startQuestion(ctx, userID)
@@ -294,9 +303,9 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 // ProviderSilence is what an admin has to hear about a single sign-on provider that
 // is asked about people and does not answer.
 type ProviderSilence struct {
-	// Since is the first of the questions without an answer about whoever has been
+	// Since is when it last said, or began to say nothing, about whoever has been
 	// waited for longest, and People how many there are; zero for none. A week
-	// after it their sign-ins from the provider end.
+	// after it their sign-ins from the provider end, and their API keys rest.
 	Since time.Time
 	// Denied is since when the provider does not let the app ask at all, as this
 	// Service has seen it; zero while it does.
@@ -304,20 +313,20 @@ type ProviderSilence struct {
 	People int
 }
 
-// ProviderSilence answers for how long the provider has said nothing about people,
-// once that is at least old. One person alone may be waited for whom the provider
-// deleted, and does not say so.
+// ProviderSilence answers about how many people who used the app within the last day
+// the provider has said nothing for at least old, and since when. It counts those
+// nobody can ask about too, since their key was lost or ran out.
 func (s *Service) ProviderSilence(ctx context.Context, old time.Duration) (ProviderSilence, error) {
 	if s.closed.Load() {
 		return ProviderSilence{}, ErrServiceClosed
 	}
 	return read(ctx, s, func(tx Tx) (ProviderSilence, error) {
 		r, err := s.loadRulesIn(ctx, tx)
-		if err != nil || r.oidcOff != nil || r.oidc.Ask == nil {
+		if err != nil || !wiring.OIDCWired(r.OIDC) || r.oidcOff == nil && r.oidc.Ask == nil {
 			return ProviderSilence{}, err
 		}
 		out := ProviderSilence{Denied: s.asks.deniedSince()}
-		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-old))
+		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-dayUnasked), s.now().Add(-old))
 		return out, err
 	})
 }
