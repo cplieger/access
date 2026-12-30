@@ -86,7 +86,7 @@ access writes the lines about sign-ins, changes of accounts and refusals itself 
 
 The [security standard](app-security-standard.md) changed in three rules.
 
-1. **Backups (rule 8.4).** Let an API key with the right for your settings choose the folder, the hour and the time zone, and raise how many backups stay. A save that keeps fewer, none, or a kind again that was off asks for a person who has just signed in in full. storewire's `backupapi` names it `keep_fewer_backups`, and the guard of `accesswire` asks for the full sign-in from this version on. Look through the keys you have: one with that right could not do this before.
+1. **Backups (rule 8.4).** Let an API key with the right for your settings choose the folder, the hour and the time zone, and raise how many backups stay. A save that keeps fewer, none, or a kind again that was off asks for an admin who has just signed in in full. storewire's `backupapi` names it `keep_fewer_backups`, and the guard of `accesswire` asks for the full sign-in from this version on. Look through the keys you have: one with that right could not do this before.
 2. **Machines (rule 3.13).** A join token may come from an owner's API key with a right of its own for it. Nobody has that right until a person ticks it.
 3. **The admin socket (rule 9.1)** lies at `admin/admin.sock` below your data folder, `/data/admin/admin.sock` in most containers. Change the path where your app listens and where its commands ask.
 
