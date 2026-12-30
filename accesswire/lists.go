@@ -10,6 +10,8 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
+var _ httpwire.ListGuard = (*Guard)(nil)
+
 // MayRead reports for each of reads whether p, a principal this Guard
 // admitted, could call a row with that Access now, by what the accounts and
 // the rules say at this moment: its kind, its right and the recent sign-in the

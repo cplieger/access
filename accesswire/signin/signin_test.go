@@ -168,7 +168,7 @@ func TestMovingWarns(t *testing.T) {
 		all, _ := got.body["warnings"].([]any)
 		for _, x := range all {
 			if m, ok := x.(map[string]any); ok {
-				out = append(out, m["code"].(string))
+				out = append(out, fmt.Sprintf("%v %v", m["code"], m["count"]))
 			}
 		}
 		if got.code != http.StatusOK {
@@ -181,11 +181,11 @@ func TestMovingWarns(t *testing.T) {
 		t.Errorf("with no passkeys: %v", got)
 	}
 	w.passkey(t, w.owner, "notes.example.org")
-	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop"}) {
+	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop 1"}) {
 		t.Errorf("with the owner's passkey: %v", got)
 	}
 	w.passkey(t, w.person(t, "kim@example.org"), "notes.example.org")
-	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop", "address_people_locked_out"}) {
+	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop 2", "address_people_locked_out 1"}) {
 		t.Errorf("with somebody who has a passkey alone: %v", got)
 	}
 }

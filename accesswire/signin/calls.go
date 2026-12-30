@@ -142,12 +142,8 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if err != nil {
 		return err
 	}
-	if takes.Passkeys > 0 {
-		f.Warn(CodePasskeysStop)
-	}
-	if takes.LockedOut > 0 {
-		f.Warn(CodePeopleLockedOut)
-	}
+	f.WarnCount(CodePasskeysStop, takes.Passkeys)
+	f.WarnCount(CodePeopleLockedOut, takes.LockedOut)
 	return nil
 }
 
