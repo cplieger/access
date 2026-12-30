@@ -128,6 +128,7 @@ export const ADMISSION_CODES: readonly string[] = [
   "person_required",
   "auth_right_required",
   "auth_recent_auth_required",
+  "auth_key_required",
 ];
 
 interface AdmissionCase {
