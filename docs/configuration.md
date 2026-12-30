@@ -46,7 +46,7 @@ This is not the browser that access remembers for 180 days to tell a known perso
 
 Somebody who reads a long page sends no request, and is there all the same. A page that can be seen counts as a use, and one in the background does not.
 
-- **Mount `authSessionPresent`.** The browser client does the rest. After a `me()` it reports a page that can be seen every half minute, and stops while the page is hidden, after a `logout()` and once the session has ended.
+- **Mount `authSessionPresent`.** The browser client does the rest. After a `me()` it reports a page that can be seen every 20 seconds, and at once when it is shown again. It stops while the page is hidden, after a `logout()` and once the session has ended.
 - **It confirms nobody.** An action that needs a recent sign-in asks again.
 - **What goes on without a page is your app's to report,** such as a film that plays or a task that runs ([A use without a request](primitives.md#a-use-without-a-request)).
 - **A page left open in front stays signed in,** also on a device without the tick. Say so beside the tick "This is a trusted device".
