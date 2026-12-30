@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // GiveTemporaryPassword is the admin's button for somebody who forgot their
@@ -16,9 +17,9 @@ import (
 // helped by an owner alone (admin_target). So is somebody with a right the
 // actor has not (right_not_held): the actor sees the password first. A user whose
 // password the stored mode keeps dormant is ErrSSOOnly, a linked one
-// ErrSSOLinked. Any other linked user may get one: it turns an account that is
-// managed at the provider into one with a local sign-in beside the link, which
-// goes on working once the provider switches its person off.
+// ErrSSOLinked, and so is one who is managed at the provider alone (managedIn)
+// while the app has one: a sign-in of the app's own would go on working once the
+// provider switches them off. The server's command opens such an account.
 //
 // It works only while p's user could still give it: who may help whom is asked
 // again when it is typed and when the new credential is written
@@ -68,6 +69,10 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if err != nil {
 		return err
 	}
+	managed, err := managedIn(ctx, tx, target)
+	if err != nil {
+		return err
+	}
 	giver, _ := a.user()
 	switch {
 	case giver == nil || !s.manages(giver): // whatever a Policy says: it would never work (temporaryGivenIn)
@@ -76,7 +81,7 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonOutOfBandOnly})
 	case !target.Enabled:
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonNotEnabledUser})
-	case mode.dormantFor(asEnabled(target)) && !target.OIDC.IsZero():
+	case managed && wiring.OIDCWired(r.OIDC), mode.dormantFor(asEnabled(target)) && !target.OIDC.IsZero():
 		return refuse(ErrSSOLinked)
 	case mode.dormantFor(asEnabled(target)):
 		return refuse(ErrSSOOnly)
