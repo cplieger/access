@@ -29,7 +29,7 @@ import (
 // access.Config.MaxHolds it is held_limit.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
 	if policy.IsSetup(a) {
-		return g.admitSetup(r)
+		return g.admitSetup(r, holds)
 	}
 	row, ok := policy.RowOf(a)
 	if !ok {
