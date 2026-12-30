@@ -322,7 +322,7 @@ const (
 // refusals are the codes that refuse the key or the person, nobody can tell which:
 // RFC 6749 §5.2's invalid_grant, and the three by which a provider asks for the
 // person themselves (OpenID Connect Core 1.0 §3.1.2.6), as Entra ID does.
-var refusals = []string{"invalid_grant", "interaction_required", "login_required", "consent_required"}
+var refusals = []string{codeInvalidGrant, "interaction_required", "login_required", "consent_required"}
 
 // notSetUp are RFC 6749 §5.2's codes for an app that may not ask at all. A wrong
 // client secret is none of them: once it is right the same key works.

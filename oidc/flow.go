@@ -289,7 +289,7 @@ var errScope = errors.New("oidc: the scopes are refused")
 
 // codeSpent are the error codes of a provider that took the client's name and
 // looked at the code, so that naming the client another way changes nothing.
-var codeSpent = []string{"invalid_grant", codeDenied, codeInvalidScope, codeNotAllowed}
+var codeSpent = []string{codeInvalidGrant, codeDenied, codeInvalidScope, codeNotAllowed}
 
 // exchange redeems code, naming the client in the header and, where the provider
 // answers an error that may be about that, in the body, as inBody says. x/oauth2
@@ -351,7 +351,7 @@ func (p *Provider) verifiedPayload(ctx context.Context, tok *oauth2.Token) ([]by
 }
 
 // tokenErrorCodes are RFC 6749 §5.2's error codes.
-var tokenErrorCodes = []string{codeInvalidRequest, "invalid_client", "invalid_grant", codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
+var tokenErrorCodes = []string{codeInvalidRequest, "invalid_client", codeInvalidGrant, codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
 
 // exchangeError is err, x/oauth2's exchange error, as the status and code
 // access.OIDCExchangeError keeps. err itself is dropped: a RetrieveError

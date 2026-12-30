@@ -209,7 +209,7 @@ Where a provider refuses a sign-in because of the scope, the person sees once th
 | --- | --- |
 | Authentik | At the app's provider, tick the scope `offline_access` and the grant "Refresh token" |
 | Authelia | Allow the scope `offline_access` for the client, and set the life of its refresh tokens to 30 days, since 90 minutes is the default. It shows its consent page at each sign-in then |
-| Keycloak | Nothing |
+| Keycloak | Nothing, as long as people keep the role `offline_access`, which everybody has at first. Whoever has it not sees a failed sign-in once, and signs in every day |
 | Zitadel | At the app, tick the grant "Refresh Token". At the project, tick "Assert Roles on Authentication" if your rules go by roles |
 | Pocket ID | Nothing. Choose the groups at the app if only some people may use it |
 | Kanidm | Let the key live longer: `kanidm system oauth2 set-refresh-token-expiry <app> 2592000`, and `kanidm group account-policy auth-expiry <group> 2592000`, which counts for every app of these people |

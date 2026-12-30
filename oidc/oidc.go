@@ -22,6 +22,7 @@ var ErrConfigInvalid = errors.New("oidc: invalid configuration")
 // none has.
 const (
 	codeInvalidRequest     = "invalid_request"
+	codeInvalidGrant       = "invalid_grant"
 	codeInvalidScope       = "invalid_scope"
 	codeUnauthorizedClient = "unauthorized_client"
 	codeNotAllowed         = "not_allowed" // Keycloak's, for a scope that the person or the client may not have
