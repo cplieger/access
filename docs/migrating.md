@@ -9,11 +9,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 An app that sends no mail changes only what steps 3 and 4 name.
 
 1. **Set the mail up** ([Mail](mail.md#set-it-up)): a `mailsend.Sender` in `account.Config.Mailer`, and `Rules.Mail` while mail is on.
-2. **Mount two more calls,** `authPasswordForgot` and `authLoginLink`, and make a page for the link.
+2. **Mount four more calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link.
 3. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
 4. **A store of your own** keeps two more fields of `access.OneTimeToken`: `UserID` and `Generation`.
 
-`password_link_sent` and `password_link_used` are new in the security log.
+`address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the code `mail_busy` and the reason `code_expired`.
 
 ## An app of one person has no calls about other people
 

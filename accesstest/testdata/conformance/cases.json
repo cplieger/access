@@ -872,6 +872,66 @@
     },
     {
       "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
       "route": "authStepUpPassword",
       "presented": "anonymous",
       "code": "auth_required"
@@ -3267,6 +3327,66 @@
     {
       "policy": "multi_user",
       "route": "authProfile",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
       "presented": "bypass",
       "code": "person_required"
     },

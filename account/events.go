@@ -37,6 +37,7 @@ const (
 	EventUserDeleted         EventKind = "user_deleted"
 	EventRightsChanged       EventKind = "rights_changed"
 	EventUserRenamed         EventKind = "user_renamed"
+	EventAddressConfirmed    EventKind = "address_confirmed" // mail to the user's name reached them
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
 	EventInviteRevoked       EventKind = "invite_revoked"
@@ -180,6 +181,7 @@ var eventKinds = [...]struct {
 	{EventUserEnabled, LogClassChange, AudienceAccounts, holdsKept, told("auth.user.enabled")},
 	{EventUserDeleted, LogClassChange, AudienceAccounts, holdsOfUser, told("auth.user.deleted")},
 	{EventRightsChanged, LogClassChange, AudienceAccounts, holdsOfUser, told("auth.user.rights_changed")},
+	{EventAddressConfirmed, LogClassChange, AudienceOwn, holdsKept, told("auth.address.confirmed")},
 	{EventUserRenamed, LogClassChange, AudienceAccounts, holdsKept, told("auth.user.renamed")},
 	{EventUserCreated, LogClassChange, AudienceAccounts, holdsKept, told("auth.user.created")},
 	{EventInviteIssued, LogClassChange, AudienceAccounts, holdsKept, told("auth.invite.issued")},

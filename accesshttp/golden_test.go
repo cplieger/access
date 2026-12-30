@@ -128,6 +128,8 @@ func fixtures() []fixture {
 		{name: "SetPasskeyBeginRequest", request: true, value: SetPasskeyBeginRequest{Ticket: "fixture-ticket", KeepKeys: true}},
 		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice@home", TemporaryPassword: "fixture-temporary-password"}},
 		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
+		{name: "AddressRequest", request: true, value: AddressRequest{Username: "alice@home"}},
+		{name: "AddressCodeRequest", request: true, value: AddressCodeRequest{Code: "123456"}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
 		{name: "TOTPFinishRequest", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456", CurrentCode: "654321"}},
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
@@ -216,7 +218,8 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
+			AddressWaiting: &AddressWaitingView{Username: "alice@work.example", EndsAt: goldenLater, AgainAt: goldenTime, TriesLeft: 5, Failed: true},
+			Session:        CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
 		}},
 		{name: "SessionRenewedResponse", value: SessionRenewedResponse{Renewed: true, NextMS: 3_600_000}},
 		{name: "PasskeyView", value: PasskeyView{

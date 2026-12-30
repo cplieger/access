@@ -92,6 +92,10 @@
     "kind": "rights_changed"
   },
   {
+    "audience": "own",
+    "kind": "address_confirmed"
+  },
+  {
     "audience": "accounts",
     "kind": "user_renamed"
   },

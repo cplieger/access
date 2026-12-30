@@ -75,6 +75,8 @@ type accountAPI interface {
 	RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error)
 	RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error)
 	Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error)
+	BeginAddress(ctx context.Context, c account.Client, p access.Principal, name string) (account.Me, error)
+	FinishAddress(ctx context.Context, c account.Client, p access.Principal, code string) (account.Me, error)
 	UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error)
 	StepUpPasskeyBegin(ctx context.Context, c account.Client, p access.Principal) (account.PendingCeremony, error)
 	StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, ceremonyID string, body io.Reader) (account.Issued, error)

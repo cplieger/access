@@ -2,9 +2,7 @@ package account
 
 import (
 	"context"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cplieger/access"
@@ -102,8 +100,12 @@ func (s *Service) sendLink(ctx context.Context, canonical string) {
 
 // linkLetter is the letter for canonical and whose share it is taken from; nil for a
 // name nobody has, for an account that a link does not help, and over the share.
-func (s *Service) linkLetter(ctx context.Context, canonical string, now time.Time) (letter *Letter, userID int64, err error) {
-	err = s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error { // it may run again
+func (s *Service) linkLetter(ctx context.Context, canonical string, now time.Time) (*Letter, int64, error) {
+	var (
+		letter *Letter
+		userID int64
+	)
+	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error { // it may run again
 		letter = nil
 		r, err := s.rulesNowIn(ctx, tx)
 		if err != nil {
@@ -114,7 +116,7 @@ func (s *Service) linkLetter(ctx context.Context, canonical string, now time.Tim
 			return err
 		}
 		helps, err := linkHelps(ctx, tx, &r.Rules, u)
-		if err != nil || !helps || userID != u.ID && !s.links.take(u.ID, now) {
+		if err != nil || !helps || userID != u.ID && s.links.take(u.ID, now).After(now) {
 			return err
 		}
 		userID = u.ID
@@ -303,8 +305,8 @@ func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, entry *pen
 		return err
 	}
 	for i := range browsers {
-		if err = tx.DeleteBrowser(ctx, access.BrowserRef{ID: browsers[i].ID, UserID: u.ID}); err != nil {
-			return err
+		if delErr := tx.DeleteBrowser(ctx, access.BrowserRef{ID: browsers[i].ID, UserID: u.ID}); delErr != nil {
+			return delErr
 		}
 	}
 	j.add(Event{Kind: EventPasswordLinkUsed, At: s.now(), UserID: u.ID, Actor: actor})
@@ -322,45 +324,4 @@ func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, entry *pen
 	s.addKeysRevoked(j, u.ID, keys, actor)
 	j.add(withdrawn...)
 	return nil
-}
-
-// linkShare keeps, in memory, how many mails about its password each account had.
-type linkShare struct {
-	of map[int64]*mailed
-	mu sync.Mutex
-}
-
-type mailed struct {
-	last time.Time   // the newest, whether it came or not
-	came []time.Time // those of the last day that count
-}
-
-// take counts one for userID at now, or reports false: another went out within
-// linkPause, or linksADay within a day.
-func (l *linkShare) take(userID int64, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	m := l.of[userID]
-	if m == nil {
-		m = &mailed{}
-	}
-	m.came = slices.DeleteFunc(m.came, func(t time.Time) bool { return now.Sub(t) >= 24*time.Hour })
-	if now.Sub(m.last) < linkPause || len(m.came) >= linksADay {
-		return false
-	}
-	m.last, m.came = now, append(m.came, now)
-	if l.of == nil {
-		l.of = map[int64]*mailed{}
-	}
-	l.of[userID] = m
-	return true
-}
-
-// giveBack takes the one of at from what counts for the day: it never came.
-func (l *linkShare) giveBack(userID int64, at time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if m := l.of[userID]; m != nil {
-		m.came = slices.DeleteFunc(m.came, at.Equal)
-	}
 }

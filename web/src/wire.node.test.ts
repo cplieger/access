@@ -1048,9 +1048,11 @@ describe("routes.json", () => {
     // RFC 8615 §3: a well-known URI's path is fixed at the origin's root.
     expect(r.path.startsWith("/.well-known/")).toBe(r.well_known);
     // RFC 9110 §15.3.2 and §15.4.3: a create and a redirect name their target in Location.
-    expect([200, 201, 204, 302]).toContain(r.status);
+    expect([200, 201, 202, 204, 302]).toContain(r.status);
     expect(r.status === 302).toBe(r.kind === "redirect");
-    expect(r.status === 204).toBe(r.response === null && r.kind === "json");
+    expect(r.status === 204 || r.status === 202).toBe(r.response === null && r.kind === "json");
+    // RFC 9110 §15.3.3: the work goes on after the answer.
+    expect(r.status === 202).toBe(r.name === "authPasswordForgot");
     expect(r.response_headers).toEqual(r.status === 201 || r.status === 302 ? ["Location"] : []);
   });
 

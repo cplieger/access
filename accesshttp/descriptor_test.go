@@ -49,6 +49,8 @@ var wantClasses = map[string]struct {
 	"authRegisterPasskeyFinish":     {class: ClassPublic},
 	"authMe":                        {class: ClassSession},
 	"authProfile":                   {class: ClassSession},
+	"authAddressBegin":              {class: ClassRecentAuth},
+	"authAddressFinish":             {class: ClassRecentAuth},
 	"authStepUpPassword":            {class: ClassSession},
 	"authStepUpPasskeyBegin":        {class: ClassSession},
 	"authStepUpPasskeyFinish":       {class: ClassSession},

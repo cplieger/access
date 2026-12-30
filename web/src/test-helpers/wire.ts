@@ -67,6 +67,8 @@ import type {
   PendingAttemptRequest,
   PendingCreateRequest,
   PendingLinkByAdminRequest,
+  AddressCodeRequest,
+  AddressRequest,
   ProfileRequest,
   RedirectRequest,
   RegisterPasskeyBeginRequest,
@@ -116,6 +118,10 @@ const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
   token: req(str),
   password: req(str),
 });
+
+const parseAddressRequest: Validator<AddressRequest> = object({ username: req(str) });
+
+const parseAddressCodeRequest: Validator<AddressCodeRequest> = object({ code: req(str) });
 
 const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
 
@@ -328,6 +334,8 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PasswordRemoveRequest: parsePasswordRemoveRequest,
   PasswordRequest: parsePasswordRequest,
   PendingLinkResponse: parsePendingLinkResponse,
+  AddressRequest: parseAddressRequest,
+  AddressCodeRequest: parseAddressCodeRequest,
   ProfileRequest: parseProfileRequest,
   RedirectRequest: parseRedirectRequest,
   SecondFactorProof: parseSecondFactorProof,

@@ -1,5 +1,7 @@
 [
   {"name":"authActivity","class":"session","right":"","resend":"","person_only":true},
+  {"name":"authAddressBegin","class":"recent_auth","right":"","resend":"replaces_secret","person_only":true},
+  {"name":"authAddressFinish","class":"recent_auth","right":"","resend":"single_use","person_only":true},
   {"name":"authAdminInvite","class":"recent_or_key_right","right":"users","resend":"creates_revocable","person_only":false,"others":true},
   {"name":"authAdminInviteRevoke","class":"recent_or_key_right","right":"users","resend":"converging","person_only":false,"others":true},
   {"name":"authAdminKeyRevoke","class":"key_right","right":"users","resend":"converging","person_only":false,"others":true},

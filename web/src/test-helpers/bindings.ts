@@ -143,6 +143,8 @@ export const bindings: Readonly<Record<string, Binding>> = {
   },
   authMe: { method: "me", call: (c) => c.me() },
   authProfile: { method: "updateProfile", call: (c, b) => c.updateProfile(b) },
+  authAddressBegin: { method: "addressBegin", call: (c, b) => c.addressBegin(b) },
+  authAddressFinish: { method: "addressFinish", call: (c, b) => c.addressFinish(b) },
   authStepUpPassword: { method: "stepUpPassword", call: (c, b) => c.stepUpPassword(b) },
   authStepUpCode: {
     method: "stepUpCode",

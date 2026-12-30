@@ -118,6 +118,16 @@
       ]
     }
   ],
+  "AddressCodeRequest": [
+    {
+      "name": "code"
+    }
+  ],
+  "AddressRequest": [
+    {
+      "name": "username"
+    }
+  ],
   "AuthenticationResponseJSON": [
     {
       "name": "response",
@@ -641,6 +651,27 @@
     },
     {
       "name": "single_user"
+    },
+    {
+      "name": "address_waiting",
+      "fields": [
+        {
+          "name": "ends_at"
+        },
+        {
+          "name": "again_at"
+        },
+        {
+          "name": "username"
+        },
+        {
+          "name": "tries_left"
+        },
+        {
+          "name": "failed"
+        }
+      ],
+      "optional": true
     }
   ],
   "NameRequest": [
@@ -1062,6 +1093,7 @@
             "rate_limited",
             "held_limit",
             "auth_busy",
+            "mail_busy",
             "accounts_unavailable",
             "auth_mixed_credentials",
             "bad_body",

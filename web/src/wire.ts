@@ -18,7 +18,7 @@ export const METHODS = [
   "bypass",
 ] as const;
 /** @internal Go's TokenPurpose constants. */
-export const TOKEN_PURPOSES = ["setup", "invite"] as const;
+export const TOKEN_PURPOSES = ["setup", "invite", "password_link"] as const;
 /** @internal Go's AuthenticatorAttachment constants (WebAuthn L3 §5.4.5). */
 export const ATTACHMENTS = ["platform", "cross-platform"] as const;
 
@@ -197,6 +197,16 @@ export interface InviteAcceptRequest {
 
 export interface ProfileRequest {
   readonly display_name: string;
+}
+
+/** The address the user wants to have as their name, or the one they have. */
+export interface AddressRequest {
+  readonly username: string;
+}
+
+/** The six digits from the mail; spaces are taken out. */
+export interface AddressCodeRequest {
+  readonly code: string;
 }
 
 export interface PasswordRequest {
@@ -1058,6 +1068,20 @@ export interface MeResponse {
   /** The Policy admits one account: hide what cannot apply. */
   readonly single_user: boolean;
   readonly session: CurrentSessionView;
+  /** Digits are on their way to an address (addressBegin): show the field for them. */
+  readonly address_waiting?: AddressWaitingView;
+}
+
+/** An address that digits are on their way to, asked for in this session. */
+export interface AddressWaitingView {
+  readonly username: string;
+  readonly ends_at: string;
+  /** New digits can be asked for from then on. */
+  readonly again_at: string;
+  /** How many wrong tries are left before the digits end. */
+  readonly tries_left: number;
+  /** The mail never reached the address: say so, and offer to correct it. */
+  readonly failed: boolean;
 }
 export const parseMeResponse: Validator<MeResponse> = object({
   user: req(parseAccountView),
@@ -1067,6 +1091,15 @@ export const parseMeResponse: Validator<MeResponse> = object({
   owner: req(bool),
   single_user: req(bool),
   session: req(parseCurrentSessionView),
+  address_waiting: opt(
+    object<AddressWaitingView>({
+      username: req(str),
+      ends_at: req(time),
+      again_at: req(time),
+      tries_left: req(count),
+      failed: req(bool),
+    }),
+  ),
 });
 
 /** The cookie is HttpOnly, so this alone says what came. */
@@ -1336,6 +1369,7 @@ export const EVENT_KINDS = [
   { kind: "user_enabled", audience: "accounts" },
   { kind: "user_deleted", audience: "accounts" },
   { kind: "rights_changed", audience: "accounts" },
+  { kind: "address_confirmed", audience: "own" },
   { kind: "user_renamed", audience: "accounts" },
   { kind: "user_created", audience: "accounts" },
   { kind: "invite_issued", audience: "accounts" },
@@ -1385,6 +1419,8 @@ export const AUDIT_KINDS = [
   "login.credential_set",
   "authLoginSecondPasskeyBegin.failure",
   "authLoginSecondPasskeyBegin.rate_limited",
+  "authPasswordForgot.failure",
+  "authPasswordForgot.rate_limited",
   "authLoginSetPasskeyBegin.failure",
   "authLoginSetPasskeyBegin.rate_limited",
   "authPendingTOTPBegin.failure",
@@ -1429,6 +1465,9 @@ export const AUDIT_KINDS = [
   "register.waiting",
   "authMe.failure",
   "authProfile.failure",
+  "authAddressBegin.failure",
+  "authAddressBegin.rate_limited",
+  "authAddressFinish.failure",
   "stepup.failure",
   "stepup.rate_limited",
   "stepup.success",
@@ -1718,6 +1757,7 @@ export const CODES = [
   "rate_limited",
   "held_limit",
   "auth_busy",
+  "mail_busy",
   "accounts_unavailable",
   "auth_mixed_credentials",
   "bad_body",
@@ -1836,6 +1876,7 @@ export const REASONS = [
   "code_reused",
   "method_locked",
   "current_code_invalid",
+  "code_expired",
   "empty",
   "disallowed_character",
   "not_an_address",

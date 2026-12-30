@@ -72,6 +72,8 @@ import type {
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
+  AddressCodeRequest,
+  AddressRequest,
   ProfileRequest,
   Readiness,
   RedirectRequest,
@@ -297,6 +299,17 @@ export interface AuthClient {
   ): Promise<Settled<EnrolmentOutcome>>;
   me(): Promise<Settled<MeResponse>>;
   updateProfile(r: ProfileRequest): Promise<Settled<MeResponse>>;
+  /**
+   * Sends six digits to an address the person wants as their name, or to the one they have, which
+   * confirms it. me().address_waiting is there while they are on their way. Without mail a new
+   * address is theirs at once, and address_waiting is absent. Call it through withStepUp.
+   */
+  addressBegin(r: AddressRequest): Promise<Settled<MeResponse>>;
+  /**
+   * Takes the digits. After auth_code_invalid read me() again: address_waiting says how many tries
+   * are left, and is gone with the digits. auth_username_taken is told here, never before.
+   */
+  addressFinish(r: AddressCodeRequest): Promise<Settled<MeResponse>>;
   stepUpPassword(r: PasswordRequest): Promise<Settled<void>>;
   /** Offered only while methods.totp.usable. */
   stepUpCode(code: string): Promise<Settled<void>>;
@@ -796,6 +809,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), signedInAs),
     updateProfile: (r) => json("POST", p("/profile/set-display-name"), signedInAs, { body: r }),
+    addressBegin: (r) => json("POST", p("/address/begin"), signedInAs, { body: r }),
+    addressFinish: (r) => json("POST", p("/address/finish"), signedInAs, { body: r }),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),

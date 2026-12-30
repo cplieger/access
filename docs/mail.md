@@ -1,6 +1,6 @@
 # Mail
 
-With a mail server, people who forgot their password get back in by themselves: they ask for a link, and the link gives them a new password. Without one, an admin gives a [temporary password](totp.md#using-it).
+With a mail server, people confirm their address, and get back in by themselves when they forgot their password: they ask for a link, and the link gives them a new password. Without one, an admin gives a [temporary password](totp.md#using-it).
 
 access sends only what signing in needs. Mails about your app's own work are not for it.
 
@@ -14,6 +14,22 @@ access sends only what signing in needs. Mails about your app's own work are not
 `Rules.Mail` without a `Mailer` is an invalid `Rules` value.
 
 A mail that a server does not take is tried again after 1, 5 and 15 minutes. After a refused sign-in at the mail server the next try is after 5 minutes, then after 30, and then sending is off until somebody changes the server's settings or `Sender.Retry` is called. `Sender.Failing` says since when nothing went out and why, for a warning to an admin.
+
+## The address
+
+The address is the name somebody signs in with. Everybody changes and confirms their own, on the page of their account:
+
+1. `addressBegin` (`authAddressBegin`) with an address sends six digits there. With the address they have, it confirms that one.
+2. `me().address_waiting` is there while the digits are on their way, also after a reload. Show the field for them, and offer new ones from `again_at` on. With `failed` the mail never arrived, so offer to correct the address.
+3. `addressFinish` (`authAddressFinish`) with the digits makes the address the name, confirmed.
+
+The digits work for ten minutes and five tries, in the session that asked for them. New ones end those from before. A person gets one such mail a minute and ten a day.
+
+An address that somebody else has is said at step 3 alone, by `auth_username_taken`. Whoever has the digits has the mailbox, and nobody else learns who has an account.
+
+Without mail, `addressBegin` gives the new address at once. It is not confirmed then, and `address_waiting` is absent.
+
+An admin can still correct a name with `authAdminUserUpdate`. The person confirms it afterwards. Both calls need a recent sign-in, and people whose sign-in is at the identity provider have neither (`auth_sso_only`).
 
 ## A link for a new password
 
@@ -51,4 +67,4 @@ The last step asks all of it again in its own write.
 
 ## In the log
 
-`password_link_sent` and `password_link_used` stand in the [security log](security-log.md). The lines about mail in your app's log are in [the list](log-lines.md#mail). None of them has an address or a link.
+`address_confirmed`, `password_link_sent` and `password_link_used` stand in the [security log](security-log.md). The lines about mail in your app's log are in [the list](log-lines.md#mail). None of them has an address or a link.

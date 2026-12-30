@@ -291,6 +291,9 @@ type Me struct {
 	// provider, linked and with no password and no passkey of its own. Adding one
 	// answers ErrSSOOnly, as does a step-up by either.
 	SSOOnly bool
+	// AddressWaiting is an address of theirs that digits are on their way to
+	// (BeginAddress), asked for in this session; nil for none.
+	AddressWaiting *AddressWaiting
 }
 
 // ListedUser is one row of the admin user list.

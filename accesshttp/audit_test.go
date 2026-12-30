@@ -255,6 +255,8 @@ var routeFailureKinds = map[string]string{
 	"authMe":                        "authMe.failure",
 	"authRights":                    "authRights.failure",
 	"authProfile":                   "authProfile.failure",
+	"authAddressBegin":              "authAddressBegin.failure",
+	"authAddressFinish":             "authAddressFinish.failure",
 	"authStepUpPassword":            "stepup.failure",
 	"authStepUpPasskeyBegin":        "authStepUpPasskeyBegin.failure",
 	"authStepUpPasskeyFinish":       "stepup.failure",

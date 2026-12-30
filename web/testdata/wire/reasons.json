@@ -68,6 +68,7 @@
   "code_reused",
   "method_locked",
   "current_code_invalid",
+  "code_expired",
   "empty",
   "disallowed_character",
   "not_an_address",

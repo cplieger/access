@@ -351,6 +351,8 @@ var specs = []routeSpec{
 	{name: "authRegisterPasskeyFinish", people: true, method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), setsSession: true, op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish, resend: ResendSingleUse, trusts: true},
 	{name: "authMe", method: http.MethodGet, path: "/me", doc: "Answers the signed-in account, its session and its sign-in methods.", success: http.StatusOK, class: ClassSession, passive: true, response: typeOf[MeResponse](), op: "Me", serve: serveMe},
 	{name: "authProfile", method: http.MethodPost, path: "/profile/set-display-name", doc: "Updates the signed-in account's profile.", success: http.StatusOK, class: ClassSession, request: typeOf[ProfileRequest](), response: typeOf[MeResponse](), op: "UpdateProfile", serve: serveProfile, resend: ResendConverging},
+	{name: "authAddressBegin", method: http.MethodPost, path: "/address/begin", doc: "Sends six digits to the address the signed-in account wants to have, or confirms with them the one it has; without mail the new address is the account's at once.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[AddressRequest](), response: typeOf[MeResponse](), op: "BeginAddress", serve: serveAddressBegin, resend: ResendReplacesSecret},
+	{name: "authAddressFinish", method: http.MethodPost, path: "/address/finish", doc: "Takes the six digits and gives the signed-in account the address they were sent to, confirmed.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[AddressCodeRequest](), response: typeOf[MeResponse](), op: "FinishAddress", serve: serveAddressFinish, resend: ResendSingleUse},
 	{name: "authStepUpPassword", method: http.MethodPost, path: "/stepup/password", doc: "Steps up the current session with the account's password.", success: http.StatusNoContent, class: ClassSession, request: typeOf[PasswordRequest](), setsSession: true, op: "StepUpPassword", audit: auditStepUp, serve: serveStepUpPassword, resend: ResendRotatesSession},
 	{name: "authStepUpPasskeyBegin", method: http.MethodPost, path: "/stepup/passkey/begin", doc: "Starts the passkey assertion that steps up the current session.", success: http.StatusOK, class: ClassSession, response: typeOf[CeremonyResponse](), op: "StepUpPasskeyBegin", serve: serveStepUpPasskeyBegin, resend: ResendConverging},
 	{name: "authStepUpPasskeyFinish", method: http.MethodPost, path: "/stepup/passkey/finish", doc: "Finishes the passkey assertion that steps up the current session.", success: http.StatusNoContent, class: ClassSession, cer: ceremonyAssertion, setsSession: true, op: "StepUpPasskeyFinish", audit: auditStepUp, serve: serveStepUpPasskeyFinish, resend: ResendSingleUse},
@@ -581,6 +583,13 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Me": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
+	"BeginAddress": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeSSOOnly, access.CodeUsernameTaken, access.CodeMailBusy).
+		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeUsernameInvalid, account.ReasonEmpty, account.ReasonDisallowedCharacter, account.ReasonTooLong, account.ReasonNotAnAddress),
+	"FinishAddress": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeSSOOnly, access.CodeUsernameTaken).
+		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeInvalidBody, "").
+		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeExpired),
 	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeInvalidBody, textReason(account.TextFieldDisplayName, account.ReasonDisallowedCharacter), textReason(account.TextFieldDisplayName, account.ReasonTooLong)),

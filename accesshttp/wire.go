@@ -89,6 +89,17 @@ type SetPasskeyBeginRequest struct {
 	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
+// AddressRequest is authAddressBegin's body: the address the user wants to have as their
+// name, or the one they have.
+type AddressRequest struct {
+	Username string `json:"username"`
+}
+
+// AddressCodeRequest is authAddressFinish's body: the six digits from the mail.
+type AddressCodeRequest struct {
+	Code string `json:"code"`
+}
+
 // StepUpCodeRequest is authStepUpCode's body.
 type StepUpCodeRequest struct {
 	Code string `json:"code"`
@@ -715,6 +726,21 @@ type MeResponse struct {
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
 	SingleUser bool `json:"single_user"`
+	// AddressWaiting is account.Me.AddressWaiting: the page shows the field for the
+	// digits, also after a reload.
+	AddressWaiting *AddressWaitingView `json:"address_waiting,omitempty"`
+}
+
+// AddressWaitingView is an address that digits are on their way to, asked for in this
+// session.
+type AddressWaitingView struct {
+	EndsAt   time.Time `json:"ends_at"`
+	AgainAt  time.Time `json:"again_at"` // new digits can be asked for from then on
+	Username string    `json:"username"`
+	// TriesLeft is how many wrong tries are left before the digits end.
+	TriesLeft Count `json:"tries_left"`
+	// Failed is whether the mail never reached the address.
+	Failed bool `json:"failed"`
 }
 
 // SessionRenewedResponse is authSessionRenew's answer. The cookie itself is
@@ -1228,6 +1254,10 @@ func methodsView(m *account.Methods) MethodsView {
 }
 
 func meResponse(app []account.Right, m *account.Me) MeResponse {
+	var waiting *AddressWaitingView
+	if a := m.AddressWaiting; a != nil {
+		waiting = &AddressWaitingView{Username: a.Address, EndsAt: a.EndsAt, AgainAt: a.AgainAt, TriesLeft: Count(a.TriesLeft), Failed: a.Failed}
+	}
 	return MeResponse{
 		User:    accountView(app, m.User),
 		Methods: methodsView(&m.Methods),
@@ -1240,6 +1270,8 @@ func meResponse(app []account.Right, m *account.Me) MeResponse {
 		SSOOnly:     m.SSOOnly,
 		Owner:       m.User.Owner,
 		SingleUser:  m.SingleUser,
+
+		AddressWaiting: waiting,
 	}
 }
 

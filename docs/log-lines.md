@@ -58,6 +58,7 @@ All at INFO, once the change is saved. When the store reports an error after it 
 | `auth.user.rights_changed` | An admin changed what somebody may do |
 | `auth.user.rights_synced` | The groups at the login service changed it |
 | `auth.user.deleted` | An account was deleted |
+| `auth.address.confirmed` | Mail to somebody's address reached them |
 | `auth.owner.set` | Somebody became an owner |
 | `auth.owner.removed` | Somebody is no owner any more |
 | `auth.registration.expired` | An account waited 30 days for approval and was deleted |

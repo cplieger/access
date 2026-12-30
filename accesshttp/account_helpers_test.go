@@ -202,6 +202,14 @@ func (s stubAccount) SignInWithRecoveryCode(ctx context.Context, c account.Clien
 	})
 }
 
+func (s stubAccount) BeginAddress(ctx context.Context, c account.Client, p access.Principal, name string) (account.Me, error) {
+	return stubbed(s, "BeginAddress", func() (account.Me, error) { return s.accountAPI.BeginAddress(ctx, c, p, name) })
+}
+
+func (s stubAccount) FinishAddress(ctx context.Context, c account.Client, p access.Principal, code string) (account.Me, error) {
+	return stubbed(s, "FinishAddress", func() (account.Me, error) { return s.accountAPI.FinishAddress(ctx, c, p, code) })
+}
+
 func (s stubAccount) ForgotPassword(ctx context.Context, c account.Client, name string) error {
 	return stubbedErr(s, "ForgotPassword", func() error { return s.accountAPI.ForgotPassword(ctx, c, name) })
 }

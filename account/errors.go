@@ -262,11 +262,14 @@ const (
 	// ReasonCurrentCodeInvalid is a replacement's current code, from the
 	// old secret, that does not match.
 	ReasonCurrentCodeInvalid = "current_code_invalid"
+	// ReasonCodeExpired is a code of FinishAddress that no digits wait for any
+	// more: their time or their tries are over, or newer ones are on their way.
+	ReasonCodeExpired = "code_expired"
 )
 
 // CodeReasons returns every CodeError Reason, in a stable order.
 func CodeReasons() []string {
-	return []string{ReasonCodeInvalid, ReasonCodeReused, ReasonMethodLocked, ReasonCurrentCodeInvalid}
+	return []string{ReasonCodeInvalid, ReasonCodeReused, ReasonMethodLocked, ReasonCurrentCodeInvalid, ReasonCodeExpired}
 }
 
 // CodeError is a code an operation refused, with why. Reason is one of

@@ -76,7 +76,8 @@ type Service struct {
 	// apply held off for an owner's missing break-glass path.
 	held        atomic.Pointer[SessionPolicy]
 	policyWarn  warnlimit.Limiter
-	links       linkShare
+	links       mailShare
+	digits      digitsOnTheWay
 	mailer      Mailer        // Config.Mailer; nil sends nothing
 	asked       chan struct{} // a place for each name ForgotPassword looks up
 	rulesLog    warnlimit.Limiter
@@ -151,6 +152,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		onEvent:       cfg.OnEvent,
 		mailer:        cfg.Mailer,
 		asked:         make(chan struct{}, askedAtOnce),
+		links:         mailShare{pause: linkPause, perDay: linksADay},
+		digits:        digitsOnTheWay{share: mailShare{pause: digitsPause, perDay: digitsADay}},
 		breach:        cfg.Breach,
 		log:           cfg.Logger,
 		clock:         cfg.Now,
