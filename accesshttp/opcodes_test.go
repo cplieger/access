@@ -408,6 +408,7 @@ var refutedReasons = func() []refutedReason {
 	}
 	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
+	add(access.CodeBadQuery, account.ReasonLogID, "the one ID in the filter is the caller's own", "authActivity")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
 		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,

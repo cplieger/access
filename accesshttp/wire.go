@@ -884,7 +884,54 @@ type AdminSecurityLogQuery struct {
 	Limit    int64    `json:"limit,omitempty"`     // LogFilter.Limit
 }
 
-// The values of AdminSecurityLogQuery.Sort.
+// ActivityQuery is authActivity's query: AdminSecurityLogQuery's without the
+// keys that name somebody.
+type ActivityQuery struct {
+	Kind    []string `json:"kind,omitempty"`
+	Sort    string   `json:"sort,omitempty"`
+	SeqFrom int64    `json:"seq_from,omitempty"`
+	SeqTo   int64    `json:"seq_to,omitempty"`
+	Limit   int64    `json:"limit,omitempty"`
+}
+
+// ActivityView is a page of what happened on the account.
+type ActivityView struct {
+	Entries []ActivityEntryView `json:"entries"`
+	// FailedTries are the methods with tries that failed in a row from browsers
+	// the account does not know; [] when none.
+	FailedTries []FailedTriesView `json:"failed_tries"`
+}
+
+// FailedTriesView is one method's failed tries.
+type FailedTriesView struct {
+	Method access.Method `json:"method"`
+	Count  Count         `json:"count"`
+	Locked bool          `json:"locked"`
+}
+
+// ActivityEntryView is one entry about the caller's own account. IP, Label,
+// UserAgent, KeySuffix and Detail are of the actor, and absent where By is
+// "admin" or "server".
+type ActivityEntryView struct {
+	At         time.Time          `json:"at"`
+	OccurredAt time.Time          `json:"occurred_at"` // Event.At
+	Kind       string             `json:"kind"`
+	By         account.ActivityBy `json:"by,omitempty"` // absent where nobody was signed in, or access acted itself
+	IP         string             `json:"ip,omitempty"`
+	Label      string             `json:"label,omitempty"`
+	UserAgent  string             `json:"user_agent,omitempty"`
+	KeySuffix  string             `json:"key_suffix,omitempty"`
+	Detail     string             `json:"detail,omitempty"`
+	Method     access.Method      `json:"method,omitempty"`
+	Added      []string           `json:"added,omitempty"`
+	Removed    []string           `json:"removed,omitempty"`
+	SessionIDs []string           `json:"session_ids,omitempty"`
+	Seq        Number             `json:"seq"`
+	KeyID      Number             `json:"key_id,omitempty"`
+	PasskeyID  Number             `json:"passkey_id,omitempty"`
+}
+
+// The values of a log query's Sort.
 const (
 	sortNewest = "-seq"
 	sortOldest = "seq"
@@ -1060,6 +1107,30 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	}
 	if ev.Kind == account.EventSSOModeChanged {
 		v.SSOMode, v.PreviousSSOMode = ev.SSOMode.Name(), ev.PreviousSSOMode.Name()
+	}
+	return v
+}
+
+func activityView(p *account.ActivityPage) ActivityView {
+	v := ActivityView{Entries: make([]ActivityEntryView, len(p.Entries)), FailedTries: make([]FailedTriesView, len(p.FailedTries))}
+	for i := range p.Entries {
+		v.Entries[i] = activityEntryView(&p.Entries[i])
+	}
+	for i, f := range p.FailedTries {
+		v.FailedTries[i] = FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked}
+	}
+	return v
+}
+
+func activityEntryView(e *account.Activity) ActivityEntryView {
+	ev := &e.Event
+	v := ActivityEntryView{
+		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Kind: string(ev.Kind), By: e.By, //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
+		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Detail: e.Detail,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
+	}
+	if e.IP.IsValid() {
+		v.IP = e.IP.String()
 	}
 	return v
 }

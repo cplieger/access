@@ -223,6 +223,18 @@ func TestViewsCarryEveryField(t *testing.T) {
 		}},
 		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}
+	activity := account.ActivityPage{
+		Entries:     []account.Activity{{LogEntry: logPage.Entries[0], By: account.ByKey}},
+		FailedTries: []account.FailedTries{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+	}
+	wantActivity := ActivityView{
+		Entries: []ActivityEntryView{{
+			Seq: 11, At: at(2), OccurredAt: at(1), Kind: "sso_mode_changed", By: account.ByKey, IP: "192.0.2.9", Method: access.MethodPasskey,
+			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+			Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
+		}},
+		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+	}
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
@@ -248,6 +260,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},
 		{name: "BrowserView", got: browserView(&browser), want: wantBrowser},
+		{name: "ActivityView", got: activityView(&activity), want: wantActivity},
 		{name: "KeyView", got: keyView(&key, []string{"read"}, "alice@home", at(3)), want: wantKey},
 		{name: "RotatedKeyView", got: keyView(&rotated, []string{"read"}, "alice@home", at(3)), want: wantRotated},
 		{name: "TokenView", got: tokenView(&token), want: wantToken},

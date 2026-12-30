@@ -292,8 +292,10 @@ type LogClassStats struct {
 }
 
 // LogRange is one [LogStore.ListLog] call: an open Seq range, 0 BeforeSeq
-// being unbounded.
+// being unbounded, of the entries whose Event.UserID is UserID, 0 being every
+// entry. Keep an index by user: a person's own log asks for one page at a time.
 type LogRange struct {
+	UserID              int64
 	AfterSeq, BeforeSeq uint64
 	Limit               int
 	Descending          bool

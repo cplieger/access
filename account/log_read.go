@@ -105,7 +105,7 @@ func (f *LogFilter) matches(e *LogEntry) bool {
 // a read, until f.Limit entries match or the range ends.
 func readLog(ctx context.Context, tx Tx, f *LogFilter) ([]LogEntry, error) {
 	limit := cmp.Or(f.Limit, DefaultLogPage)
-	r := LogRange{AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: MaxLogPage, Descending: !f.OldestFirst}
+	r := LogRange{UserID: f.UserID, AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: MaxLogPage, Descending: !f.OldestFirst}
 	out := []LogEntry{}
 	for {
 		page, err := tx.ListLog(ctx, r)

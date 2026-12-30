@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A person reads what happened on their account
+
+1. **Add it to your account page,** below the browsers: `activity()` in the browser client, `Service.Activity` in Go ([A person's own log](security-log.md#a-persons-own-log)). If your app serves a person's entries itself, drop that. Mount `authActivity`, or leave it out with `Handler.Without`. In `accesswire` put its row, `auth.activity`, into `Mount` or `Skip`, or your app stops at the start.
+2. **A store of your own** obeys the new `LogRange.UserID` in `ListLog`: the entries about that user alone. Give it an index on the user and the `Seq`.
+3. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the next section says.
+
 ## The account knows its browsers, and a person can forget one
 
 A completed sign-in made a browser a trusted one by a sealed cookie, which nobody could take back, and a stolen one could lock all of them. The browsers are rows of your store now, each with its own count of failed tries ([Known browsers](configuration.md#known-browsers)).

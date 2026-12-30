@@ -1,4 +1,111 @@
 {
+  "ActivityView": [
+    {
+      "name": "entries",
+      "fields": [
+        {
+          "name": "at"
+        },
+        {
+          "name": "occurred_at"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "by",
+          "values": [
+            "self",
+            "key",
+            "admin",
+            "server"
+          ],
+          "optional": true
+        },
+        {
+          "name": "ip",
+          "optional": true
+        },
+        {
+          "name": "label",
+          "optional": true
+        },
+        {
+          "name": "user_agent",
+          "optional": true
+        },
+        {
+          "name": "key_suffix",
+          "optional": true
+        },
+        {
+          "name": "detail",
+          "optional": true
+        },
+        {
+          "name": "method",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "optional": true,
+          "open": true
+        },
+        {
+          "name": "added",
+          "optional": true
+        },
+        {
+          "name": "removed",
+          "optional": true
+        },
+        {
+          "name": "session_ids",
+          "optional": true
+        },
+        {
+          "name": "seq"
+        },
+        {
+          "name": "key_id",
+          "optional": true
+        },
+        {
+          "name": "passkey_id",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "failed_tries",
+      "fields": [
+        {
+          "name": "method",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
+        },
+        {
+          "name": "count"
+        },
+        {
+          "name": "locked"
+        }
+      ]
+    }
+  ],
   "AuthenticationResponseJSON": [
     {
       "name": "response",

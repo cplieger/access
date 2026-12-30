@@ -217,40 +217,50 @@ func serveAdminTokens(h *Handler, c *call) error {
 // kind.
 func serveAdminSecurityLog(h *Handler, c *call) error {
 	q := queryOf[AdminSecurityLogQuery](c)
-	if q.Sort != "" && q.Sort != sortNewest && q.Sort != sortOldest {
-		return refused(access.CodeBadQuery, "", errcode.Field{Path: "sort", Code: errcode.FieldEnum})
+	f, err := logFilter(q.Kind, q.Sort, q.SeqFrom, q.SeqTo, q.Limit)
+	if err != nil {
+		return err
 	}
-	f := account.LogFilter{
-		UserID: q.User, ActorUserID: q.Actor, ActorKeyID: q.ActorKey,
-		// Clamped before narrowing: on a 32-bit int an oversized limit would
-		// wrap into a valid one, and account refuses MaxLogPage+1 as it is.
-		Limit:       int(min(q.Limit, account.MaxLogPage+1)),
-		OldestFirst: q.Sort == sortOldest,
-	}
-	// The query's bounds are in the page, the filter's beside it. Nothing stands
-	// above the largest Seq there is, and account refuses a bound above it.
-	const last = 1<<53 - 1
-	switch from := uint64(q.SeqFrom); { //nolint:gosec // G115: the query decode admits only positive int64s, which a uint64 holds
-	case from > last:
-		f.AfterSeq = from
-	case from > 0:
-		f.AfterSeq = from - 1
-	}
-	switch to := uint64(q.SeqTo); { //nolint:gosec // G115: as above
-	case to > last:
-		f.BeforeSeq = to
-	case to > 0 && to < last:
-		f.BeforeSeq = to + 1
-	}
-	for _, k := range q.Kind {
-		f.Kinds = append(f.Kinds, account.EventKind(k))
-	}
+	f.UserID, f.ActorUserID, f.ActorKeyID = q.User, q.Actor, q.ActorKey
 	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f)
 	if err != nil {
 		return err
 	}
 	c.answer(securityLogView(&page))
 	return nil
+}
+
+// logFilter is a log query's keys as account asks for them. The query's bounds
+// are in the page, the filter's beside it.
+func logFilter(kinds []string, sort string, seqFrom, seqTo, limit int64) (account.LogFilter, error) {
+	if sort != "" && sort != sortNewest && sort != sortOldest {
+		return account.LogFilter{}, refused(access.CodeBadQuery, "", errcode.Field{Path: "sort", Code: errcode.FieldEnum})
+	}
+	f := account.LogFilter{
+		// Clamped before narrowing: on a 32-bit int an oversized limit would
+		// wrap into a valid one, and account refuses MaxLogPage+1 as it is.
+		Limit:       int(min(limit, account.MaxLogPage+1)),
+		OldestFirst: sort == sortOldest,
+	}
+	// Nothing stands above the largest Seq there is, and account refuses a bound
+	// above it.
+	const last = 1<<53 - 1
+	switch from := uint64(seqFrom); { //nolint:gosec // G115: the query decode admits only positive int64s, which a uint64 holds
+	case from > last:
+		f.AfterSeq = from
+	case from > 0:
+		f.AfterSeq = from - 1
+	}
+	switch to := uint64(seqTo); { //nolint:gosec // G115: as above
+	case to > last:
+		f.BeforeSeq = to
+	case to > 0 && to < last:
+		f.BeforeSeq = to + 1
+	}
+	for _, k := range kinds {
+		f.Kinds = append(f.Kinds, account.EventKind(k))
+	}
+	return f, nil
 }
 
 // writeToken answers a minted invite token, its expiry the one
