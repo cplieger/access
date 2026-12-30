@@ -205,7 +205,7 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 	cookie.ClearCookie(w)
 	claims, err := p.complete(r.Context(), &st, cb, needed)
 	if err != nil {
-		if p.refusedScope(cb.Error) {
+		if p.refusedScope(cb.Error) || errors.Is(err, errScope) && p.refusedScope(codeInvalidScope) {
 			hint := hintCookie(&session)
 			hint.SetCookie(w, hintPlain, int(hintFor/time.Second))
 		}
@@ -258,19 +258,9 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if cb.Code == "" {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: no code", access.ErrOIDCExchange)
 	}
-	oc := p.oauth2Config()
-	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
-	// A 307 or 308 would resend the code, verifier and secret
-	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
-	client := discovery.NoRedirect(p.cfg.HTTPClient)
-	watch := &capWatch{next: client.Transport}
-	client.Transport = watch
-	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), cb.Code, oauth2.VerifierOption(st.verifier))
+	tok, inBody, err := p.exchange(ctx, st, cb.Code)
 	if err != nil {
-		if watch.exceeded.Load() {
-			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
-		}
-		return wiring.OIDCClaims{}, exchangeError(err)
+		return wiring.OIDCClaims{}, err
 	}
 	payload, err := p.verifiedPayload(ctx, tok)
 	if err != nil {
@@ -284,8 +274,45 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
-	claims.Key = p.firstKey(tok, &lastingKey{Subject: claims.Identity.Subject, Nonce: st.nonce, From: from, InBody: watch.inBody.Load()})
+	claims.Key = p.firstKey(tok, &lastingKey{Subject: claims.Identity.Subject, Nonce: st.nonce, From: from, InBody: inBody})
 	return claims, nil
+}
+
+// errScope is a refusal of a sign-in for its scopes at the token endpoint.
+var errScope = errors.New("oidc: the scopes are refused")
+
+// codeSpent are the error codes of a provider that took the client's name and
+// looked at the code, so that naming the client another way changes nothing.
+var codeSpent = []string{"invalid_grant", codeDenied, codeInvalidScope, codeNotAllowed}
+
+// exchange redeems code, naming the client in the header and, where the provider
+// answers an error that may be about that, in the body, as inBody says. x/oauth2
+// tries the second way after any error, which spends the code twice and hides what
+// the first answer said.
+func (p *Provider) exchange(ctx context.Context, st *flowState, code string) (tok *oauth2.Token, inBody bool, err error) {
+	oc := p.oauth2Config()
+	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
+	// A 307 or 308 would resend the code, verifier and secret
+	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
+	client := discovery.NoRedirect(p.cfg.HTTPClient)
+	watch := &capWatch{next: client.Transport}
+	client.Transport = watch
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
+	for _, oc.Endpoint.AuthStyle = range []oauth2.AuthStyle{oauth2.AuthStyleInHeader, oauth2.AuthStyleInParams} {
+		tok, err = oc.Exchange(ctx, code, oauth2.VerifierOption(st.verifier))
+		re, answered := errors.AsType[*oauth2.RetrieveError](err)
+		switch {
+		case err == nil:
+			return tok, oc.Endpoint.AuthStyle == oauth2.AuthStyleInParams, nil
+		case watch.exceeded.Load():
+			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
+		case answered && (re.ErrorCode == codeInvalidScope || re.ErrorCode == codeNotAllowed):
+			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), errScope)
+		case !answered, slices.Contains(codeSpent, re.ErrorCode):
+			return nil, false, exchangeError(err)
+		}
+	}
+	return nil, false, exchangeError(err)
 }
 
 // verifiedPayload is the payload of tok's ID token once its signature holds
@@ -344,18 +371,12 @@ func exchangeError(err error) *access.OIDCExchangeError {
 // capWatch records a response body that ended at bodycap's cap, which
 // x/oauth2 reports with %v, out of errors.Is's reach:
 // https://github.com/golang/oauth2/blob/v0.38.0/internal/token.go#L266.
-//
-// It records too whether the last request named the client in its body: x/oauth2
-// tries the header first, and a later question to the same endpoint has only one
-// try.
 type capWatch struct {
 	next     http.RoundTripper
 	exceeded atomic.Bool
-	inBody   atomic.Bool
 }
 
 func (w *capWatch) RoundTrip(r *http.Request) (*http.Response, error) {
-	w.inBody.Store(r.Header.Get("Authorization") == "")
 	resp, err := w.next.RoundTrip(r)
 	if err == nil {
 		resp.Body = watchedBody{ReadCloser: resp.Body, w: w}

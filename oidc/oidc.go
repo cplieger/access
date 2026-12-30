@@ -24,6 +24,7 @@ const (
 	codeInvalidRequest     = "invalid_request"
 	codeInvalidScope       = "invalid_scope"
 	codeUnauthorizedClient = "unauthorized_client"
+	codeNotAllowed         = "not_allowed" // Keycloak's, for a scope that the person or the client may not have
 	codeOther              = "other"
 )
 

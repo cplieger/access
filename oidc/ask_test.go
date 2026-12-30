@@ -168,6 +168,42 @@ func TestAClaimThatNobodyReadAtTheSignIn(t *testing.T) {
 	}
 }
 
+// Keycloak 26.8.4 refuses the scope of somebody without the role offline_access at
+// the token endpoint, and spends the code: seen at a real one on 30 December 2026.
+func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, family1)
+	var asked atomic.Int64
+	cfg := configFor(idp)
+	cfg.LastingKeys = access.NewEphemeralSealer()
+	cfg.HTTPClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/token" {
+			return idp.Client().Transport.RoundTrip(r)
+		}
+		asked.Add(1)
+		rec := httptest.NewRecorder()
+		answers(400, `{"error":"not_allowed","error_description":"Offline tokens not allowed for the user or client"}`)(rec, r, nil)
+		return rec.Result(), nil
+	})}
+	p := mustProvider(t, cfg)
+	b := newBrowser(t)
+	if got := b.run(idp, p, signIn); !errors.Is(got.err, access.ErrOIDCExchange) || asked.Load() != 1 {
+		t.Fatalf("the sign-in = %v after %d tries of the code, want it refused after one", got.err, asked.Load())
+	}
+	header := http.Header{}
+	for _, c := range b.jar.Cookies(b.app) {
+		header.Add("Cookie", c.Name+"="+c.Value)
+	}
+	authURL, _, err := b.begin(p, signIn, header)
+	if err != nil || strings.Contains(authURL, "offline_access") {
+		t.Errorf("that browser's next sign-in = %v at %s, want no such scope", err, authURL)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 // OpenID Connect Core 1.0 §12.2: the ID token of a later answer is about the same
 // person, and so is what UserInfo says (§5.3.2).
 func TestAnAnswerAboutSomebodyElse(t *testing.T) {

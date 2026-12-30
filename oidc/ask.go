@@ -115,10 +115,10 @@ func (p *Provider) wantKey(w http.ResponseWriter, session access.CookieConfig) {
 }
 
 // refusedScope reports whether code refuses a sign-in that the scope offline_access
-// may have caused: RFC 6749's invalid_scope, or Keycloak's not_allowed. A provider
-// can list the scope and not give it to this client.
+// may have caused. A provider can list the scope and not give it to this client, or
+// to this person.
 func (p *Provider) refusedScope(code string) bool {
-	if p.cfg.LastingKeys == nil || !p.offline || code != codeInvalidScope && code != "not_allowed" || slices.Contains(p.cfg.Scopes, scopeOffline) {
+	if p.cfg.LastingKeys == nil || !p.offline || code != codeInvalidScope && code != codeNotAllowed || slices.Contains(p.cfg.Scopes, scopeOffline) {
 		return false
 	}
 	p.scopeWarn.Log(p.log(), "oidc: the provider refused a sign-in that asked for offline_access; that browser's next one goes without it, so nobody is asked about later. Allow the scope for this app at the provider, or switch the question off", "issuer", p.cfg.IssuerURL)
