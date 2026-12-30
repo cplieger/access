@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A used temporary password ends the sessions since its issue
 
-Setting the new credential with a temporary password now ends every session of the account. The issue already ended those before it, and a passkey or single sign-on can have made one since. Your app changes nothing. The security log has a `user_sessions_revoked` for them, by the person, before the entry of the new credential.
+Setting the new credential with a temporary password now ends every session of the account. The issue already ended those before it, and a passkey or single sign-on can have made one since. Your app changes nothing. When there was one, the security log has a `user_sessions_revoked`, by the person, before the entry of the new credential. Passkeys, a linked account, API keys and invites from that time stay ([Using it](totp.md#using-it)).
 
 ## The security log says who it was
 

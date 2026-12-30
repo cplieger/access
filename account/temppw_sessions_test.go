@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue: a reset ends the
-// account's other sessions (ASVS 5.0 V7.4.3). The issue ends those before it,
+// TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue goes further than ASVS
+// 5.0 V7.4.3, which asks for the choice. The issue ends the sessions before it,
 // and whoever still has a passkey or a linked account at the provider signs in
 // after it, so each way to use the temporary password ends those too, and
 // nobody else's.
