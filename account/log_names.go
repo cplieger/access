@@ -30,7 +30,7 @@ func (p *LogPage) Username(userID int64, seq uint64) string {
 // logNamesIn are the names of everybody entries are about or made by, each
 // user's in order.
 func logNamesIn(ctx context.Context, tx Tx, entries []LogEntry) ([]LogName, error) {
-	var ids []int64
+	ids := make([]int64, 0, 2*len(entries))
 	for i := range entries {
 		ids = append(ids, entries[i].Event.UserID, entries[i].Event.Actor.UserID)
 	}
