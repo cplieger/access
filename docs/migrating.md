@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The security standard's rules on backups are new
+
+No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the security standard now describes backups that hold no secret, as `accessdb` and `sqlitestore` make them.
+
+1. **An app that still writes exports with its secrets in them stops doing so.** A backup holds no password, API key or other secret (rule 8.2), and a restore leaves today's people and their access alone (rule 8.7).
+2. **A backup may come back from inside the app,** for an admin within a recent full sign-in (rule 8.4), and at the first setup for whoever has the setup code.
+3. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). Only an empty app admits them again.
+4. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
+
 ## A call of your own can belong to the first setup
 
 Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code from the server's log, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
