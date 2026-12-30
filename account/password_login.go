@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -109,7 +110,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			anonymous.Release()
 		}
 	}()
-	return s.signIn(ctx, r, c, &sessionOp{
+	res, refused := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -165,4 +166,5 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			j.addReenabled(reenabled, a.ref, at, actor)
 		},
 	})
+	return res, failreason.About(refused, userID)
 }

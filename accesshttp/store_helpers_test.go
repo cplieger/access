@@ -234,6 +234,11 @@ func (s *countingStore) OneTimeTokenByHash(ctx context.Context, a1 access.Hash) 
 	return s.next.OneTimeTokenByHash(ctx, a1)
 }
 
+func (s *countingStore) AnyPasskey(ctx context.Context, a1 string, a2 account.SSOMode) (bool, error) {
+	s.count(ctx, "AnyPasskey")
+	return s.next.AnyPasskey(ctx, a1, a2)
+}
+
 func (s *countingStore) PasskeysByUserID(ctx context.Context, a1 int64) ([]access.PasskeyCredential, error) {
 	s.count(ctx, "PasskeysByUserID")
 	return s.next.PasskeysByUserID(ctx, a1)

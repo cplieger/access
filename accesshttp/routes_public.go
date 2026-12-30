@@ -88,13 +88,26 @@ func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *Credential
 // signInArms sets out's cookies and audits it, and returns its one arm.
 func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInResponse, *Pending) {
 	if p := out.Pending; p != nil {
-		h.emit(c, access.AuditEvent{Kind: AuditPending, Username: c.username, Method: access.MethodPassword})
+		h.emit(c, pendingEvent(c))
 		return nil, pendingView(p)
 	}
 	h.setSignedIn(c, out.SignedIn)
 	h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 	signed := signedInResponse(h.acct.Rights(), out.SignedIn)
 	return &signed, nil
+}
+
+// pendingEvent is a pending sign-in's event. A sign-in's name is the account's
+// whose password was right. A setup's, a registration's and an invite's account
+// is made by the enrolment alone, so its name is nobody's yet.
+func pendingEvent(c *call) access.AuditEvent {
+	ev := access.AuditEvent{Kind: AuditPending, Method: access.MethodPassword}
+	if c.spec.audit == auditLogin {
+		ev.Username = c.username
+	} else {
+		ev.UnknownName = c.username != ""
+	}
+	return ev
 }
 
 func serveLoginPasskeyBegin(h *Handler, c *call) error {

@@ -157,7 +157,7 @@ func (s *Service) checkRuleNames(r *Rules) error {
 	} {
 		for _, n := range f.names {
 			if !s.hasRight(n) {
-				return &RulesError{Field: f.field, Reason: fmt.Sprintf("%q is not a right of the app", n)}
+				return &RulesError{Field: f.field, Reason: "names a right the app does not have"}
 			}
 		}
 	}

@@ -332,8 +332,10 @@ type StateResponse struct {
 	SetupTokenRequired bool `json:"setup_token_required"`
 	PasswordLogin      bool `json:"password_login"`
 	Passkeys           bool `json:"passkeys"`
-	Secure             bool `json:"secure"`
-	TOTP               bool `json:"totp"` // the app offers TOTP
+	// PasskeyLogin is account.State's: the page shows the passkey button.
+	PasskeyLogin bool `json:"passkey_login"`
+	Secure       bool `json:"secure"`
+	TOTP         bool `json:"totp"` // the app offers TOTP
 }
 
 // PasswordLengthView is a password's least and greatest length in Unicode
@@ -947,7 +949,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -18,6 +19,9 @@ func ceremonyBegins(t *testing.T) []string {
 	for i := range specs {
 		if specs[i].response == ceremonyResponse {
 			out = append(out, specs[i].name)
+			if !strings.Contains(specs[i].docText(), "Origin") {
+				t.Errorf("%s does not say that it checks Origin", specs[i].name)
+			}
 		}
 	}
 	if len(out) != 7 {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -38,6 +39,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 	var (
 		v         adminLinkVerify
 		canonical string
+		named     int64 // the user that name is, whose name lock this attempt holds
 		unlock    func()
 	)
 	defer func() {
@@ -52,23 +54,20 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(id)})
 		}},
 		prepare: func(res *ratelimit.Reservation) error {
-			var (
-				nameErr error
-				locked  int64 // the user ID whose name lock this attempt holds
-			)
+			var nameErr error
 			canonical, nameErr = canonicalUsername(username)
 			if nameErr == nil {
 				u, found, readErr := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByName(ctx, tx, canonical) })
 				if readErr != nil {
 					return readErr
 				}
-				locked = idOf(u, found)
+				named = idOf(u, found)
 				var lockErr error
-				if unlock, lockErr = s.lockAccount(ctx, failureName(s.failureMAC(), locked, canonical)); lockErr != nil {
+				if unlock, lockErr = s.lockAccount(ctx, failureName(s.failureMAC(), named, canonical)); lockErr != nil {
 					return busy(lockErr)
 				}
 			}
-			return s.verifyAdminLink(ctx, res, &link, &v, canonical, locked, secret)
+			return s.verifyAdminLink(ctx, res, &link, &v, canonical, named, secret)
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
@@ -80,7 +79,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
 	if err != nil {
-		return SignedIn{}, s.endedPending(w, err)
+		return SignedIn{}, failreason.About(s.endedPending(w, err), named)
 	}
 	s.clearPending(w)
 	return in, nil

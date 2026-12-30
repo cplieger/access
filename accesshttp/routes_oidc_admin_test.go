@@ -83,8 +83,12 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		if cookieNamed(w, e.pendingCookieName()) != nil {
 			t.Errorf("cookies %v, want the pending cookie left as it was", w.Result().Cookies())
 		}
-		if got := e.user(t, "alice@home").OIDC; got != (access.OIDCIdentity{}) {
-			t.Errorf("alice linked to %+v, want no link", got)
+		alice := e.user(t, "alice@home")
+		if alice.OIDC != (access.OIDCIdentity{}) {
+			t.Errorf("alice linked to %+v, want no link", alice.OIDC)
+		}
+		if evs := e.audits.all(); evs[len(evs)-1].UserID != alice.ID || evs[len(evs)-1].Username != "alice@home" || evs[len(evs)-1].UnknownName {
+			t.Errorf("the refusal's event = %+v, want it to name alice", evs[len(evs)-1])
 		}
 	})
 	// A mode that is no longer SSOOnly answers

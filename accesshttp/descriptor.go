@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -840,7 +841,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		SetsSession:     s.setsSession,
 		TrustsDevice:    s.trusts,
 		WellKnown:       s.wellKnown,
-		Doc:             s.doc,
+		Doc:             s.docText(),
 	}
 }
 
@@ -862,6 +863,14 @@ func (s *routeSpec) allow() []string {
 		return []string{s.method, http.MethodHead}
 	}
 	return []string{s.method}
+}
+
+// docText is s.doc, with the check samePage adds to a passkey begin.
+func (s *routeSpec) docText() string {
+	if s.response == ceremonyResponse {
+		return strings.TrimSuffix(s.doc, ".") + ", unless the request's Origin header names another page."
+	}
+	return s.doc
 }
 
 // requestHeaders is what the route requires besides its credential: a
