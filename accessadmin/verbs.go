@@ -19,6 +19,9 @@ const (
 	resetSecondFactor = "reset-second-factor"
 	relinkOIDC        = "relink-oidc"
 	createKey         = "create-key"
+	setAddress        = "set-address"
+
+	noAddress = "none" // set-address without a name
 )
 
 const issueArgs = "<user> [--keep-keys] [--reset-second-factor]"
@@ -29,6 +32,7 @@ var verbs = []Verb{
 	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them."},
 	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys end without --keep-keys."},
 	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
+	{setAddress, "<https://name>|none", "Sets the address people open the app by, for when nobody can open it to change that there."},
 }
 
 // Verbs are the commands, in the order of a help text.
@@ -43,6 +47,7 @@ func Has(verb string) bool {
 type request struct {
 	Verb              string   `json:"verb"`
 	User              string   `json:"user,omitempty"`
+	Address           string   `json:"address,omitempty"`
 	Label             string   `json:"label,omitempty"`
 	Rights            []string `json:"rights,omitempty"`
 	KeepKeys          bool     `json:"keep_keys,omitempty"`
@@ -86,9 +91,11 @@ func (q *request) check() error {
 	switch {
 	case !Has(q.Verb):
 		return errors.New("name one of these commands")
-	case q.Verb == setupToken && q.User != "":
+	case (q.Verb == setupToken || q.Verb == setAddress) && q.User != "" || q.Verb != setAddress && q.Address != "":
 		return errors.New("too many arguments")
-	case q.User == "" && q.Verb != setupToken && q.Verb != createKey:
+	case q.Verb == setAddress && q.Address == "":
+		return errors.New("name the address, https://notes.example.org, or " + noAddress)
+	case q.User == "" && q.Verb != setupToken && q.Verb != createKey && q.Verb != setAddress:
 		return errors.New("name the user")
 	}
 	return nil
@@ -100,6 +107,11 @@ func (q *request) take(rest []string) (int, error) {
 	arg, issues := rest[0], q.Verb == temporaryPassword || q.Verb == relinkOIDC
 	flag, _, _ := strings.Cut(arg, "=") // a value may be a secret typed into the wrong place
 	switch {
+	case !strings.HasPrefix(arg, "-") && q.Verb == setAddress:
+		if q.Address != "" {
+			return 0, errors.New("too many arguments")
+		}
+		q.Address = arg
 	case !strings.HasPrefix(arg, "-"):
 		if q.User != "" {
 			return 0, errors.New("too many arguments")
