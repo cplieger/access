@@ -150,7 +150,7 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 		err = access.ErrTokenInvalid
 	}
 	if err == nil {
-		s.askSoon(ctx, acc.user.ID, in.key)
+		s.askSoon(ctx, acc.user.ID)
 	}
 	return signedIn, err
 }

@@ -55,7 +55,7 @@ func TestConditions(t *testing.T) {
 		if err := f.store.CreateUser(t.Context(), u); err != nil {
 			t.Fatal(err)
 		}
-		rec := account.ProviderCheck{UserID: u.ID, SignedInAt: now, GoodAt: now}
+		rec := account.ProviderCheck{UserID: u.ID, Key: "sealed", SignedInAt: now, GoodAt: now}
 		if silent > 0 {
 			rec.SilentSince = now.Add(-silent)
 		}

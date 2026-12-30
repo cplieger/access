@@ -199,9 +199,9 @@ Google and Microsoft Entra answer no groups there. Entra sends them in the ID to
 
 `Config.LastingKeys` makes a sign-in ask for a key that outlives the person's stay at the provider: the scope `offline_access` where the discovery document lists it, or `access_type=offline` at Google. The provider answers with a refresh token (RFC 6749 section 1.5). `account` keeps it sealed, and [asks with it](identity.md#is-somebody-still-there).
 
-A question is one refresh (RFC 6749 section 6), then UserInfo where the provider has it. The key is sent once per question, with the way of naming the client that worked at the sign-in. A new key is stored before the rest of the answer is read, since many providers take a second use of the old one for a theft. The new ID token has to be of the same issuer, client and person (OpenID Connect Core 1.0 section 12.2). A claim counts from UserInfo first, then from the ID token.
+A question is one refresh (RFC 6749 section 6), then UserInfo where the provider has it. The key is sent once per question, with the way of naming the client that worked at the sign-in. A new key is stored before the rest of the answer is read, since many providers take a second use of the old one for a theft. The new ID token has to be of the same issuer, client and person (OpenID Connect Core 1.0 section 12.2). A claim counts from UserInfo first, then from the ID token. While UserInfo cannot be reached the whole answer counts as none, since some ID tokens repeat what was true at the sign-in.
 
-Where a provider refuses a sign-in because of the scope, the person sees that it did not work, and sign-ins go without the scope for an hour. Kanidm and Casdoor show such a refusal on a page of their own: allow the scope there before you set `LastingKeys`.
+Where a provider refuses a sign-in because of the scope, the person sees once that it did not work. That browser's sign-ins go without the scope for 30 days, and the log has a warning. Kanidm and Casdoor show such a refusal on a page of their own: allow the scope there before you set `LastingKeys`.
 
 ### What the provider needs to be asked
 
@@ -222,7 +222,13 @@ Where a provider refuses a sign-in because of the scope, the person sees that it
 | Auth0 | At the application, allow "Refresh Token". At the API, tick "Allow Offline Access". With rotation, set an overlap of 60 seconds |
 | Google | Nothing. Each person sees its consent page once |
 
-A key that ran out while somebody was away costs them one more sign-in, and no API key stops for it within a week. So give keys the longest life your provider has.
+Give keys the longest life your provider has. A key that ran out while somebody was away costs them one more sign-in. Some providers end every key after a fixed time, however often it is used, such as Zitadel after 90 days and Auth0 after 30. That looks like a no: the person signs in again, and the API keys of an account the provider manages rest until then. Rauthy takes a key only once the access token has run out, so set a short life for its access tokens.
+
+A few things a provider cannot tell your app, or tells wrongly:
+
+- **Ory Hydra without a hook, and Dex about somebody who was deleted, go on saying yes.** Disable the account in the app too.
+- **Authelia with its LDAP server down states no names.** Such an answer counts as a no only after ten minutes of it.
+- **Google gives a key at the first consent alone.** After a restore of your app its people sign in every day, until they take the app out of their Google account once and sign in again.
 
 ## The key cache
 

@@ -172,6 +172,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 	}
 	if err == nil && done.pending.backs() {
 		done.pending.TrustedDevice = c.TrustedDevice
+		s.asks.hold(claims.Identity, claims.Key, s.now(), s.now().Add(pendingLinkLifetime))
 		err = s.issuePending(ctx, w, set.Binding, c.Presented, &done.pending, &rules.Rules)
 	}
 	if err != nil {
@@ -303,7 +304,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 	case in.User == nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: res.pending}, nil
 	}
-	s.askSoon(ctx, in.User.ID, claims.Key)
+	s.askSoon(ctx, in.User.ID)
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 }
 

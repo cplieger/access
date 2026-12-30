@@ -1019,7 +1019,7 @@ func (t *memTx) SetProviderCheck(_ context.Context, rec account.ProviderCheck) e
 
 func (t *memTx) SilentProviderChecks(_ context.Context, before time.Time) (people int, since time.Time, err error) {
 	for _, rec := range t.s.checks {
-		if rec.SilentSince.IsZero() || rec.SilentSince.After(before) {
+		if rec.Key == "" || rec.SilentSince.IsZero() || rec.SilentSince.After(before) {
 			continue
 		}
 		people++

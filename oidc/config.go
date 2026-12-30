@@ -9,10 +9,10 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
@@ -175,11 +175,9 @@ type Provider struct {
 	// none when the app names its own.
 	claimScopes []string
 	// offline reports that the provider lists the scope offline_access.
-	offline bool
-	// plainUntil is until when, in Unix seconds, no sign-in asks for that scope,
-	// since the provider refused one that did.
-	plainUntil *atomic.Int64
-	cfg        Config
+	offline   bool
+	scopeWarn *warnlimit.Limiter
+	cfg       Config
 }
 
 // NewProvider refuses a cfg that fails Validate, then fetches discovery and the
@@ -211,7 +209,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	}
 	return &Provider{
 		offline:     offline,
-		plainUntil:  new(atomic.Int64),
+		scopeWarn:   &warnlimit.Limiter{},
 		keys:        keys,
 		algs:        doc.Algs,
 		endpoint:    oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},

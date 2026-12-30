@@ -213,8 +213,8 @@ type ProviderCheckStore interface {
 	// SetProviderCheck writes rec over any record rec.UserID holds.
 	SetProviderCheck(ctx context.Context, rec ProviderCheck) error
 	DeleteProviderCheck(ctx context.Context, userID int64) error // idempotent
-	// SilentProviderChecks answers how many records have a SilentSince that is
-	// set and not after before, and the earliest of them, zero for none.
+	// SilentProviderChecks answers how many records with a Key have a SilentSince
+	// that is set and not after before, and the earliest of them, zero for none.
 	SilentProviderChecks(ctx context.Context, before time.Time) (people int, since time.Time, err error)
 }
 

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/wiring"
@@ -17,8 +18,10 @@ const (
 	askFor  = 30 * time.Second
 	waitFor = 5 * time.Second
 	saveFor = 10 * time.Second
-	// manySilent is how many people in a row got no answer when the provider
-	// counts as away: then nobody waits, and one question at a time runs.
+	// atOnce is how many questions run at the same time. When as many as
+	// manySilent people in a row got no answer, the provider counts as away: then
+	// nobody waits, and one question at a time runs.
+	atOnce     = 16
 	manySilent = 5
 )
 
@@ -26,69 +29,86 @@ const (
 // It is lost at a stop, and a first look at the store brings it back.
 type askers struct {
 	start   chan func(stop context.Context)
+	stopped chan struct{} // closed once nothing more is started
+	slots   chan struct{} // held by each question that is with the provider
 	due     map[int64]time.Time
 	running map[int64]*asking
 	silent  map[int64]struct{} // whose last question got no answer, since anybody's did
-	denied  time.Time          // since when the provider does not let this app ask; zero while it does
+	held    map[access.OIDCIdentity]heldKey
+	denied  time.Time // since when the provider does not let this app ask; zero while it does
 	mu      sync.Mutex
+	trying  bool // a question tries whether a provider that is away is back
 }
 
-// asking is a question that runs. Nobody waits for a quiet one: the one right
-// after a sign-in, since they have just been let in, and one that took too long for
-// the first who waited.
+// asking is a question that runs.
 type asking struct {
 	done    chan struct{}
-	quiet   bool
 	changed bool // set before done closes: something about the person may be another now
 }
 
-func newAskers() *askers {
-	return &askers{start: make(chan func(context.Context)), due: map[int64]time.Time{}, running: map[int64]*asking{}, silent: map[int64]struct{}{}}
+// heldKey is the key of a sign-in that waits for its person's yes, such as to a
+// link, until its cookie runs out.
+type heldKey struct {
+	until time.Time
+	key   wiring.OIDCKey
 }
 
-// begin answers the question about userID that a request at now waits for, nil for
-// none, and whether it has to be started. One that is due far ahead is of a clock
-// that has been set back.
-func (a *askers) begin(userID int64, now time.Time) (wait *asking, start bool) {
+// maxHeld bounds the keys that wait. One more than that is not kept, and its
+// person signs in again the next day.
+const maxHeld = 1000
+
+func newAskers() *askers {
+	return &askers{
+		start: make(chan func(context.Context)), stopped: make(chan struct{}), slots: make(chan struct{}, atOnce),
+		due: map[int64]time.Time{}, running: map[int64]*asking{}, silent: map[int64]struct{}{}, held: map[access.OIDCIdentity]heldKey{},
+	}
+}
+
+// begin answers a question about userID to be started for a request at now, nil
+// for none, and whether the request waits for it. One that is due far ahead is of
+// a clock that has been set back.
+func (a *askers) begin(userID int64, now time.Time) (q *asking, wait bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if due := a.due[userID]; now.Before(due) && due.Sub(now) <= askEvery {
+	if due := a.due[userID]; a.running[userID] != nil || now.Before(due) && due.Sub(now) <= askEvery {
 		return nil, false
 	}
+	q = &asking{done: make(chan struct{})}
+	a.running[userID] = q
 	_, silent := a.silent[userID]
-	away := len(a.silent) >= manySilent
-	q := a.running[userID]
-	if q == nil {
-		if away && len(a.running) > 0 {
-			return nil, false
-		}
-		q, start = &asking{done: make(chan struct{})}, true
-		a.running[userID] = q
-	}
-	if silent || away || q.quiet {
-		return nil, start
-	}
-	return q, start
+	return q, !silent && len(a.silent) < manySilent
 }
 
-// giveUp has nobody else wait for q.
-func (a *askers) giveUp(q *asking) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	q.quiet = true
-}
-
-// afterSignIn makes userID's question due, for nobody to wait for, and reports
-// whether it has to be started.
-func (a *askers) afterSignIn(userID int64) bool {
+// again makes userID's question due.
+func (a *askers) again(userID int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.due, userID)
-	if a.running[userID] != nil {
-		return false // it was asked with the key before; the next request asks again
+}
+
+// slot waits for the turn of a question, or answers false at once while the
+// provider is away and another question tries it.
+func (a *askers) slot(ctx context.Context) (release func(), ok bool) {
+	a.mu.Lock()
+	if len(a.silent) >= manySilent {
+		defer a.mu.Unlock()
+		if a.trying {
+			return nil, false
+		}
+		a.trying = true
+		return func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.trying = false
+		}, true
 	}
-	a.running[userID] = &asking{done: make(chan struct{}), quiet: true}
-	return true
+	a.mu.Unlock()
+	select {
+	case a.slots <- struct{}{}:
+		return func() { <-a.slots }, true
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 // asked is what came of a question.
@@ -105,18 +125,8 @@ type asked struct {
 func (a *askers) end(userID int64, out asked, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	switch {
-	case !out.asked:
-	case out.outcome == wiring.OIDCNoAnswer:
-		a.silent[userID] = struct{}{}
-	case out.outcome == wiring.OIDCNotSetUp && !a.denied.IsZero():
-		clear(a.silent)
-	default:
-		clear(a.silent)
-		a.denied = time.Time{}
-		if out.outcome == wiring.OIDCNotSetUp {
-			a.denied = now
-		}
+	if out.asked {
+		a.hear(userID, out.outcome, now)
 	}
 	a.due[userID] = out.next
 	q := a.running[userID]
@@ -125,15 +135,60 @@ func (a *askers) end(userID int64, out asked, now time.Time) {
 	delete(a.running, userID)
 }
 
+func (a *askers) hear(userID int64, outcome wiring.OIDCOutcome, now time.Time) {
+	switch outcome {
+	case wiring.OIDCNoAnswer:
+		a.silent[userID] = struct{}{}
+		return
+	case wiring.OIDCUnusable: // nothing was sent
+		return
+	case wiring.OIDCNotSetUp:
+		if a.denied.IsZero() {
+			a.denied = now
+		}
+	default:
+		a.denied = time.Time{}
+	}
+	clear(a.silent)
+}
+
 func (a *askers) deniedSince() time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.denied
 }
 
+// hold keeps key of id until its person said yes, or until then.
+func (a *askers) hold(id access.OIDCIdentity, key wiring.OIDCKey, now, until time.Time) {
+	if key.Sealed == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for other, h := range a.held {
+		if !now.Before(h.until) {
+			delete(a.held, other)
+		}
+	}
+	if len(a.held) < maxHeld {
+		a.held[id] = heldKey{key: key, until: until}
+	}
+}
+
+// heldOf is the key that hold keeps of id at now, none when there is none.
+func (a *askers) heldOf(id access.OIDCIdentity, now time.Time) wiring.OIDCKey {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if h := a.held[id]; now.Before(h.until) {
+		return h.key
+	}
+	return wiring.OIDCKey{}
+}
+
 // stillThere is sessionrule.Still for a request, a KeepAlive or a Recheck of
 // userID: ErrAway while what they have rests, and again true once an answer came
-// while the request waited, so that it reads its credential anew.
+// while the request waited, so that it reads its credential anew. The request that
+// brings a question about waits for it, and no other.
 func (s *Service) stillThere(ctx context.Context, userID int64, away bool) (again bool, err error) {
 	if away {
 		rests, err := read(ctx, s, func(tx Tx) (bool, error) {
@@ -152,11 +207,8 @@ func (s *Service) stillThere(ctx context.Context, userID int64, away bool) (agai
 		}
 		return false, err
 	}
-	q, start := s.asks.begin(userID, s.now())
-	if start && !s.startQuestion(ctx, userID) {
-		return false, nil
-	}
-	if q == nil {
+	q, wait := s.asks.begin(userID, s.now())
+	if q == nil || !s.startQuestion(ctx, userID) || !wait {
 		return false, nil
 	}
 	limit := time.NewTimer(waitFor)
@@ -165,16 +217,16 @@ func (s *Service) stillThere(ctx context.Context, userID int64, away bool) (agai
 	case <-q.done:
 		return q.changed, nil
 	case <-limit.C:
-		s.asks.giveUp(q)
 	case <-ctx.Done():
 	}
 	return false, nil
 }
 
-// askSoon asks about userID right after a sign-in brought a key, so that the
-// first question says whether the key works while the person is there for sure.
-func (s *Service) askSoon(ctx context.Context, userID int64, key wiring.OIDCKey) {
-	if key.Sealed != "" && s.asks.afterSignIn(userID) {
+// askSoon asks about userID right after a sign-in, so that the first question says
+// whether its key works while the person is there for sure. Nobody waits for it.
+func (s *Service) askSoon(ctx context.Context, userID int64) {
+	s.asks.again(userID)
+	if q, _ := s.asks.begin(userID, s.now()); q != nil {
 		s.startQuestion(ctx, userID)
 	}
 }
@@ -191,8 +243,8 @@ func (s *Service) startQuestion(ctx context.Context, userID int64) bool {
 	select {
 	case s.asks.start <- run:
 		return true
-	case <-s.done:
-		s.asks.end(userID, asked{}, s.now())
+	case <-s.asks.stopped:
+		s.asks.end(userID, asked{}, time.Time{})
 		return false
 	}
 }
@@ -201,6 +253,7 @@ func (s *Service) startQuestion(ctx context.Context, userID int64) bool {
 func (s *Service) runQuestions(ctx context.Context) {
 	var running sync.WaitGroup
 	defer running.Wait()
+	defer close(s.asks.stopped)
 	for {
 		select {
 		case <-ctx.Done():
@@ -212,13 +265,16 @@ func (s *Service) runQuestions(ctx context.Context) {
 }
 
 func (s *Service) runQuestion(ctx context.Context, userID int64) {
-	out := asked{next: s.now().Add(askAgain)}
+	var out asked
+	var now time.Time
 	defer func() {
-		if v := recover(); v != nil { // from the app's store or Rules
-			s.logger().ErrorContext(ctx, "account: a question to the single sign-on provider panicked and was ended; it is asked again in five minutes", panicAttrs(v)...)
+		if v := recover(); v != nil { // from the app's store, Rules or clock
+			s.logger().ErrorContext(ctx, "account: a question to the single sign-on provider panicked and was ended; it is asked again at the next use", panicAttrs(v)...)
 		}
-		s.asks.end(userID, out, s.now())
+		s.asks.end(userID, out, now)
 	}()
+	now = s.now()
+	out.next = now.Add(askAgain)
 	got, err := s.askAbout(ctx, userID)
 	switch {
 	case err == nil:

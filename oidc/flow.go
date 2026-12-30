@@ -163,7 +163,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	cfg.Scopes = p.scopesFor(req.Claims)
-	opts = append(opts, p.lasting(&cfg, now)...)
+	plain := plainCookie(&session)
+	opts = append(opts, p.lasting(&cfg, plain.ReadCookie(r) != "")...)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
 	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
@@ -204,6 +205,10 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 	cookie.ClearCookie(w)
 	claims, err := p.complete(r.Context(), &st, cb, needed)
 	if err != nil {
+		if p.refusedScope(cb.Error) {
+			plain := plainCookie(&session)
+			plain.SetCookie(w, "1", int(plainFor/time.Second))
+		}
 		return st.flow, wiring.OIDCClaims{}, err
 	}
 	return st.flow, claims, nil
@@ -245,7 +250,6 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}
 	if cb.Error != "" {
-		p.refusedScope(cb.Error)
 		return wiring.OIDCClaims{}, providerError(cb.Error)
 	}
 	if cb.Code == "" {
@@ -262,9 +266,6 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if err != nil {
 		if watch.exceeded.Load() {
 			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
-		}
-		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
-			p.refusedScope(re.ErrorCode)
 		}
 		return wiring.OIDCClaims{}, exchangeError(err)
 	}

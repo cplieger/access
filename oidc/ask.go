@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -62,34 +63,39 @@ func inToken(m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims)
 }
 
 // lasting asks cfg for a lasting key, unless the app asks nothing or the provider
-// has just refused to give one. Google has a parameter for it in place of the
-// scope: https://developers.google.com/identity/protocols/oauth2/web-server#offline
-func (p *Provider) lasting(cfg *oauth2.Config, now time.Time) []oauth2.AuthCodeOption {
+// has refused this browser's sign-in for it. Google has a parameter for it in place
+// of the scope: https://developers.google.com/identity/protocols/oauth2/web-server#offline
+func (p *Provider) lasting(cfg *oauth2.Config, plain bool) []oauth2.AuthCodeOption {
 	switch {
 	case p.cfg.LastingKeys == nil:
 	case p.cfg.IssuerURL == googleIssuer:
 		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline}
-	case p.offline && now.Unix() >= p.plainUntil.Load() && !slices.Contains(cfg.Scopes, scopeOffline):
+	case p.offline && !plain && !slices.Contains(cfg.Scopes, scopeOffline):
 		cfg.Scopes = append(cfg.Scopes, scopeOffline)
 	}
 	return nil
 }
 
-// plainFor is how long sign-ins go without the scope after a refusal of it. A
-// visitor can bring one about, and then the sign-ins of that time ask nothing
-// later and live as long as they would without LastingKeys.
-const plainFor = time.Hour
+// plainFor is how long a browser's sign-ins go without the scope offline_access
+// after the provider refused one that asked for it.
+const plainFor = 30 * 24 * time.Hour
 
-// refusedScope notes a refusal of a sign-in that the scope offline_access may
-// have caused: RFC 6749's invalid_scope, or Keycloak's not_allowed. The next one
-// goes without it. A provider can list the scope and not give it to this client.
-func (p *Provider) refusedScope(code string) {
+// plainCookie remembers that refusal in the browser it happened in. Whoever
+// writes the cookie themselves is asked about by the key of an earlier sign-in, or
+// signs in every day.
+func plainCookie(session *access.CookieConfig) access.CookieConfig {
+	return session.Derive("oidc_plain", http.SameSiteLaxMode)
+}
+
+// refusedScope reports whether code refuses a sign-in that the scope offline_access
+// may have caused: RFC 6749's invalid_scope, or Keycloak's not_allowed. A provider
+// can list the scope and not give it to this client.
+func (p *Provider) refusedScope(code string) bool {
 	if p.cfg.LastingKeys == nil || !p.offline || code != codeInvalidScope && code != "not_allowed" || slices.Contains(p.cfg.Scopes, scopeOffline) {
-		return
+		return false
 	}
-	if p.plainUntil.Swap(p.cfg.Now().Add(plainFor).Unix()) == 0 {
-		p.log().Warn("oidc: the provider refused a sign-in that asked for offline_access; for an hour sign-ins go without it, so nobody is asked about later. Allow the scope for this app at the provider, or switch the question off", "issuer", p.cfg.IssuerURL)
-	}
+	p.scopeWarn.Log(p.log(), "oidc: the provider refused a sign-in that asked for offline_access; that browser's next one goes without it, so nobody is asked about later. Allow the scope for this app at the provider, or switch the question off", "issuer", p.cfg.IssuerURL)
+	return true
 }
 
 // keyPurpose binds a sealed key to the issuer and the client it was given to.
@@ -98,17 +104,11 @@ func (p *Provider) keyPurpose() string {
 }
 
 // firstKey is the key of a sign-in that tok answers, none where the provider gave
-// none, or gave one for the stay at the provider alone, as after a person took
-// the scope away on its page (RFC 6749 §5.1: the answer names the scopes that
-// were given where they are others than the ones asked for).
+// none. What scopes the answer states says nothing of it: Entra ID gives a key and
+// leaves offline_access out of the list.
 func (p *Provider) firstKey(tok *oauth2.Token, k *lastingKey) wiring.OIDCKey {
 	if p.cfg.LastingKeys == nil || tok.RefreshToken == "" {
 		return wiring.OIDCKey{}
-	}
-	if given, _ := tok.Extra("scope").(string); p.offline {
-		if scopes := strings.Fields(given); slices.Contains(scopes, scopeOpenID) && !slices.Contains(scopes, scopeOffline) {
-			return wiring.OIDCKey{}
-		}
 	}
 	k.Token = tok.RefreshToken
 	left, _ := tok.Extra("refresh_token_expires_in").(float64)
@@ -195,9 +195,13 @@ func (p *Provider) claimsNow(ctx context.Context, tok *oauth2.Token, k *lastingK
 	}
 	var u map[string]jsontext.Value
 	if p.userInfo != "" {
-		if said, members, _, err := p.askUserInfo(ctx, tok, k.Subject); err == nil {
+		said, members, status, err := p.askUserInfo(ctx, tok, k.Subject)
+		switch {
+		case err == nil:
 			u = members
 			c = fromUserInfo(c, &said, u, needed)
+		case !errors.Is(err, errUserInfo), status >= http.StatusInternalServerError, status == http.StatusTooManyRequests:
+			return c, wiring.OIDCNoAnswer // the ID token may repeat what was true at the sign-in
 		}
 	}
 	outcome := k.judge(&c, m, u, needed)
@@ -268,11 +272,14 @@ func fromUserInfo(c wiring.OIDCClaims, said *wiring.OIDCClaims, u map[string]jso
 }
 
 // elsewhere reports that m names another place for claim, as Entra ID does for
-// somebody in more than 200 groups (OpenID Connect Core 1.0 §5.6.2).
+// somebody in more than 200 groups (OpenID Connect Core 1.0 §5.6.2), or says only
+// that they are in some
+// (https://learn.microsoft.com/entra/identity-platform/id-token-claims-reference).
 func elsewhere(m map[string]jsontext.Value, claim string) bool {
 	names, err := jsonmember.Object(m["_claim_names"])
 	_, there := names[claim]
-	return err == nil && there
+	_, some := m["hasgroups"]
+	return err == nil && there || some && claim == "groups"
 }
 
 // refusals are the codes that refuse the person or the key: RFC 6749 §5.2's
@@ -357,7 +364,7 @@ func refusalOf(status int, m map[string]jsontext.Value) (outcome wiring.OIDCOutc
 	described, _ := jsonmember.String(m["error_description"])
 	switch {
 	case status < 400 || status >= 500 || status == http.StatusTooManyRequests:
-	case slices.Contains(refusals, code), code == codeInvalidRequest && slices.Contains(zitadelRefusals, described):
+	case slices.Contains(refusals, code), status == http.StatusBadRequest && code == codeInvalidRequest && slices.Contains(zitadelRefusals, described):
 		outcome = wiring.OIDCRefused
 	case slices.Contains(notSetUp, code):
 		outcome = wiring.OIDCNotSetUp

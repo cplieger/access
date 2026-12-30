@@ -284,9 +284,10 @@ func (s *Service) inviteAdmits(ctx context.Context, invite *access.OneTimeToken)
 // liveInvite is the invite stored under hash while it can still create its
 // account: an absent, expired or other-purpose token, one naming no account,
 // and one whose name a user holds are each access.ErrTokenInvalid, so the
-// answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8).
+// answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8). It counts
+// as a use of the app by its giver, about whom the provider may be asked.
 func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneTimeToken, error) {
-	return read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
+	invite, err := read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
 		invite, found, err := tx.OneTimeTokenByHash(ctx, hash)
 		switch {
 		case err != nil:
@@ -302,6 +303,10 @@ func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneT
 		}
 		return invite, nil
 	})
+	if err == nil { // its giver may not have used the app since the provider let go of them
+		_, err = s.stillThere(ctx, invite.IssuedByUser, false)
+	}
+	return invite, err
 }
 
 // accepted is what an acceptance's Update did: the user, the re-read

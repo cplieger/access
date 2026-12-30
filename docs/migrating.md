@@ -13,8 +13,9 @@ Somebody who is switched off at the single sign-on provider is out of the app wi
 3. **Take `access.MethodOIDC` out of your `Rules.SessionCaps`** if you gave it 24 hours. access ends such a sign-in itself where the provider cannot be asked, and an absolute limit of yours would end the others too.
 4. **An app that sets no `LastingKeys` signs people out who came through the provider 24 hours after their last sign-in there.** Until now that was up to your rules.
 5. **Show why somebody is away.** A listed user has `away`, and the security log the kind `provider_withdrew`. Append `accesswire.ConditionCodes()` to your list of conditions and `accesswire.Conditions` to your status.
-6. **A store of your own** implements `account.ProviderCheckStore` and keeps `access.User.Away` and `access.Session.ViaProvider`. `accessdb` has all three, in tables that begin anew. `accesstest.StoreContract` checks them.
-7. **A claim that is an object of objects now counts as the list of its names,** as Zitadel states roles. Until now such a claim counted as absent.
+6. **A store of your own** implements `account.ProviderCheckStore` and keeps `access.User.Away` and `access.Session.ViaProvider`. Set `ViaProvider` on the stored sessions whose `AuthMethod` is `oidc`, or delete them. The time of somebody without a record begins at their first request. `accesstest.StoreContract` checks all of it.
+7. **`accessdb` has the three in its first step,** so a file from before does not open. Begin with a new one, as with every change of these tables before 1.0.
+8. **A claim that is an object of objects now counts as the list of its names,** as Zitadel states roles. Until now such a claim counted as absent.
 
 ## The first setup can say that a backup is back
 

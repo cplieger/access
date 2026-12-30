@@ -194,12 +194,30 @@ func TestSteppedUpAtTheProvider(t *testing.T) {
 	}
 	eventually(t, "the question right after the step-up", func() bool {
 		rec, _, err := s.mem.ProviderCheckByUserID(t.Context(), u.ID)
-		return err == nil && rec.Tried
+		return err == nil && rec.Tried && !account.AsksAbout(s.svc, u.ID)
 	})
 	s.rig.idp.Forget()
 	s.wait(time.Hour)
 	if _, err := s.authenticate(t.Context(), out.Issued.Token); !errors.Is(err, access.ErrUnauthenticated) {
 		t.Errorf("the session = %v, want signed out", err)
+	}
+}
+
+// A session that came through the service stays one, whatever confirms it later: a
+// store keeps the mark, and a new token too.
+func TestASessionStaysTheProviders(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u, session := s.signIn(t)
+	p := s.principal(t, session)
+	created, err := s.svc.CreateAPIKey(t.Context(), account.As(p), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}) // which gives the session a new token
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.rig.idp.Forget()
+	s.wait(time.Hour)
+	if _, err := s.authenticate(t.Context(), created.Issued.Token); !errors.Is(err, access.ErrUnauthenticated) {
+		t.Errorf("the session with its new token = %v, want signed out", err)
 	}
 }
 
@@ -279,14 +297,24 @@ type scripted struct {
 	during func(ctx context.Context, keep func(wiring.OIDCKey) error) // runs while the service is asked, when set
 	keys   []string
 	off    atomic.Bool // the app has no service any more
+	asks   atomic.Bool // the app asks its service
+	claim  atomic.Pointer[string]
+	broken atomic.Int64 // how many more reads of the rules fail
 }
 
 func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
 	t.Helper()
 	a := &scripted{}
+	a.asks.Store(asks)
 	a.stay = newStay(t, func(r *account.Rules) {
 		if edit != nil {
 			edit(r)
+		}
+		if name := a.claim.Load(); name != nil {
+			r.OIDCAdmission.Claim = *name
+		}
+		if a.broken.Load() > 0 && a.broken.Add(-1) >= 0 {
+			r.OIDCAdmission.AllowedValues = nil // which no rules may say
 		}
 		if a.off.Load() {
 			r.OIDC = account.OIDCMethod{}
@@ -294,7 +322,7 @@ func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
 		}
 		ops, _ := wiring.ResolveOIDC(r.OIDC)
 		ops.Ask = nil
-		if asks {
+		if a.asks.Load() {
 			ops.Ask = func(ctx context.Context, key string, _ []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
 				a.keys = append(a.keys, key)
 				if a.during != nil {
@@ -352,11 +380,13 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		"good":                                {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: good, asked: true},
 		"good_after_six_days_without":         {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day, sent: true}, answer: good, asked: true},
 		"refused":                             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCRefused), asked: true, out: true, rests: true, away: access.AwayRefused},
-		"gone":                                {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCGone), asked: true, out: true, rests: true, away: access.AwayRefused},
+		"no_name":                             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCGone), asked: true, silent: true},
+		"no_name_for_nine_minutes":            {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 5 * time.Minute, silent: 9 * time.Minute}, answer: answers(wiring.OIDCGone), asked: true, silent: true},
+		"no_name_for_ten_minutes":             {rec: ago{signedIn: 90 * day, good: time.Hour, asked: 5 * time.Minute, silent: 10 * time.Minute}, answer: answers(wiring.OIDCGone), asked: true, out: true, rests: true, away: access.AwayRefused},
 		"refused_with_an_old_key":             {rec: ago{signedIn: 90 * day, good: 3 * day, asked: 3 * day}, answer: answers(wiring.OIDCRefused), asked: true, lost: true, out: true},
 		"refused_with_a_key_sent_before":      {rec: ago{signedIn: 90 * day, good: 2 * time.Hour, asked: time.Hour, silent: time.Hour, sent: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
 		"refused_with_a_key_never_tried":      {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, untried: true}, answer: answers(wiring.OIDCRefused), asked: true, lost: true},
-		"gone_with_a_key_never_tried":         {rec: ago{signedIn: time.Hour, good: time.Hour, asked: time.Hour, untried: true}, answer: answers(wiring.OIDCGone), asked: true, lost: true},
+		"no_name_with_a_key_never_tried":      {rec: ago{signedIn: time.Hour, good: time.Hour, asked: 5 * time.Minute, silent: 10 * time.Minute, untried: true}, answer: answers(wiring.OIDCGone), asked: true, lost: true},
 		"no_answer":                           {rec: ago{signedIn: 90 * day, good: time.Hour, asked: time.Hour}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
 		"no_answer_for_six_days":              {rec: ago{signedIn: 90 * day, good: 6 * day, asked: 5 * time.Minute, silent: 6 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, silent: true},
 		"no_answer_for_a_week":                {rec: ago{signedIn: 90 * day, good: 8 * day, asked: 5 * time.Minute, silent: 7 * day}, answer: answers(wiring.OIDCNoAnswer), asked: true, out: true, rests: true, away: access.AwayUnreachable},
@@ -413,10 +443,10 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 				t.Errorf("Away = %q, want %q", got, tc.away)
 			}
 			after, found, err := a.mem.ProviderCheckByUserID(t.Context(), u.ID)
-			if err != nil || found != (tc.away == "") {
-				t.Fatalf("the record is there %t, %v; want it gone only with the person", found, err)
+			if err != nil || !found {
+				t.Fatalf("the record is there %t, %v", found, err)
 			}
-			if found && ((after.Key == "") != (tc.lost || tc.rec.noKey) || after.SilentSince.IsZero() == tc.silent && !tc.lost) {
+			if (after.Key == "") != (tc.lost || tc.rec.noKey || tc.away != "") || after.SilentSince.IsZero() == tc.silent && !tc.lost {
 				t.Errorf("the record = %+v, want the key dropped %t and no answer noted %t", after, tc.lost, tc.silent)
 			}
 			if n := len(a.withdrawals(t)); n != min(1, len(tc.away)) {
@@ -431,26 +461,127 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 // about an older key ends no newer sign-in.
 func TestASignInWhileTheProviderIsAsked(t *testing.T) {
 	t.Parallel()
+	for name, key := range map[string]string{"with_another_key": "of a sign-in", "with_no_other_key": "next"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newScripted(t, true, nil)
+			a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCRefused, Sent: true}
+			at := a.now()
+			rec := account.ProviderCheck{Key: "old", SignedInAt: at, GoodAt: at.Add(time.Hour), AskedAt: at, Tried: true}
+			u, session, _ := a.managed(t, rec)
+			var kept, late error
+			a.during = func(_ context.Context, keep func(wiring.OIDCKey) error) {
+				kept = keep(wiring.OIDCKey{Sealed: "next"})
+				newer := account.ProviderCheck{UserID: u.ID, Key: key, SignedInAt: a.now(), GoodAt: a.now(), AskedAt: a.now(), Tried: true}
+				if err := a.mem.SetProviderCheck(t.Context(), newer); err != nil {
+					t.Error(err)
+				}
+				late = keep(wiring.OIDCKey{Sealed: "later"})
+			}
+			if _, err := a.authenticate(t.Context(), session); err != nil {
+				t.Errorf("a request = %v, want signed in: the refusal was about the key before the sign-in", err)
+			}
+			after, _, err := a.mem.ProviderCheckByUserID(t.Context(), u.ID)
+			if err != nil || kept != nil || late == nil || after.Key != key {
+				t.Errorf("keep = %v, then %v, the record %+v, %v; want the first kept, the second refused, and the sign-in's key there", kept, late, after, err)
+			}
+		})
+	}
+}
+
+// A switch that goes off, or other rules, while the service is asked: its answer is
+// about something the app does not go by any more.
+func TestTheRulesChangeWhileTheProviderIsAsked(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(a *scripted){
+		"asks_nothing":  func(a *scripted) { a.asks.Store(false) },
+		"another_claim": func(a *scripted) { a.claim.Store(new("roles")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newScripted(t, true, nil)
+			a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCGood, Sent: true, Claims: wiring.OIDCClaims{PreferredUsername: "alice"}} // in no group
+			at := a.now()
+			u, session, _ := a.managed(t, account.ProviderCheck{Key: "sealed", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+			a.during = func(context.Context, func(wiring.OIDCKey) error) { change(a) }
+			if _, err := a.authenticate(t.Context(), session); err != nil || storedUser(t, a.mem, u.ID).Away != "" {
+				t.Errorf("a request = %v, want signed in", err)
+			}
+		})
+	}
+}
+
+// Somebody about whom there is no record, as in a store that began before there
+// were any: their time begins at the first use, and ends as anybody's.
+func TestNoRecordYet(t *testing.T) {
+	t.Parallel()
+	a := newScripted(t, true, nil)
+	u, session, _ := a.managed(t, account.ProviderCheck{})
+	if err := a.mem.DeleteProviderCheck(t.Context(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		wait time.Duration
+		in   bool
+	}{{0, true}, {23 * time.Hour, true}, {time.Hour, false}} {
+		a.wait(step.wait)
+		if _, err := a.authenticate(t.Context(), session); (err == nil) != step.in {
+			t.Errorf("%v later a request = %v, want signed in %t", step.wait, err, step.in)
+		}
+	}
+	if len(a.keys) != 0 {
+		t.Error("the service was asked with no key")
+	}
+}
+
+// Who gave an invitation and has not used the app since is asked about when it is
+// used: the service may have let go of them.
+func TestAnInvitationAsksAboutItsGiver(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u, _ := s.signIn(t)
+	invitation := storeInvite(t, s.mem, userRights, func(tok *access.OneTimeToken) {
+		tok.IssuedByUser, tok.ExpiresAt = u.ID, time.Now().Add(48*time.Hour)
+	})
+	s.rig.idp.Forget()
+	s.wait(2 * time.Hour)
+	if _, err := s.accept(t, invitation); !errors.Is(err, access.ErrTokenInvalid) || !inviteUsable(t, s.mem, invitation) {
+		t.Errorf("the invitation = %v, want it refused and kept", err)
+	}
+	if got := storedUser(t, s.mem, u.ID).Away; got != access.AwayRefused {
+		t.Errorf("Away = %q, want refused", got)
+	}
+}
+
+// A link waits for its person's yes, and so does the key that came with it: a
+// service such as Google gives none at the next sign-in.
+func TestALinkBringsItsKey(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u := passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword)
+	p := s.sessionPrincipal(t, u, time.Now())
+	if _, err := linkOver(t, s.svc, presenting(localClient, p), s.rig.sessionFlow(t, s.svc, startLink, p)); err != nil {
+		t.Fatal(err)
+	}
+	rec, found, err := s.mem.ProviderCheckByUserID(t.Context(), u.ID)
+	if err != nil || !found || rec.Key == "" {
+		t.Errorf("after the link the record = %+v, %t, %v; want the key of the sign-in", rec, found, err)
+	}
+}
+
+// A store that fails once does not lose what the service said.
+func TestARefusalIsSavedAgain(t *testing.T) {
+	t.Parallel()
 	a := newScripted(t, true, nil)
 	a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCRefused, Sent: true}
 	at := a.now()
-	rec := account.ProviderCheck{Key: "old", SignedInAt: at, GoodAt: at.Add(time.Hour), AskedAt: at, Tried: true}
-	u, session, _ := a.managed(t, rec)
-	var kept, late error
-	a.during = func(_ context.Context, keep func(wiring.OIDCKey) error) {
-		kept = keep(wiring.OIDCKey{Sealed: "next"})
-		newer := account.ProviderCheck{UserID: u.ID, Key: "of a sign-in", SignedInAt: a.now(), GoodAt: a.now(), AskedAt: a.now()}
-		if err := a.mem.SetProviderCheck(t.Context(), newer); err != nil {
-			t.Error(err)
-		}
-		late = keep(wiring.OIDCKey{Sealed: "later"})
+	u, session, _ := a.managed(t, account.ProviderCheck{Key: "sealed", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+	a.during = func(context.Context, func(wiring.OIDCKey) error) { a.broken.Store(1) }
+	if _, err := a.authenticate(t.Context(), session); !errors.Is(err, access.ErrUnauthenticated) {
+		t.Errorf("a request = %v, want signed out", err)
 	}
-	if _, err := a.authenticate(t.Context(), session); err != nil {
-		t.Errorf("a request = %v, want signed in: the refusal was about the key before the sign-in", err)
-	}
-	after, _, err := a.mem.ProviderCheckByUserID(t.Context(), u.ID)
-	if err != nil || kept != nil || late == nil || after.Key != "of a sign-in" {
-		t.Errorf("keep = %v, then %v, the record %+v, %v; want the first kept, the second refused, and the sign-in's key there", kept, late, after, err)
+	if got := storedUser(t, a.mem, u.ID).Away; got != access.AwayRefused || len(a.keys) != 1 {
+		t.Errorf("Away = %q after %d questions, want refused after one", got, len(a.keys))
 	}
 }
 
@@ -503,17 +634,26 @@ func TestNobodyWaitsForAServiceThatIsAway(t *testing.T) {
 			}
 		}
 		time.Sleep(time.Minute)
-		if most.Store(0); took(5)+took(6) != 0 {
-			t.Error("after five people without an answer somebody waited")
+		most.Store(0)
+		for i := 5; i < 7; i++ {
+			if took(i) != 0 {
+				t.Errorf("after five people without an answer person %d waited", i)
+			}
+			synctest.Wait()
 		}
 		synctest.Wait()
 		if most.Load() != 1 {
 			t.Errorf("%d questions at once, want one while the service is away", most.Load())
 		}
+		u, _, _ := f.mem.UserByUsername(t.Context(), "g@home")
+		if rec, _, err := f.mem.ProviderCheckByUserID(t.Context(), u.ID); err != nil || rec.SilentSince.IsZero() || rec.Sent {
+			t.Errorf("who had no turn has the record %+v, %v; want the week to have begun, and no key sent", rec, err)
+		}
 		answers.Store(true)
 		time.Sleep(5 * time.Minute)
 		took(5)
 		synctest.Wait()
+		time.Sleep(5 * time.Minute)
 		before := asked.Load()
 		if took(6); asked.Load() != before+1 {
 			t.Error("after an answer the next person is not asked about")
@@ -558,6 +698,7 @@ func TestWhatRestsAndWhatDoesNot(t *testing.T) {
 		"a_password": {edit: func(t *testing.T, a *scripted, u *access.User) { u.PasswordHash = seedHash(t, a.hasher, goodPassword) }},
 		"an_owner":   {edit: func(_ *testing.T, _ *scripted, u *access.User) { u.Owner = true }},
 		"no_service": {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.off.Store(true) }},
+		"asks_none":  {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.asks.Store(false) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

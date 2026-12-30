@@ -137,7 +137,7 @@ func TestAskIsRefused(t *testing.T) {
 		"a_code_of_its_own":          {answers(400, `{"error":"<b>so what</b>"}`), wiring.OIDCNoAnswer, "other"},
 		"a_page_in_place_of_json":    {answers(502, `<html>bad gateway</html>`), wiring.OIDCNoAnswer, ""},
 		"a_token_without_a_token":    {answers(200, `{"token_type":"Bearer"}`), wiring.OIDCNoAnswer, ""},
-		"a_token_about_another":      {answers(200, `{"access_token":"x","token_type":"Bearer","id_token":"e30.e30.x"}`), wiring.OIDCNoAnswer, ""},
+		"a_token_nobody_signed":      {answers(200, `{"access_token":"x","token_type":"Bearer","id_token":"e30.e30.x"}`), wiring.OIDCNoAnswer, ""},
 		"a_redirect_to_somebody_else": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 			w.Header().Set("Location", "/elsewhere")
 			w.WriteHeader(http.StatusTemporaryRedirect)
@@ -152,6 +152,17 @@ func TestAskIsRefused(t *testing.T) {
 				t.Errorf("Ask = %+v, want outcome %d with code %q", got, tc.want, tc.code)
 			}
 		})
+	}
+}
+
+// OpenID Connect Core 1.0 §12.2: the ID token of a later answer is about the same
+// person, and so is what UserInfo says (§5.3.2).
+func TestAnAnswerAboutSomebodyElse(t *testing.T) {
+	t.Parallel()
+	a := newAsker(t, family1)
+	a.idp.Change(map[string]any{"sub": "somebody-else"})
+	if got := a.ask(t); got.Outcome != wiring.OIDCNoAnswer {
+		t.Errorf("Ask = %+v, want no answer", got)
 	}
 }
 
@@ -238,10 +249,10 @@ func TestAskReadsEachClaimWhereItStands(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, strings.Replace(rec.Body.String(), `"id_token"`, `"none"`, 1))
 	}
-	down := func(asked *atomic.Bool, was http.HandlerFunc) http.HandlerFunc {
+	down := func(asked *atomic.Bool, status int, was http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if asked.Load() {
-				http.Error(w, "down", http.StatusBadGateway)
+				http.Error(w, "down", status)
 				return
 			}
 			was(w, r)
@@ -275,11 +286,22 @@ func TestAskReadsEachClaimWhereItStands(t *testing.T) {
 		},
 		"userinfo_is_down_and_had_them": {
 			o: func(o *accesstest.IdPOptions, later *atomic.Bool) {
-				o.AtUserInfo, o.UserInfoHandler = asAuthelia, down(later, withGroups)
+				o.AtUserInfo, o.UserInfoHandler = asAuthelia, down(later, http.StatusBadGateway, withGroups)
 			}, want: wiring.OIDCNoAnswer,
 		},
-		"userinfo_is_down_and_had_none": {
-			o: func(o *accesstest.IdPOptions, later *atomic.Bool) { o.UserInfoHandler = down(later, person) }, want: wiring.OIDCGood, groups: []string{"family"},
+		"userinfo_is_down_and_had_none": { // the ID token may repeat the groups of the sign-in
+			o: func(o *accesstest.IdPOptions, later *atomic.Bool) {
+				o.UserInfoHandler = down(later, http.StatusBadGateway, person)
+			}, want: wiring.OIDCNoAnswer,
+		},
+		"userinfo_is_not_for_this_app": {
+			o: func(o *accesstest.IdPOptions, later *atomic.Bool) {
+				o.UserInfoHandler = down(later, http.StatusForbidden, person)
+			}, want: wiring.OIDCGood, groups: []string{"family"},
+		},
+		"entra_only_says_that_there_are_groups": {
+			o:      func(o *accesstest.IdPOptions, _ *atomic.Bool) { o.UserInfoHandler = person },
+			change: map[string]any{"groups": nil, "hasgroups": true}, want: wiring.OIDCNoAnswer,
 		},
 		"no_token_and_it_had_them": {
 			o: func(o *accesstest.IdPOptions, _ *atomic.Bool) { o.Refresh, o.UserInfoHandler = noToken, person }, want: wiring.OIDCNoAnswer,
@@ -365,15 +387,19 @@ func TestNoKeyToAskWith(t *testing.T) {
 	}
 }
 
-// A provider can list offline_access and refuse it to this client: the next
-// sign-in goes without it, for an hour.
+// A provider can list offline_access and refuse it to this client: the browser it
+// refused goes without it next time, and no other one. An error in a callback is
+// what a visitor writes, so it decides for them alone.
 func TestAScopeThatIsRefused(t *testing.T) {
 	t.Parallel()
 	a := newAsker(t, family1)
-	b := newBrowser(t)
-	asks := func() bool { // whether a sign-in begun now asks for the scope
+	asks := func(b *browser) bool { // whether a sign-in begun there now asks for the scope
 		t.Helper()
-		authURL, _, err := b.begin(a.p, signIn, nil)
+		header := http.Header{}
+		for _, c := range b.jar.Cookies(b.app) {
+			header.Add("Cookie", c.Name+"="+c.Value)
+		}
+		authURL, _, err := b.begin(a.p, signIn, header)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,8 +409,8 @@ func TestAScopeThatIsRefused(t *testing.T) {
 		}
 		return slices.Contains(strings.Fields(u.Query().Get("scope")), "offline_access")
 	}
-	refused := func(code string) {
-		t.Helper()
+	for code, want := range map[string]bool{"access_denied": true, "invalid_scope": false, "not_allowed": false} { // the last is Keycloak's word
+		b := newBrowser(t)
 		authURL, _, err := b.begin(a.p, signIn, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -393,26 +419,11 @@ func TestAScopeThatIsRefused(t *testing.T) {
 		if got := b.finish(a.p, access.OIDCCallback{State: cb.State, Error: code}, loc.String()); got.err == nil {
 			t.Fatal("a refused sign-in finished")
 		}
-	}
-	for _, c := range []struct {
-		code string
-		want bool
-	}{{"access_denied", true}, {"invalid_scope", false}} {
-		refused(c.code)
-		if asks() != c.want {
-			t.Errorf("after %s the next sign-in asks for the scope = %t, want %t", c.code, !c.want, c.want)
+		if asks(b) != want {
+			t.Errorf("after %s that browser's next sign-in asks for the scope = %t, want %t", code, !want, want)
 		}
-	}
-	a.now.Add(3599)
-	if asks() {
-		t.Error("within the hour a sign-in asks for the scope again")
-	}
-	a.now.Add(1)
-	if !asks() {
-		t.Error("an hour later the scope is not asked for")
-	}
-	refused("not_allowed") // Keycloak's word
-	if asks() {
-		t.Error("after not_allowed the next sign-in asks for the scope")
+		if !asks(newBrowser(t)) {
+			t.Errorf("after %s another browser's sign-in does not ask for the scope", code)
+		}
 	}
 }

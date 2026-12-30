@@ -30,7 +30,7 @@ func (t *tx) SilentProviderChecks(ctx context.Context, before time.Time) (people
 	since, _, err = sqlitestore.One(ctx, t, func(r *sql.Rows) (at time.Time, err error) {
 		err = r.Scan(&people, timeOf{&at})
 		return at, err
-	}, "select count(*), min(silent_since) from access_provider_checks where silent_since <= ?", ms(before))
+	}, "select count(*), min(silent_since) from access_provider_checks where silent_since <= ? and sealed <> ''", ms(before))
 	return people, since, err
 }
 

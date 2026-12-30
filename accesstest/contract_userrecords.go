@@ -87,13 +87,16 @@ func newProviderCheck(userID int64, n int) account.ProviderCheck {
 	}
 }
 
-// silentChecks: only the records whose SilentSince is set and not after the time
-// asked for count, and the earliest of them is answered.
+// silentChecks: only the records with a key whose SilentSince is set and not after
+// the time asked for count, and the earliest of them is answered.
 func (c *contract) silentChecks(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	for i, silent := range []time.Time{{}, epoch.Add(2 * time.Hour), epoch.Add(time.Hour), epoch.Add(3 * time.Hour)} {
+	for i, silent := range []time.Time{{}, epoch.Add(2 * time.Hour), epoch.Add(time.Hour), epoch.Add(3 * time.Hour), epoch.Add(time.Minute)} {
 		rec := newProviderCheck(mustUser(t, s, fmt.Sprint("person", i)).ID, i)
 		rec.SilentSince = silent
+		if i == 4 {
+			rec.Key = ""
+		}
 		check(t, "SetProviderCheck", s.SetProviderCheck(ctx, rec))
 	}
 	for _, tc := range []struct {
