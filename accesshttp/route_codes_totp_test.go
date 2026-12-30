@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
 )
 
@@ -220,16 +221,6 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		off.Store(true)
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
-	// A temporary password's second step whose set-credential step the app
-	// then leaves empty: password sign-in off and no passkey wired.
-	emptied := &atomic.Bool{}
-	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(totpOn, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice@home", userRights)
-		secret := e.giveTOTP(t, "alice@home", e.sealer)
-		ticket := e.keptFactorTicket(t, "alice@home")
-		emptied.Store(true)
-		return post(t, e, ticket, codeNow(secret))
-	}}
 }
 
 func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
@@ -303,23 +294,40 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	})}
 	out[scenarioKey{finishRoute, access.CodeAssertionFailed}] = scenario{opts: opts, arrange: finishWith(func([]byte) []byte { return []byte(`{}`) }, nil)}
-	// An owner sets a password only, which the app then turns off.
-	emptied := &atomic.Bool{}
-	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "second@home", adminRights)
-		dev := e.enrol(t, "second@home")
-		u := e.user(t, "second@home")
-		u.Owner = true
-		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
-			t.Fatal(err)
+	// The relying party drops the page the sign-in began on and keeps its ID, so
+	// a passkey still proves the second step, and nothing can be enrolled there.
+	ruled := &atomic.Bool{}
+	passkeyOnly := flag(ruled, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin, r.DisableTOTP = true, testOrigin, true })
+	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(passkeys, passkeyOnly), arrange: func(t *testing.T, e *env) *http.Request {
+		const dropped = testOrigin + ":8443"
+		accepting := func(origins ...string) {
+			rp, err := webauthn.New(webauthn.RPConfig{ID: testRPID, DisplayName: "Example", Origins: origins})
+			if err != nil {
+				t.Fatalf("webauthn.New: %v", err)
+			}
+			e.rp.Store(rp)
 		}
-		e.giveTOTP(t, "second@home", e.sealer)
-		ticket := e.keptFactorTicket(t, "second@home")
-		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
+		accepting(testOrigin, dropped)
+		e.createUser(t, "alice@home", userRights)
+		dev := e.enrol(t, "alice@home")
+		ruled.Store(true)
+		temporary, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "alice@home").ID, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatalf("SetTemporaryPassword: %v", err)
+		}
+		page, err := access.ParseOrigin(dropped)
+		if err != nil {
+			t.Fatalf("ParseOrigin: %v", err)
+		}
+		begun, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID + ":8443", Origin: page}, account.Credentials{Username: "alice@home", Password: temporary.Password})
+		if err != nil || begun.Pending == nil {
+			t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a second step", begun, err)
+		}
+		accepting(testOrigin)
+		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, begun.Pending.Ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}
-		emptied.Store(true)
 		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
 	}}
 }

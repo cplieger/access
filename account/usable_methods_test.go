@@ -22,16 +22,14 @@ const (
 var usableSealer = access.NewEphemeralSealer()
 
 // usableFixture is a Service whose published state counts nothing: no
-// relying party, no provider, and Rules that disable password sign-in and
-// refuse every method. Every method UsableMethods counts therefore comes
+// relying party, no provider, and Rules that refuse every method. Every method UsableMethods counts therefore comes
 // from the MethodState it is given.
 func usableFixture(t *testing.T) *pwFixture {
 	t.Helper()
 	return newPW(t, pwOptions{
 		rules: func() account.Rules {
 			return account.Rules{
-				DisablePasswordLogin: true,
-				MethodUsable:         func(context.Context, account.Tx, *access.User, access.Method) bool { return false },
+				MethodUsable: func(context.Context, account.Tx, *access.User, access.Method) bool { return false },
 			}
 		},
 		edit: func(c *account.Config) {
@@ -98,10 +96,6 @@ func TestUsableMethods(t *testing.T) {
 		{name: "all_usable", avail: all},
 		{
 			name: "password_not_held", held: func(h *heldMethods) { h.password = false },
-			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
-		},
-		{
-			name: "password_login_disabled", edit: func(s *account.MethodState) { s.Rules.DisablePasswordLogin = true },
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{

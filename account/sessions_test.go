@@ -244,7 +244,7 @@ func TestUpdateProfile(t *testing.T) {
 	if got.User.DisplayName != name || storedUser(t, f.mem, u.ID).DisplayName != name {
 		t.Errorf("display name returned %q, stored %q; want %q", got.User.DisplayName, storedUser(t, f.mem, u.ID).DisplayName, name)
 	}
-	if got.Current.ID != pr.SessionID || !got.Methods.PasswordLogin {
+	if got.Current.ID != pr.SessionID {
 		t.Errorf("UpdateProfile's Me = %+v, want the caller's session and methods", got)
 	}
 	for _, tc := range []struct {

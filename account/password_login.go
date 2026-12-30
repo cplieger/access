@@ -84,7 +84,7 @@ type Credentials struct {
 // PasswordLogin is a password sign-in's step 1. It refuses a plain c and a
 // bad name before any store call, then admits the attempt as nameAttempt
 // says. It compares one counted hash, the live temporary password, else
-// PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
+// PasswordHash, locking at FailureCap;
 // every other arm, a full account window included, is ErrInvalidCredentials
 // after the same work.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) {
@@ -130,7 +130,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
 				return busy(lockErr)
 			}
-			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
+			a.signIn = true
 			return s.verifyCounted(ctx, a, in.Password, !a.res.Trusted())
 		},
 		reserve: func() (*pendingSlot, error) {

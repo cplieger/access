@@ -904,7 +904,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 		noOIDC   bool
 	}{
 		{name: "password_held", password: true},
-		{name: "password_login_disabled", password: true, want: account.ErrLastMethod, rules: func(r *account.Rules) { r.DisablePasswordLogin = true }},
+		{name: "password_not_usable", password: true, want: account.ErrLastMethod, rules: func(r *account.Rules) { r.MethodUsable = usableExcept(access.MethodPassword) }},
 		{name: "password_locked_in_both", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			lockPassword(t, f.mem, f.svc, u, false)
 			lockPassword(t, f.mem, f.svc, u, true)

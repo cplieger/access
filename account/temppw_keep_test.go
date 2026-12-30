@@ -324,13 +324,14 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 	}
 }
 
-// TestTemporaryPasswordIsNotSpentForNothing: with password sign-in off a
-// person has to set a passkey, which works at no address without the relying
-// party's name. There step 1 refuses and keeps the secret for the right one.
+// TestTemporaryPasswordIsNotSpentForNothing: under the second-factor rule and
+// without authenticator apps a person has to enrol a passkey, which works at no
+// address without the relying party's name. There step 1 refuses and keeps the
+// secret for the right one.
 func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
 	t.Parallel()
 	r := secondFactorRule(true)
-	r.DisablePasswordLogin = true
+	r.DisableTOTP = true
 	f, alice, _ := keepFixture(t, secondFactorRule(true))
 	f.set(r)
 	temp := unlock(t, f, alice)
@@ -343,7 +344,7 @@ func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
 		t.Error("the refused step spent the temporary password")
 	}
 	out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
-	pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
+	pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 }
 
 // TestTemporaryPasswordIsOutOfBandOnly checks the standard's rule 6.4: the

@@ -177,7 +177,6 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 		t.Helper()
 		return jsonBody(t, PasswordRequest{Password: password})
 	}
-	disabled := &atomic.Bool{}
 	out[scenarioKey{stepUp, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, stepUp, stepUpBody(t, "not-"+testPassword), e.aliceSession(t))
 	}}
@@ -199,14 +198,6 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{stepUp, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
 	})
-	out[scenarioKey{stepUp, access.CodePasswordLoginDisabled}] = scenario{
-		opts: envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = disabled.Load() }},
-		arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
-			disabled.Store(true)
-			return r
-		},
-	}
 	out[scenarioKey{stepUp, access.CodeSessionExpired}] = scenario{opts: ends, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
 	}}

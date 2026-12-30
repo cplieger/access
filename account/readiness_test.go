@@ -64,7 +64,6 @@ func TestReadinessCauses(t *testing.T) {
 		"totp_unwired":        {plain: true, method: access.MethodTOTP, cause: account.CauseUnwired},
 		"passkeys_unwired":    {plain: true, method: access.MethodPasskey, cause: account.CauseUnwired},
 		"oidc_unwired":        {plain: true, method: access.MethodOIDC, cause: account.CauseUnwired},
-		"password_off":        {rules: account.Rules{DisablePasswordLogin: true}, method: access.MethodPassword, cause: account.CauseOff, fixed: &account.Rules{}},
 		"totp_off":            {rules: account.Rules{DisableTOTP: true}, method: access.MethodTOTP, cause: account.CauseOff, fixed: &account.Rules{}},
 		"passkeys_unresolved": {edit: unresolvedPasskeys, method: access.MethodPasskey, cause: account.CauseUnresolved},
 		"oidc_unresolved":     {edit: unresolvedOIDC, method: access.MethodOIDC, cause: account.CauseUnresolved},
@@ -225,13 +224,10 @@ func TestReadinessAgreesWithOperations(t *testing.T) {
 	}
 	rules := map[string]account.Rules{
 		"zero":                   {},
-		"password_off":           {DisablePasswordLogin: true},
 		"totp_off":               {DisableTOTP: true},
 		"second_factor":          {RequireSecondFactor: true},
 		"second_factor_claim":    {RequireSecondFactor: true, OIDCMultiFactor: claim},
-		"second_factor_pw_off":   {RequireSecondFactor: true, DisablePasswordLogin: true},
 		"claim_without_the_rule": {OIDCMultiFactor: claim},
-		"everything_off_but_sso": {DisablePasswordLogin: true, DisableTOTP: true},
 	}
 	for wn, edit := range wirings {
 		for rn, r := range rules {
@@ -243,8 +239,8 @@ func TestReadinessAgreesWithOperations(t *testing.T) {
 				if err != nil {
 					t.Fatalf("State = %v", err)
 				}
-				if st.PasswordLogin != (got[access.MethodPassword].State == account.ReadyStateReady) {
-					t.Errorf("password read %s, State.PasswordLogin %t", got[access.MethodPassword].State, st.PasswordLogin)
+				if s := got[access.MethodPassword].State; s != account.ReadyStateReady {
+					t.Errorf("password read %s, want it always ready", s)
 				}
 				if st.TOTP != (got[access.MethodTOTP].State == account.ReadyStateReady) {
 					t.Errorf("TOTP read %s, State.TOTP %t", got[access.MethodTOTP].State, st.TOTP)

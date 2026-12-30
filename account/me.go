@@ -99,7 +99,6 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		OIDCLinked:        !u.OIDC.IsZero(),
 		OIDCAvailable:     r.oidcOff == nil,
 		PasskeysAvailable: r.passkeyOffered(pageOrigin(c)) && methodUsable(ctx, tx, r.Rules, u, access.MethodPasskey),
-		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,
 		StepUp:            stepUp,

@@ -76,8 +76,8 @@ func TestRouteAuthState(t *testing.T) {
 	}
 	t.Run("defaults", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true})) {
-			t.Errorf("state %+v, want setup required and password sign-in only", got)
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true})) {
+			t.Errorf("state %+v, want setup required alone", got)
 		}
 		e.createUser(t, "alice@home", adminRights)
 		if got := read(t, e); got.SetupRequired {
@@ -86,20 +86,20 @@ func TestRouteAuthState(t *testing.T) {
 	})
 	t.Run("setup_token", func(t *testing.T) {
 		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }})
-		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true})) {
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, SetupTokenRequired: true})) {
 			t.Errorf("state %+v, want the setup token asked", got)
 		}
 	})
 	t.Run("configured", func(t *testing.T) {
-		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
+		e := newEnv(t, passkeys)
 		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, Passkeys: true})) {
-			t.Errorf("state %+v, want passkeys on and password sign-in off", got)
+			t.Errorf("state %+v, want passkeys on", got)
 		}
 	})
 	t.Run("oidc_provider", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDCProvider: "Authelia"})) {
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, OIDCProvider: "Authelia"})) {
 			t.Errorf("state %+v, want the provider named", got)
 		}
 	})

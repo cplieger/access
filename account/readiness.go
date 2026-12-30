@@ -40,8 +40,7 @@ const (
 	// CauseUnwired: the method's Config field is unset (Config.TOTP,
 	// Config.Passkeys, Config.OIDC).
 	CauseUnwired ReadyCause = "unwired"
-	// CauseOff: the Rules turn it off (Rules.DisablePasswordLogin,
-	// Rules.DisableTOTP).
+	// CauseOff: the Rules turn it off (Rules.DisableTOTP).
 	CauseOff ReadyCause = "off"
 	// CauseUnresolved: wired, but its engine resolves no relying party or
 	// provider now.
@@ -117,9 +116,6 @@ func (s *Service) MethodReadiness(_ context.Context) ([]MethodReady, error) {
 // operation runs under, so the read and the operations cannot disagree.
 func (s *Service) methodStates(r opRules) []MethodReady {
 	causes := [len(readyMethods)]ReadyCause{}
-	if r.DisablePasswordLogin {
-		causes[0] = CauseOff
-	}
 	switch {
 	case s.totp.Sealer == nil:
 		causes[1] = CauseUnwired

@@ -562,9 +562,9 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 		e := setup(t, account.Rules{}, true)
 		remove(t, e, addPasskey(t, e.p.mem, e.u, rpID).ID, nil)
 	})
-	t.Run("password_and_passkey_login_disabled", func(t *testing.T) {
+	t.Run("password_not_usable_and_passkey", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{DisablePasswordLogin: true}, true)
+		e := setup(t, account.Rules{MethodUsable: usableExcept(access.MethodPassword)}, true)
 		remove(t, e, addPasskey(t, e.p.mem, e.u, rpID).ID, account.ErrLastMethod)
 	})
 	t.Run("two_usable_passkeys", func(t *testing.T) {

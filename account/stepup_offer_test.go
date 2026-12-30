@@ -62,7 +62,6 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 		want    []access.Method
 	}{
 		{name: "password", want: []access.Method{access.MethodPassword}},
-		{name: "password_sign_in_off", rules: account.Rules{DisablePasswordLogin: true}, want: []access.Method{}},
 		{name: "password_locked_in_this_trust_context", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
 			seedLock(t, w.f.mem, w.f.svc, "alice@home", false, false)
 		}},

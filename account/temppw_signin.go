@@ -72,7 +72,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 		return nil, full, reenabled, nil
 	}
 	if next == NextSecondFactor {
-		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods, browserOf(a.res.Trusted())); err != nil || ends {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, methods, browserOf(a.res.Trusted())); err != nil || ends {
 			return nil, ErrNoUsableMethod, reenabled, err
 		}
 	}
@@ -84,14 +84,12 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 }
 
 // leadsNowhereIn reports whether a temporary password would be spent for
-// nothing: page's second-factor methods hold none that u can pass in b, the
-// browser of this sign-in, or no credential can be set at page afterwards. A
-// ticket keeps its page, its methods and its browser, so no other helps it
-// later.
-func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method, b browsers) (bool, error) {
-	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
-	if err != nil || len(set) == 0 || slices.Contains(methods, access.MethodPasskey) {
-		return len(set) == 0, err
+// nothing: methods, the second factors the ticket lists, hold none that u can
+// pass in b, the browser of this sign-in. A ticket keeps its methods and its
+// browser, so no other helps it later.
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, methods []access.Method, b browsers) (bool, error) {
+	if slices.Contains(methods, access.MethodPasskey) {
+		return false, nil
 	}
 	in, err := s.factorIn(ctx, tx, r, u, nil)
 	return in&b == 0, err

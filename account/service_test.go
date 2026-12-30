@@ -422,23 +422,6 @@ func TestRulesDefaults(t *testing.T) {
 	}
 }
 
-func TestPasswordLoginDefault(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		rules account.Rules
-		want  bool
-	}{
-		"zero_rules_allow": {want: true},
-		"disabled":         {rules: account.Rules{DisablePasswordLogin: true}},
-	} {
-		f := newFixture(t, options{rules: func() account.Rules { return tc.rules }})
-		st, err := f.svc.State(t.Context(), localClient)
-		if err != nil || st.PasswordLogin != tc.want {
-			t.Errorf("%s: State().PasswordLogin = %t, %v, want %t", name, st.PasswordLogin, err, tc.want)
-		}
-	}
-}
-
 func TestAccessors(t *testing.T) {
 	t.Parallel()
 	first := newOIDCRig(t, accesstest.IdPOptions{ClientID: "first-client"})

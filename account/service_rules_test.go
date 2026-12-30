@@ -15,13 +15,14 @@ import (
 // and later every read after it.
 func TestNewReadsRulesOnce(t *testing.T) {
 	t.Parallel()
-	off := account.Rules{DisablePasswordLogin: true}
+	plainHere := plain(localClient)
+	off := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}
 	for name, tc := range map[string]struct {
 		first, later account.Rules
 		wantDetail   string
 	}{
-		"first_turns_password_off": {first: off, wantDetail: account.LogDetailOwnerNeedsBreakGlass},
-		"later_turns_password_off": {later: off},
+		"first_leaves_no_path": {first: off, wantDetail: account.LogDetailOwnerNeedsBreakGlass},
+		"later_leaves_no_path": {later: off},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -34,14 +35,16 @@ func TestNewReadsRulesOnce(t *testing.T) {
 			}
 			store := newFaultStore()
 			storeUser(t, store.mem, access.User{Username: "admin@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-			f := newFixture(t, options{store: store, rules: rules})
+			f := newFixture(t, options{store: store, rules: rules, edit: func(c *account.Config) {
+				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+			}})
 			entries := ownerEntries(t, f.mem)
 			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Detail != tc.wantDetail {
 				t.Errorf("owner entries = %+v, want one owner_set with detail %q", entries, tc.wantDetail)
 			}
-			st, err := f.svc.State(t.Context(), localClient)
-			if err != nil || st.PasswordLogin == tc.later.DisablePasswordLogin {
-				t.Errorf("State after New = password login %t, %v; want the later value read by the operation", st.PasswordLogin, err)
+			st, err := f.svc.State(t.Context(), plainHere)
+			if err != nil || st.HTTPSOrigin != tc.later.HTTPSOrigin {
+				t.Errorf("State after New names %q, %v; want the later value read by the operation", st.HTTPSOrigin, err)
 			}
 		})
 	}

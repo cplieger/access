@@ -330,7 +330,6 @@ type StateResponse struct {
 	// SetupTokenRequired is account.State's: the setup form shows the field
 	// for the setup token.
 	SetupTokenRequired bool `json:"setup_token_required"`
-	PasswordLogin      bool `json:"password_login"`
 	Passkeys           bool `json:"passkeys"`
 	// PasskeyLogin is account.State's: the page shows the passkey button.
 	PasskeyLogin bool `json:"passkey_login"`
@@ -622,7 +621,6 @@ type MethodsView struct {
 	OIDCLinked        bool            `json:"oidc_linked"`
 	OIDCAvailable     bool            `json:"oidc_available"`
 	PasskeysAvailable bool            `json:"passkeys_available"`
-	PasswordLogin     bool            `json:"password_login"`
 	RecoveryCode      bool            `json:"recovery_code"` // a recovery code is stored
 	// SecondFactorHeld is account.Methods.SecondFactorHeld: adding or
 	// removing a passkey needs a current second factor.
@@ -971,7 +969,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
@@ -1055,7 +1053,6 @@ func methodsView(m *account.Methods) MethodsView {
 		OIDCLinked:        m.OIDCLinked,
 		OIDCAvailable:     m.OIDCAvailable,
 		PasskeysAvailable: m.PasskeysAvailable,
-		PasswordLogin:     m.PasswordLogin,
 		RecoveryCode:      m.RecoveryCode,
 		SecondFactorHeld:  m.SecondFactorHeld,
 		StepUp:            append([]access.Method{}, m.StepUp...),

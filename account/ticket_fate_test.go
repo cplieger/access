@@ -88,10 +88,6 @@ func TestTicketFate(t *testing.T) {
 			_, err = w.f.svc.PendingTOTPFinish(ctx, w.c, w.ticket, codeAt(w.secret, w.f.now()))
 			return stepped{err: err}
 		}, is(context.Canceled), keep},
-		{"password_sign_in_turned_off", enrolling, func(t *testing.T, w *fateWorld) stepped {
-			w.f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisablePasswordLogin: true})
-			return w.totpFinish(t, w.c, w.secret)
-		}, is(access.ErrTokenInvalid), end},
 		{"ticket_at_another_step", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, "000000")
 			return stepped{err: err}

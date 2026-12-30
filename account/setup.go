@@ -80,21 +80,19 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
-	admit := func(offered bool, f HTTPSFeature) bool {
+	needs := func(offered bool, f HTTPSFeature) {
 		if offered && !c.Secure {
 			st.HTTPSRequired = append(st.HTTPSRequired, f)
-			return false
 		}
-		return offered
 	}
-	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
-	admit(st.SetupRequired, HTTPSSetup)
-	admit(r.passkeysOn, HTTPSPasskeys)
+	needs(true, HTTPSPassword)
+	needs(st.SetupRequired, HTTPSSetup)
+	needs(r.passkeysOn, HTTPSPasskeys)
 	st.Passkeys, st.PasskeyLogin = offered, passkey
 	if set, err := r.oidcOps(); err == nil {
-		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
+		st.OIDCProvider = set.Name // named on every transport
 	}
-	admit(r.oidcOff == nil, HTTPSOIDC)
+	needs(r.oidcOff == nil, HTTPSOIDC)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
 	}

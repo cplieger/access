@@ -382,7 +382,7 @@ func TestSetTemporaryPasswordWho(t *testing.T) {
 }
 
 // TestTemporaryPasswordIsAWayIn checks the last-method guard: a live
-// temporary password counts as a way in whatever DisablePasswordLogin says,
+// temporary password counts as a way in while its next step offers something,
 // and an expired one does not.
 func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 	t.Parallel()
@@ -395,9 +395,8 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 		want    bool
 	}{
 		{name: "live", expires: time.Hour, want: true},
-		{name: "live_password_login_off", rules: account.Rules{DisablePasswordLogin: true}, expires: time.Hour, want: true},
-		{name: "owner_password_login_off", rules: account.Rules{DisablePasswordLogin: true}, expires: time.Hour, owner: true},
-		{name: "nothing_to_set", rules: account.Rules{DisablePasswordLogin: true, MethodUsable: refusePasskeys}, expires: time.Hour},
+		{name: "owner_nothing_to_set", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, expires: time.Hour, owner: true},
+		{name: "nothing_to_set", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, expires: time.Hour},
 		{name: "locked_in_both_contexts", expires: time.Hour, locked: true},
 		{name: "expired", expires: -time.Second, want: false},
 	} {

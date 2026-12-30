@@ -27,7 +27,7 @@ func TestStateRoute(t *testing.T) {
 	}{
 		{
 			name: "secure", origin: testOrigin,
-			want:   StateResponse{SSO: account.SSONameAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
+			want:   StateResponse{SSO: account.SSONameAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
 			raw:    []string{`"https_required":[]`, `"oidc_provider":"Authelia"`},
 			absent: []string{`"https_origin"`, `"oidc":`},
 		},
@@ -39,11 +39,7 @@ func TestStateRoute(t *testing.T) {
 				SetupRequired: true, HTTPSOrigin: origin, OIDCProvider: "Authelia",
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSSetup, account.HTTPSPasskeys, account.HTTPSOIDC},
 			},
-			raw: []string{`"https_required":["password","setup","passkeys","oidc"]`, `"secure":false`, `"password_login":false`, `"oidc_provider":"Authelia"`},
-		},
-		{
-			name: "secure_password_login_off", opts: envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}, origin: testOrigin,
-			want: StateResponse{SSO: account.SSONameAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
+			raw: []string{`"https_required":["password","setup","passkeys","oidc"]`, `"secure":false`, `"oidc_provider":"Authelia"`},
 		},
 		{
 			name: "plain_oidc_unwired", origin: plainOrigin, unwired: true,

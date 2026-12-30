@@ -145,11 +145,11 @@ func hookEnv(t *testing.T, hook *admitHook, codes ...errcode.Code) *env {
 // 10.5 sends to the request log and never to the audit.
 func TestAdmitOrder(t *testing.T) {
 	t.Parallel()
-	disabled := &access.Error{Code: access.CodePasswordLoginDisabled}
+	closed := &access.Error{Code: access.CodeRegistrationClosed}
 	t.Run("access_refuses_first", func(t *testing.T) {
 		t.Parallel()
-		hook := &admitHook{refuse: func(string) error { return disabled }}
-		e := hookEnv(t, hook, access.CodePasswordLoginDisabled)
+		hook := &admitHook{refuse: func(string) error { return closed }}
+		e := hookEnv(t, hook, access.CodeRegistrationClosed)
 		e.createUser(t, "alice@home", userRights)
 		login := e.route(t, "authLoginPassword")
 		body := jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword})
@@ -177,8 +177,8 @@ func TestAdmitOrder(t *testing.T) {
 	})
 	t.Run("hook_refuses_before_credential_and_body", func(t *testing.T) {
 		t.Parallel()
-		hook := &admitHook{refuse: func(string) error { return disabled }}
-		e := hookEnv(t, hook, access.CodePasswordLoginDisabled)
+		hook := &admitHook{refuse: func(string) error { return closed }}
+		e := hookEnv(t, hook, access.CodeRegistrationClosed)
 		login := e.route(t, "authLoginPassword")
 		big := request(login, `{"username":"`+strings.Repeat("a", 5<<10)+`"}`)
 		me := e.route(t, "authMe")
@@ -191,8 +191,8 @@ func TestAdmitOrder(t *testing.T) {
 			before := len(e.errs.all())
 			w := do(tc.rt, tc.r)
 			errs := e.errs.all()[before:]
-			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodePasswordLoginDisabled || errs[0].Detail != "Password sign-in is turned off." {
-				t.Errorf("%s: %d %v, want 403 auth_password_login_disabled with access's detail", tc.name, w.Code, errs)
+			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRegistrationClosed || errs[0].Detail != "Sign-ups are closed." {
+				t.Errorf("%s: %d %v, want 403 auth_registration_closed with access's detail", tc.name, w.Code, errs)
 			}
 		}
 		if got := hook.calls(); !slices.Equal(got, []string{"authLoginPassword", "authMe"}) {
@@ -208,7 +208,7 @@ func TestAdmitOrder(t *testing.T) {
 	t.Run("admitted_runs_the_route", func(t *testing.T) {
 		t.Parallel()
 		hook := &admitHook{refuse: func(string) error { return nil }}
-		e := hookEnv(t, hook, access.CodePasswordLoginDisabled)
+		e := hookEnv(t, hook, access.CodeRegistrationClosed)
 		e.createUser(t, "alice@home", userRights)
 		login := e.route(t, "authLoginPassword")
 		if w := do(login, request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}))); w.Code != http.StatusOK {
@@ -259,7 +259,7 @@ func TestAdmitCodes(t *testing.T) {
 		if err := build(nil, "app_x"); err == nil {
 			t.Error("New(AdmitCodes without Admit) = nil, want a refusal")
 		}
-		if err := build(hook, access.CodePasswordLoginDisabled, "app_maintenance"); err != nil {
+		if err := build(hook, access.CodeRegistrationClosed, "app_maintenance"); err != nil {
 			t.Errorf("New(an access code and an app code) = %v, want nil", err)
 		}
 	})
@@ -268,7 +268,7 @@ func TestAdmitCodes(t *testing.T) {
 		var mu sync.Mutex
 		var next error
 		hook := &admitHook{refuse: func(string) error { mu.Lock(); defer mu.Unlock(); return next }}
-		e := hookEnv(t, hook, access.CodePasswordLoginDisabled, "app_maintenance")
+		e := hookEnv(t, hook, access.CodeRegistrationClosed, "app_maintenance")
 		maintenance := &access.Error{Code: "app_maintenance", Status: http.StatusServiceUnavailable, Detail: "Down for maintenance.", Reason: "nightly", RetryAfter: 30 * time.Second}
 		for _, tc := range []struct {
 			err                   error
@@ -282,7 +282,7 @@ func TestAdmitCodes(t *testing.T) {
 			{err: errors.New("boom"), name: "plain_error", code: access.CodeInternalError, status: 500, detail: "Something went wrong on the server.", logged: true},
 			{err: &access.Error{Code: "app_maintenance", Status: http.StatusOK}, name: "success_status", code: access.CodeInternalError, status: 500, detail: "Something went wrong on the server.", logged: true},
 			{err: maintenance, name: "app_code", code: "app_maintenance", status: 503, detail: "Down for maintenance.", reason: "nightly", retry: "30"},
-			{err: fmt.Errorf("wrapped: %w", &access.Error{Code: access.CodePasswordLoginDisabled, Status: http.StatusOK, Detail: "ignored"}), name: "access_code_wrapped", code: access.CodePasswordLoginDisabled, status: 403, detail: "Password sign-in is turned off."},
+			{err: fmt.Errorf("wrapped: %w", &access.Error{Code: access.CodeRegistrationClosed, Status: http.StatusOK, Detail: "ignored"}), name: "access_code_wrapped", code: access.CodeRegistrationClosed, status: 403, detail: "Sign-ups are closed."},
 		} {
 			mu.Lock()
 			next = tc.err
@@ -303,20 +303,20 @@ func TestAdmitCodes(t *testing.T) {
 	t.Run("every_route_lists_them", func(t *testing.T) {
 		t.Parallel()
 		hook := &admitHook{refuse: func(string) error { return nil }}
-		codes := []errcode.Code{"app_maintenance", access.CodePasswordLoginDisabled, "app_closed"}
+		codes := []errcode.Code{"app_maintenance", access.CodeRegistrationClosed, "app_closed"}
 		e := hookEnv(t, hook, codes...)
 		want := Descriptors(DescriptorConfig{Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", AdmitCodes: codes})
 		for i, rt := range e.h.Routes() {
 			if n := len(rt.Codes); n < 2 || rt.Codes[n-2] != "app_maintenance" || rt.Codes[n-1] != "app_closed" {
 				t.Errorf("%s: Codes end %q, want the app codes last in their declared order", rt.Name, rt.Codes)
 			}
-			for _, c := range []errcode.Code{access.CodePasswordLoginDisabled, access.CodeInternalError} {
+			for _, c := range []errcode.Code{access.CodeRegistrationClosed, access.CodeInternalError} {
 				if !slices.Contains(rt.Codes, c) {
 					t.Errorf("%s: Codes lack %s", rt.Name, c)
 				}
 			}
 			for _, a := range rt.Answers {
-				if (a.Code == "app_maintenance" || a.Code == access.CodePasswordLoginDisabled) && !a.Open {
+				if (a.Code == "app_maintenance" || a.Code == access.CodeRegistrationClosed) && !a.Open {
 					t.Errorf("%s: %s is not open, want the hook's own reasons admitted", rt.Name, a.Code)
 				}
 			}

@@ -356,11 +356,6 @@ func TestCheckRulesKeepsBreakGlass(t *testing.T) {
 	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while the owner holds no second factor usable at an IP address = %v, want a RulesError on RequireSecondFactor", err)
 	}
-	off := secondFactorRule(false)
-	off.DisablePasswordLogin = true
-	if err := f.svc.CheckRules(t.Context(), f.mem, off); field(err) != "DisablePasswordLogin" {
-		t.Errorf("turning password sign-in off = %v, want a RulesError on DisablePasswordLogin", err)
-	}
 	sealTOTP(t, f.mem, f.sealer, root.u)
 	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); err != nil {
 		t.Errorf("turning the rule on once the owner holds TOTP = %v, want nil", err)

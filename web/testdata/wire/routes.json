@@ -381,13 +381,6 @@
         "open": false
       },
       {
-        "code": "auth_forbidden",
-        "reasons": [
-          "no_usable_method"
-        ],
-        "open": false
-      },
-      {
         "code": "rate_limited",
         "reasons": [
           ""
@@ -999,13 +992,6 @@
       },
       {
         "code": "auth_breach_check_unavailable",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_password_login_disabled",
         "reasons": [
           ""
         ],
@@ -4800,13 +4786,6 @@
       },
       {
         "code": "body_too_large",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_password_login_disabled",
         "reasons": [
           ""
         ],
@@ -11438,19 +11417,12 @@
     "class": "public",
     "right": "",
     "resend": "",
-    "doc": "Redirects a password manager to the app's change-password page while password sign-in works.",
+    "doc": "Redirects a password manager to the app's change-password page.",
     "params": [],
     "markers": [],
     "codes": [
       {
         "code": "auth_https_required",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "accounts_unavailable",
         "reasons": [
           ""
         ],

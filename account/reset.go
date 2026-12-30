@@ -78,9 +78,8 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 
 // enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with a password
 // and no second factor left, under breakGlassRuleIn: the next password
-// sign-in would have to bind one. A password the SSO mode or
-// Rules.DisablePasswordLogin rests counts too, since a later change of
-// either wakes it.
+// sign-in would have to bind one. A password the SSO mode rests counts too,
+// since a later change of the mode wakes it.
 func (s *Service) enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	r, err := breakGlassRuleIn(ctx, tx, r)
 	if err != nil || !r.RequireSecondFactor || u.PasswordHash.IsZero() {

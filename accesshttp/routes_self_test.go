@@ -89,7 +89,7 @@ func TestRouteAuthMe(t *testing.T) {
 		p := e.principal(t, cookie)
 		me := decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
 		want := CurrentSessionView{ID: p.SessionID, Method: access.MethodPassword, AuthTime: p.AuthTime, IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline}
-		if !sameSessionView(me.Session, want) || me.User.Username != "alice@home" || !me.Methods.Password || !me.Methods.PasswordLogin || me.CanLinkOIDC {
+		if !sameSessionView(me.Session, want) || me.User.Username != "alice@home" || !me.Methods.Password || me.CanLinkOIDC {
 			t.Errorf("me %+v, want alice's password session %+v", me, want)
 		}
 	})

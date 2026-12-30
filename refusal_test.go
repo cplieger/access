@@ -49,7 +49,6 @@ var specCodes = []struct {
 	{"auth_key_label_taken", "A key with this label already exists.", 409},
 	{"auth_password_rejected", "The password is not allowed.", 400},
 	{"auth_breach_check_unavailable", "The password check is unavailable. Try again shortly.", 503},
-	{"auth_password_login_disabled", "Password sign-in is turned off.", 403},
 	{"auth_code_invalid", "That code is not right.", 401},
 	{"auth_second_factor_required", "A second factor is required.", 403},
 	{"auth_second_factor_unavailable", "The second factor cannot be checked right now. Try again later.", 503},
