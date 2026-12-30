@@ -12,11 +12,12 @@ import (
 )
 
 const sessionColumns = `hash, id, user_id, method, multi_factor, trusted_device, user_agent, label, last_ip, created_at, last_activity,
-	auth_time, step_up_time, idle_cap, absolute_cap`
+	auth_time, step_up_time, idle_cap, absolute_cap, renewed_at, previous_until, renewal, previous_renewal`
 
 func scanSession(r *sql.Rows) (s access.Session, err error) {
 	err = r.Scan(hashOf{&s.TokenHash}, &s.ID, &s.UserID, &s.AuthMethod, &s.MultiFactor, &s.TrustedDevice, &s.UserAgent, &s.Label, &s.LastIP,
-		timeOf{&s.CreatedAt}, timeOf{&s.LastActivity}, timeOf{&s.AuthTime}, timeOf{&s.StepUpTime}, &s.IdleCap, &s.AbsoluteCap)
+		timeOf{&s.CreatedAt}, timeOf{&s.LastActivity}, timeOf{&s.AuthTime}, timeOf{&s.StepUpTime}, &s.IdleCap, &s.AbsoluteCap,
+		timeOf{&s.RenewedAt}, timeOf{&s.PreviousUntil}, hashOf{&s.Renewal}, hashOf{&s.PreviousRenewal})
 	return s, err
 }
 
@@ -24,6 +25,7 @@ func sessionValues(s *access.Session) []any {
 	return []any{
 		hash(s.TokenHash), s.ID, s.UserID, s.AuthMethod, s.MultiFactor, s.TrustedDevice, s.UserAgent, s.Label, s.LastIP,
 		ms(s.CreatedAt), ms(s.LastActivity), ms(s.AuthTime), ms(s.StepUpTime), int64(s.IdleCap), int64(s.AbsoluteCap),
+		ms(s.RenewedAt), ms(s.PreviousUntil), hash(s.Renewal), hash(s.PreviousRenewal),
 	}
 }
 
@@ -32,7 +34,7 @@ func (t *tx) CreateSession(ctx context.Context, s *access.Session) error {
 		return errEmpty
 	}
 	n, err := t.write(ctx, `insert into access_sessions(`+sessionColumns+`)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`, sessionValues(s)...)
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`, sessionValues(s)...)
 	if err == nil && n == 0 {
 		err = errTaken
 	}
@@ -54,6 +56,12 @@ func (t *tx) SessionsByUserID(ctx context.Context, userID int64) ([]access.Sessi
 func (t *tx) UpdateSessionActivity(ctx context.Context, h access.Hash, act access.SessionActivity) error {
 	_, err := t.write(ctx, `update access_sessions set last_activity = ?1, last_ip = ?2
 		where hash = ?3 and ?1 is not null and (last_activity is null or last_activity < ?1)`, ms(act.At), act.IP, hash(h))
+	return err
+}
+
+func (t *tx) SettleSession(ctx context.Context, h, renewal access.Hash, until time.Time) error {
+	_, err := t.write(ctx, `update access_sessions set previous_until = ?
+		where hash = ? and renewal = ? and renewed_at is not null and previous_until is null`, ms(until), hash(h), hash(renewal))
 	return err
 }
 
@@ -80,7 +88,7 @@ func (t *tx) RotateSession(ctx context.Context, rot account.Rotation) error {
 	if cur.LastActivity.After(next.LastActivity) {
 		next.LastActivity, next.LastIP = cur.LastActivity, cur.LastIP
 	}
-	return t.writeOne(ctx, `update access_sessions set (`+sessionColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return t.writeOne(ctx, `update access_sessions set (`+sessionColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		where id = ?`, append(sessionValues(&next), next.ID)...)
 }
 

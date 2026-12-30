@@ -14,6 +14,7 @@ create table access_users(
 	rights              text not null,
 	issuer              text,
 	subject             text,
+	oidc_name           text not null,
 	password            text,
 	passkey_handle      blob unique,
 	recovery_generation integer,
@@ -43,7 +44,11 @@ create table access_sessions(
 	auth_time      integer,
 	step_up_time   integer,
 	idle_cap       integer not null,
-	absolute_cap   integer not null
+	absolute_cap   integer not null,
+	renewed_at     integer,
+	previous_until integer,
+	renewal        text,
+	previous_renewal text
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
 
@@ -77,6 +82,8 @@ create table access_keys(
 	prefix         text not null,
 	suffix         text not null,
 	rights         text not null,
+	paused         integer not null,
+	paused_above   integer not null,
 	lineage        text not null,
 	created_at     integer,
 	expires_at     integer,
@@ -203,9 +210,9 @@ create table access_log_classes(
 // Part is the tables of access, to be named before the app's own part.
 //
 // A backup holds who there is: number, address, display name, rights, switched on or
-// off, and the number at the login service, and which accounts they are
-// ([account.LogHead]). It holds no password, second
-// factor, passkey, key, sign-in or log entry.
+// off, the number and the name at the login service, and which accounts they
+// are ([account.LogHead]). It holds no password, second factor, passkey, key,
+// sign-in or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
