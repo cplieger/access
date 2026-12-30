@@ -26,6 +26,9 @@ func TestEverySignInRemembersItsBrowser(t *testing.T) {
 			if b == nil || b.UserID != in.User.ID || b.Failures != 0 {
 				t.Fatalf("the cookie's browser = %+v, want one of %s with no failed try", b, in.User.Username)
 			}
+			if b.LastIP != localClient.IP().String() || b.LastIP == "" || !b.FirstUsed.Equal(b.LastUsed) || b.LastUsed.IsZero() {
+				t.Errorf("the browser = %+v, want its first and last use now, from %s", b, localClient.IP())
+			}
 			if in.Session.BrowserID != b.ID {
 				t.Errorf("Session.BrowserID = %q, want %q", in.Session.BrowserID, b.ID)
 			}

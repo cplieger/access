@@ -581,6 +581,55 @@ func TestATryUnderWayEndsWithItsToken(t *testing.T) {
 	}
 }
 
+// A right try takes back only its own count: once another sign-in there has
+// started the count anew, it leaves that alone.
+func TestARightTryTakesNothingBackFromTheNextToken(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	p := newPW(t, pwOptions{store: fs, edit: noTick})
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	c := clientAt(1)
+	c.Device = knownCookie(t, p.mem, u)
+	var next access.Secret
+	updates := 0
+	fs.beforeUpdate = func(context.Context, int) {
+		if updates++; updates == 2 { // the first counted the try, this one takes it back
+			next = nextCookie(t, p.mem, c.Device)
+			setTries(t, p.mem, next, 1)
+		}
+	}
+	if _, err := p.login(t.Context(), c, "alice@home", goodPassword); err != nil {
+		t.Fatalf("the right password = %v, want a sign-in", err)
+	}
+	if next.IsZero() {
+		t.Fatal("fixture: the sign-in made no second Update")
+	}
+	if got := triesOn(t, p.mem, next); got != 1 {
+		t.Errorf("tries on the browser with its next token = %d, want the 1 counted there", got)
+	}
+}
+
+// A browser that only somebody else has signed in on is a new one for a person's
+// own checks too: a right password there is right, and a wrong one counts on the
+// new browsers' record.
+func TestSomebodyElsesBrowserIsNewForOnesOwnChecks(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{})
+	alice, bob := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword), passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
+	c := localClient
+	c.Device = knownCookie(t, p.mem, bob)
+	pr := p.sessionPrincipal(t, alice, time.Now())
+	if _, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(wrongPassword)); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("alice's wrong password = %v, want ErrInvalidCredentials", err)
+	}
+	requireNewBrowsersFailure(t, p, "alice@home", c.Device)
+	is, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+	if err != nil {
+		t.Fatalf("alice's right password on bob's browser = %v, want her stepped up", err)
+	}
+	requireOtherBrowser(t, p.mem, c.Device, is.DeviceCookie)
+}
+
 // anyBrowser is a store that answers every token with one browser, as one that
 // compares hashes loosely would.
 type anyBrowser struct {
