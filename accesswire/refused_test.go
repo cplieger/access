@@ -217,6 +217,7 @@ func TestRefused(t *testing.T) {
 				r.Header.Set(onlyRequestHeader, c.method+" /api"+c.path)
 			}
 			f.audits, guard.last = nil, nil
+			before := len(f.logs.String())
 			rec := httptest.NewRecorder()
 			api.ServeHTTP(rec, r)
 			if env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes()); rec.Code != c.status || env.Code != c.code {
@@ -224,6 +225,19 @@ func TestRefused(t *testing.T) {
 			}
 			if len(f.audits) != len(c.want) {
 				t.Fatalf("Config.Audit got %d events, want %d: %+v", len(f.audits), len(c.want), f.audits)
+			}
+			lines := f.logs.String()[before:]
+			if n := strings.Count(lines, "msg=auth."); n != len(c.want) {
+				t.Errorf("%d lines for %d events:\n%s", n, len(c.want), lines)
+			}
+			for _, e := range c.want {
+				name := "auth.request.forbidden"
+				if e == anonymous {
+					name = "auth.request.refused"
+				}
+				if !strings.Contains(lines, "level=INFO msg="+name+" reason="+e.Reason+" ") || !strings.Contains(lines, "client_ip="+clientIP) || !strings.Contains(lines, "route=") {
+					t.Errorf("the log says %s, want %s with reason %s, the address and the route", lines, name, e.Reason)
+				}
 			}
 			for i, a := range f.audits {
 				if a.event != c.want[i] || a.req == nil || a.req != guard.last {
