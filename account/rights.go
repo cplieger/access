@@ -58,6 +58,19 @@ func validRightName(name string) bool {
 	return true
 }
 
+// fillCommon gives r, which the app lists, what common says of it. The tick for API
+// keys names the security log in an app of one person, also behind a sentence of the
+// app's own.
+func fillCommon(r *Right, common Right, onePerson bool) {
+	if onePerson && r.Name == access.RightAPIKeys {
+		common.Allows = keysAlone
+		if r.Allows != "" {
+			r.Allows += " Read the security log."
+		}
+	}
+	r.Label, r.Allows, r.Warning = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning
+}
+
 // completeRights is New's check of Config.Rights, each common one filled in:
 // a name outside the grammar or listed twice, a common right with a label of
 // its own, and an app's own right without a label or a sentence, or with a
@@ -76,14 +89,7 @@ func completeRights(list []Right, onePerson bool) ([]Right, error) {
 		case c >= 0 && r.Label != "":
 			return nil, refuse("has a label of its own; it means the same in every app, so leave Label empty")
 		case c >= 0:
-			common := commonRights[c]
-			if onePerson && r.Name == access.RightAPIKeys {
-				common.Allows = keysAlone
-				if r.Allows != "" {
-					r.Allows += " Read the security log."
-				}
-			}
-			r.Label, r.Allows, r.Warning = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning
+			fillCommon(r, commonRights[c], onePerson)
 		case r.Label == "" || r.Allows == "":
 			return nil, refuse("needs a Label and an Allows sentence")
 		case slices.ContainsFunc(commonRights, func(c Right) bool { return c.Label == r.Label }):
