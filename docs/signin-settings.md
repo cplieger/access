@@ -44,7 +44,7 @@ accounts, err := account.New(ctx, account.Config{
 	// ...
 })
 
-adapter, err := set.Adapter(accounts) // for the Adapters of your table
+adapter, err := set.Adapter(accounts, own) // for the Adapters of your table; own is your app's own settingsapi.Set, if it has one
 ```
 
 - **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor`, `OwnerPasswordsOnly` and `Mail`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
@@ -52,6 +52,7 @@ adapter, err := set.Adapter(accounts) // for the Adapters of your table
 - **`Pages`** names your pages for the links in a mail, one for a new password and one for an invitation: a path, and what stands before the secret behind the `#`. An app for one person leaves `Invitation` empty. An app that leaves `Pages` out has no section for a mail server, so nobody switches on what cannot work. With it, `Mailer` in `account.Config` is `set.Mailer()`, and `Adapter` refuses an app that forgot it. `Sealer` seals the password of the mail server in the file, with a key your app keeps for good. Call `set.Shutdown` when your app stops, and append `set.Conditions()` to your conditions. `set.Secrets()` has the password of the mail server for what filters your log.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
+- **`Adapter`** answers for your app's own settings too. Give it your `settingsapi.Set` in place of calling `settingsapi.Adapter` yourself: a table takes one adapter of that package.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
 
 A file that you close and open again needs `stop` in between and `Open` afterwards.

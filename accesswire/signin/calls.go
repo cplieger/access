@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -77,8 +78,9 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 // Adapter answers the calls, for the Adapters of the app's table: signin.address,
 // signin.factors, signin.stay and, with [Config.Pages], signin.mail, each to read, to
 // save and to check a save before it, and signin.mail.test. An owner saves, in a session of their own, after a recent full
-// sign-in.
-func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
+// sign-in. others are the app's own sets of settings: a table takes one adapter of
+// [settingsapi] alone, so this one answers for them too.
+func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
 	save := httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn}
@@ -102,7 +104,7 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
 		})
 	}
-	a, err := settingsapi.Adapter(settingsapi.Set{
+	a, err := settingsapi.Adapter(append([]settingsapi.Set{{
 		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
 		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
@@ -119,7 +121,7 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 			return ok && p.May(right)
 		},
 		Rows: append(rows, s.cfg.Rows...),
-	})
+	}}, others...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +129,7 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 		c.testRow(a, save)
 	}
 	for i := range a.Endpoints {
-		if e := &a.Endpoints[i]; e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
+		if e := &a.Endpoints[i]; strings.HasPrefix(e.Name, name+".") && e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
 			return nil, fmt.Errorf("signin: %s asks for the right %q; an owner alone saves on this page, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
 		}
 	}

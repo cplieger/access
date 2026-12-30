@@ -114,17 +114,21 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
+	w.api = must(w.table(must(w.set.Adapter(w.accounts))))
+	return w
+}
+
+// table is the app's API with every row of adapter.
+func (w *world) table(adapter *httpwire.Adapter) (*httpwire.API, error) {
 	guard := must(accesswire.New(accesswire.Config{Accounts: w.accounts}))
-	adapter := must(w.set.Adapter(w.accounts))
 	var mount []string
 	for i := range adapter.Endpoints {
 		mount = append(mount, adapter.Endpoints[i].Name)
 	}
-	w.api = must(httpwire.New(&httpwire.Table{
+	return httpwire.New(&httpwire.Table{
 		Prefix: "/api", Catalog: must(httpwire.NewCatalog(accesswire.Specs())), Schemes: guard.Schemes(), Adapters: []httpwire.AdapterUse{{Adapter: adapter, Mount: mount}},
 	}, nil, httpwire.WithGuard(noticing{guard, w}), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(must(httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{}))),
-		httpwire.WithSealer(sealed.New([32]byte{7})), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() })))
-	return w
+		httpwire.WithSealer(sealed.New([32]byte{7})), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
 }
 
 // setUp is newWorld after a first setup from the page at.
