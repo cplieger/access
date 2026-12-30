@@ -110,8 +110,9 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // refusal answers before existence and writes nothing. A new owner's dormant
 // temporary password is withdrawn; an ex-owner now a dormant user loses its
 // sessions of a local method and its pending sign-ins. Under
-// Rules.OwnerPasswordsOnly an ex-owner's password rests from then on, so see
-// first that they have a passkey or a link.
+// Rules.OwnerPasswordsOnly, as under a single sign-on mode, an ex-owner's password
+// rests from then on, which can leave them no way in: say so before it, and give
+// them a passkey, a link or a temporary password.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {

@@ -1,7 +1,10 @@
 import type { Settled } from "./client.js";
 
-/** Half of the shortest time without use that an app can set. */
-const BEAT = 30_000;
+/**
+ * The shortest time without use that an app can set is a minute, and the server writes a use once
+ * half of it has gone since the last one: so the second report after a use is always in time.
+ */
+const BEAT = 20_000;
 
 type Report = (signal: AbortSignal) => Promise<Settled<void>>;
 
@@ -13,9 +16,14 @@ interface Presence {
   readonly stop: () => void;
 }
 
+/** An answer of the server that says no, and not that it is busy or away. */
+const isRefusal = (res: Settled<void>): boolean =>
+  !res.ok && res.status >= 400 && res.status < 500 && res.status !== 429;
+
 /**
- * Calls report every half minute while the page can be seen, so that nobody who reads it is signed
- * out. A hidden page reports nothing and may run out. Outside a page it does nothing.
+ * Calls report every 20 seconds while the page can be seen, and at once when it is shown again, so
+ * that nobody who reads it is signed out. A hidden page reports nothing and may run out. Outside a
+ * page it does nothing.
  */
 export function createPresence(report: Report): Presence {
   let watching: AbortController | undefined;
@@ -29,11 +37,18 @@ export function createPresence(report: Report): Presence {
     watching = undefined;
     pause();
   };
+  let refused = 0; // in a row
   const beat = (): void => {
     const mine = watching;
     void report(AbortSignal.timeout(BEAT)).then((res) => {
-      if (!res.ok && res.status === 401 && watching === mine) {
-        stop(); // signed out, and the app hears it from its own calls
+      if (watching !== mine) {
+        return;
+      }
+      refused = isRefusal(res) ? refused + 1 : 0;
+      // A single one can be a cookie that changed under way. After two the person is signed out, which
+      // the app hears from its own calls, or the app does not serve this route.
+      if (refused > 1) {
+        stop();
       }
     });
   };
@@ -44,15 +59,22 @@ export function createPresence(report: Report): Presence {
         return;
       }
       watching = new AbortController();
+      refused = 0;
+      const run = (): void => {
+        timer ??= setInterval(beat, BEAT);
+      };
       const look = (): void => {
         if (document.visibilityState !== "visible") {
           pause();
-        } else {
-          timer ??= setInterval(beat, BEAT);
+        } else if (timer === undefined) {
+          run();
+          beat();
         }
       };
       document.addEventListener("visibilitychange", look, { signal: watching.signal });
-      look();
+      if (document.visibilityState === "visible") {
+        run(); // the me() before it was a use already
+      }
     },
     stop,
   };
