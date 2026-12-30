@@ -19,7 +19,7 @@ The secret alone goes to the standard output, and every other word to the error 
 | `reset-second-factor <user>` | Somebody lost their authenticator app or their recovery code, and still has their password. |
 | `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
-| `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. `none` takes the address away. |
+| `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. |
 
 `temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
 

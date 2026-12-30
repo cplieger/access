@@ -4,18 +4,25 @@ The package `accesswire/signin` gives your app a page "Sign-in" in its settings:
 
 ## What a person does
 
-Somebody sets your app up at `https://notes.example.org`. That name is saved as the app's address together with their account, and they type nothing. Passkeys belong to it from then on.
+Somebody sets your app up at `https://notes.example.org`, a name [it answers to by then](#the-first-start). That name is saved as the app's address together with their account, and they type nothing. Passkeys belong to it from then on.
 
 Months later the app moves to `https://pages.example.net`. An owner adds the new name to the other names the app answers to, opens the app there, and presses "Make this the app's address". The page says first how many passkeys stop. The old name still works, until an owner removes it.
 
 An app that was set up at home by a number has no address. It works with a password and an authenticator app, and has no passkeys until it gets one.
+
+## The first start
+
+A new app has no list of names yet, and the gate of [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) refuses a name that is not on the list. Two ways lead to an address:
+
+- **By a number at home.** Somebody opens your app's own HTTPS port, such as `https://192.168.1.20:8443`, and sets it up there. Then they add the name to the other names, and the proxy to your app's trusted proxies. They open the app by the name and make it the address.
+- **By a command on the server,** for an app that only its proxy reaches: `set-address https://notes.example.org`, before anybody has set it up ([Commands on the server](server-commands.md)). The setup at that name asks for the setup token.
 
 ## Add it to your app
 
 ```go
 set, err := signin.New(signin.Config{
 	App: "notes", Title: "Notes", ReadRight: "settings",
-	Rules: account.Rules{KeyPrefix: "notes_"}, // what your app decides by itself
+	Rules: account.Rules{KeyPrefix: "notes_", SetupTokenRequired: locality.TokenRequired}, // what your app decides by itself
 	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
 })
 // The settings lie in the file of the accounts: one save writes both.
@@ -37,7 +44,7 @@ accounts, err := account.New(ctx, account.Config{
 adapter, err := set.Adapter(accounts) // for the Adapters of your table
 ```
 
-- **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page.
+- **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
