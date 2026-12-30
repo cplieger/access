@@ -174,10 +174,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nil, err
 			}
 			reenabled = cleared
-			if r.passwordRests(u) {
-				return nil, refuse(ErrInvalidCredentials)
-			}
-			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
+			return u, requirePassword(ctx, tx, &r.Rules, u)
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
 			if !a.viaTemporary {

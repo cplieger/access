@@ -111,6 +111,15 @@ func requireLocal(ctx context.Context, tx Tx, u *access.User, refusal error) err
 	return nil
 }
 
+// requirePassword is requireLocal for a sign-in by password, which refuses one
+// that rests under r too: each is ErrInvalidCredentials.
+func requirePassword(ctx context.Context, tx Tx, r *Rules, u *access.User) error {
+	if r.passwordRests(u) {
+		return refuse(ErrInvalidCredentials)
+	}
+	return requireLocal(ctx, tx, u, ErrInvalidCredentials)
+}
+
 // localAllowed is requireLocal read from the store before an operation
 // spends a limiter slot or a ceremony on a refusal its Update would give.
 func (s *Service) localAllowed(ctx context.Context, u *access.User) error {
