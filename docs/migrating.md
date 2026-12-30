@@ -22,6 +22,10 @@ No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the
 5. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). A new app admits them again. After a return to an older state of the accounts, replace the trust root.
 6. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
 
+## No setting comes from the environment
+
+No code changes. Rules 4.5 and 7.7 of the security standard no longer let a variable or a file fill in a setting at the first start, the trusted proxies and the host allowlist among them. An app that did so takes it out and says in its release note what a person enters instead. A new app is opened by its IP address, and its first owner saves its name and its proxy there.
+
 ## A call of your own can belong to the first setup
 
 Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code that a command on the server prints, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
