@@ -10,7 +10,8 @@ import (
 // alone, as tx holds it: linked, no owner, and with no password and no passkey
 // of its own. It stays so while the app has no provider, or whoever was switched
 // off there could make themselves a way in on the day it goes. Its person adds
-// none (requireOwnMethods); a temporary password from an admin makes it a local one.
+// none (requireOwnMethods), and an admin's button gives them no password while the
+// app has a provider; a temporary password from the server makes it a local one.
 func managedIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
 	if u.OIDC.IsZero() || isOwner(u) || !u.PasswordHash.IsZero() {
 		return false, nil
