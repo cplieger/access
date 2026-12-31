@@ -48,7 +48,8 @@ type Service struct {
 	// most one holds the account's lock, keyed by its failure-record name
 	// (the user's ID, or a typed name no user holds), from admission
 	// through its success Update.
-	names *keylock.Set[string]
+	names  *keylock.Set[string]
+	guests guests
 	// steps orders the steps of one pending sign-in: a step holds its
 	// ticket's lock from its read of the ticket until its answer is settled
 	// in the cache.

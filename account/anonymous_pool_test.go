@@ -1,8 +1,11 @@
 package account_test
 
 import (
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -76,6 +79,122 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 	}
 	if n := p.counted.anonymous.Load(); n < 2 {
 		t.Errorf("anonymous permits = %d, want carol's and alice's counted attempts in the anonymous share", n)
+	}
+}
+
+// TestOneNameTakesOnePlace: while a new browser's try on a name runs, one more waits a
+// second for it, without a permit and without a read, and a third is busy at once, however
+// the name is spelled and whether anybody has it. Another name's new browser signs in
+// meanwhile, with one place of the share left.
+func TestOneNameTakesOnePlace(t *testing.T) {
+	t.Parallel()
+	for name, spelled := range map[string]string{"alice@home": "ALICE@home", "nobody@home": "nobody@HOME"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				fs, goOn := newFaultStore(), make(chan struct{})
+				var first atomic.Bool
+				budget, err := access.NewHashBudget(3 * access.HashCost(fastParams)) // two for new browsers
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := newPW(t, pwOptions{budget: budget, wait: time.Millisecond, store: fs, hooks: account.Hooks{BeforeVerify: func(context.Context) {
+					if first.CompareAndSwap(false, true) {
+						<-goOn
+					}
+				}}})
+				for _, has := range []string{"alice@home", "bob@home"} {
+					passwordUser(t, p.mem, p.hasher, has, goodPassword)
+				}
+				from := 0
+				try := func(ctx context.Context, name, password string) <-chan error {
+					from++
+					c, ended := clientAt(from), make(chan error, 1)
+					go func() {
+						_, err := p.login(ctx, c, name, password)
+						ended <- err
+					}()
+					synctest.Wait()
+					return ended
+				}
+				runs := try(t.Context(), name, wrongPassword)
+				before, at := len(fs.recorded()), time.Now()
+				waits := try(t.Context(), spelled, wrongPassword)
+				if err := <-try(t.Context(), name, wrongPassword); !errors.Is(err, access.ErrHashBusy) || time.Since(at) != 0 {
+					t.Errorf("a third try = %v after %v, want access.ErrHashBusy at once", err, time.Since(at))
+				}
+				if n := len(fs.recorded()) - before; n != 0 {
+					t.Errorf("the tries behind the first made %d store calls, want none", n)
+				}
+				if err := <-try(t.Context(), "bob@home", goodPassword); err != nil {
+					t.Errorf("another name meanwhile = %v, want a sign-in", err)
+				}
+				if err := <-waits; !errors.Is(err, access.ErrHashBusy) || errors.Is(err, context.DeadlineExceeded) || time.Since(at) != time.Second {
+					t.Errorf("the second try = %v after %v, want access.ErrHashBusy after a second", err, time.Since(at))
+				}
+				gone, leave := context.WithCancel(t.Context())
+				waits = try(gone, name, wrongPassword)
+				leave()
+				if err := <-waits; !errors.Is(err, access.ErrHashBusy) || !errors.Is(err, context.Canceled) {
+					t.Errorf("a try whose client left = %v, want access.ErrHashBusy and context.Canceled", err)
+				}
+				waits = try(t.Context(), spelled, wrongPassword)
+				close(goOn)
+				for what, ended := range map[string]<-chan error{"the first try": runs, "the one that waited for it": waits} {
+					if err := <-ended; !errors.Is(err, account.ErrInvalidCredentials) {
+						t.Errorf("%s = %v, want ErrInvalidCredentials", what, err)
+					}
+				}
+				release := fillAnonymous(t, p.hasher)
+				if err := <-try(t.Context(), name, wrongPassword); !errors.Is(err, access.ErrHashBusy) {
+					t.Errorf("with the share full = %v, want access.ErrHashBusy", err)
+				}
+				release()
+				if err := <-try(t.Context(), name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Errorf("after that = %v, want ErrInvalidCredentials: the busy try kept the name", err)
+				}
+				if n := account.GuestNames(p.svc); n != 0 {
+					t.Errorf("%d names are kept after their tries, want none", n)
+				}
+			})
+		})
+	}
+}
+
+// TestKnownBrowserBehindAFullAddress: people at home share one address. Once somebody there
+// has filled its window, a browser that an account knows still signs in to it, with both
+// steps, and to no other account. Its own wrong passwords fill nobody's window.
+func TestKnownBrowserBehindAFullAddress(t *testing.T) {
+	t.Parallel()
+	home := clientAt(1)
+	f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.IP = ratelimit.Rate{Limit: 3, Window: time.Hour} }})
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	secret := sealTOTP(t, f.mem, f.sealer, alice)
+	known := home
+	known.Device = knownCookie(t, f.mem, alice)
+	for range 3 {
+		if _, err := f.step1(t.Context(), known, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("the known browser's wrong password = %v, want ErrInvalidCredentials", err)
+		}
+	}
+	for i := range 3 {
+		if _, err := f.step1(t.Context(), home, "bob@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("try %d of a new browser at that address = %v, want ErrInvalidCredentials", i, err)
+		}
+	}
+	for what, try := range map[string]struct {
+		c    account.Client
+		name string
+	}{"a new browser": {home, "alice@home"}, "the known browser with another name": {known, "bob@home"}} {
+		if _, err := f.step1(t.Context(), try.c, try.name, goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Errorf("%s behind the full address = %v, want ratelimit.ErrRefused", what, err)
+		}
+	}
+	out, err := f.step1(t.Context(), known, "alice@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	if in, err := f.svc.SignInWithCode(t.Context(), known, ticket, codeAt(secret, f.now())); err != nil || in.SignedIn.User == nil {
+		t.Errorf("its code = %v, want alice signed in", err)
 	}
 }
 

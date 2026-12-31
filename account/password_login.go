@@ -10,16 +10,18 @@ import (
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
 // docs/configuration.md "Rate limiter" gives. A full window of its address ends
-// it before anything is read. Then a known browser (knownBrowser) is keyed on
-// its user without reading the typed name; any other request goes on as a new
-// one, its cookie set aside, through the anonymous hash permit and the name's
-// one user read. A full account window is masked (rule 1.7). It answers the
-// user's ID, 0 for none, the known browser that backs a protected compare
-// (backing nothing for a new one), and a new one's anonymous permit, which the
-// caller releases.
+// it before anything is read, but for a cookie of a known browser, whose tries
+// count nowhere but on itself. Such a browser (knownBrowser) is keyed on its user
+// without reading the typed name; any other request goes on as a new
+// one, its cookie set aside, through the anonymous hash permit, which one try on a
+// name holds at a time (newBrowserPermit), and the name's one user read. A full
+// account window is masked (rule 1.7). It answers the user's ID, 0 for none, the
+// known browser that backs a protected compare (backing nothing for a new one), and
+// a new one's anonymous permit, which the caller releases.
 func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
 	ip := ratelimit.IPKey(c.IP())
-	if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
+	ipErr := s.limiter.CheckIP(ip)
+	if ipErr != nil && c.Device.IsZero() {
 		return nil, 0, nil, nil, ipErr
 	}
 	browser, err := s.knownBrowser(ctx, c, canonical)
@@ -27,9 +29,12 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (
 		return nil, 0, nil, nil, err
 	}
 	u := browser.user
+	if u == nil && ipErr != nil {
+		return nil, 0, nil, nil, ipErr
+	}
 	var held hashPermit
 	if u == nil {
-		if held, err = s.hashes.anonymous(ctx); err != nil {
+		if held, err = s.newBrowserPermit(ctx, canonical); err != nil {
 			return nil, 0, nil, nil, err
 		}
 		defer func() {
