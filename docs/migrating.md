@@ -20,6 +20,13 @@ A temporary password asks for a recovery code its person still has, also while n
 
 `address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
 
+## A page keeps the account it was made for
+
+A later `me()` of the browser client no longer changes the account that the page writes for. When somebody signed in from another tab and the page read who is there once more, a form that still showed the person before saved into the new account.
+
+1. **Take the code `account_mismatch` from `me()` too,** as you do from a write: load the page again. It comes with no data, and `status` is that of the answer, 200. A sign-in and a sign-out through the client change the account as before, and after a sign-out the next `me()` names one again.
+2. **A detour of your own** that reads past `me()` for this reason can go.
+
 ## The password and a code confirm somebody in full
 
 Whoever has a password and an authenticator app, and neither a passkey nor single sign-on, had no way to a recent full sign-in but to sign out and in again.
