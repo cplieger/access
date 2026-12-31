@@ -312,9 +312,9 @@ func (l *Limiter) Known(browser string) bool {
 }
 
 // CheckIP refuses with *RefusedError when ip's failure window is full, and
-// reserves nothing: a sign-in calls it before it reads the store for the
-// typed name, so a client the IP dimension refuses costs no store read.
-// The Attempt that follows checks the window again.
+// reserves nothing: a sign-in calls it before it reads the store, so a client the IP
+// dimension refuses costs no store read but for a device cookie it sends. The Attempt
+// that follows checks the window again.
 func (l *Limiter) CheckIP(ip IP) error {
 	l.warnUnknown(ip)
 	l.mu.Lock()

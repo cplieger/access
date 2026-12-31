@@ -73,7 +73,8 @@ func (g *guests) join(name ratelimit.Account) (*guest, bool) {
 func (g *guests) quit(name ratelimit.Account, at *guest) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if at.tries--; at.tries == 0 {
+	at.tries--
+	if at.tries == 0 {
 		delete(g.at, name)
 	}
 }
