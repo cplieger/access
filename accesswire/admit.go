@@ -17,8 +17,8 @@ import (
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; the setup code alone on a [SetupAccess] row; else access's gate, whose class follows the kinds the row
-// takes, then auth_key_required for a session the row does not take, and the recent sign-in the row's RecentAuth asks
-// of all but a key. It admits session:<ID> and key:<ID> and refuses any other
+// takes, then auth_key_required for a session the row does not take, auth_https_required for a key sent in clear to a
+// row that takes a secret, and the recent sign-in the row's RecentAuth asks of all but a key. It admits session:<ID> and key:<ID> and refuses any other
 // principal (access.Config.Bypass's included) with the gate's code or else
 // auth_forbidden; a refused session's Account-Hint is named but on Unknown's
 // accounts_unavailable. A later refusal leaves a key's use recorded.
@@ -43,7 +43,7 @@ func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds boo
 	// again itself, a few times.
 	var out httpwire.Admission
 	for tries, ended := 3, true; ended && tries > 0; tries-- {
-		out, ended = g.admit(&admission{r: r, row: row, recent: a.RecentAuth}, holds)
+		out, ended = g.admit(&admission{r: r, row: row, recent: a.RecentAuth, secret: a.TakesSecret}, holds)
 	}
 	return out
 }
@@ -126,6 +126,7 @@ type admission struct {
 	admitted httpwire.Principal
 	row      policy.Row
 	recent   httpwire.Recency
+	secret   bool // the row's request can hold a secret
 }
 
 type admissionKey struct{}
@@ -218,6 +219,8 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 		return access.NewError(access.CodeForbidden, "", nil), true
 	case k != key && !row.Sessions:
 		return access.NewError(access.CodeKeyRequired, "", nil), true
+	case k == key && ad.secret && !p.Secure:
+		return access.ErrorFor(access.ErrSecretNeedsHTTPS)
 	case ad.recent == 0 || k == key:
 		return access.Error{}, false
 	}

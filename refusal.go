@@ -252,8 +252,9 @@ func NewError(code errcode.Code, reason string, err error) Error {
 // ErrorFor maps an error [Authenticator.Authenticate], [Authenticator.Hold],
 // [RequireRecentAuth] or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
 // so the answer names no stored state, except for [ErrRecentAuthRequired] the
-// reason the refusal carries, key_manages for [ErrKeyNeedsHTTPS], and old_cookie for a session that ended because
-// a cookie it had before came back: the person is to hear of that. It reports false for any other error.
+// reason the refusal carries, key_manages for [ErrKeyNeedsHTTPS], secret_in_clear for
+// [ErrSecretNeedsHTTPS], and old_cookie for a session that ended because a cookie it had
+// before came back: the person is to hear of that. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -271,6 +272,11 @@ func ErrorFor(err error) (Error, bool) {
 		if errors.Is(err, ErrKeyNeedsHTTPS) {
 			e := NewError(code, failreason.KeyManages, err)
 			e.Detail = "An API key that may manage people or API keys works over HTTPS alone. This one was sent in clear: make a new one, and delete it."
+			return e, true
+		}
+		if errors.Is(err, ErrSecretNeedsHTTPS) {
+			e := NewError(code, failreason.SecretInClear, err)
+			e.Detail = "This call can carry a password or another secret, so it works over HTTPS alone. If one was sent, it has crossed the network in clear: change it."
 			return e, true
 		}
 	default:

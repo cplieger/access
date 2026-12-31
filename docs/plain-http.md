@@ -29,6 +29,7 @@ A request is taken then when all of this holds:
 - It comes straight from a machine of the home network ([Local clients](configuration.md#local-clients)), not through a proxy and not from the internet.
 - It carries the key as `Authorization: Bearer`, and none of your app's cookies.
 - The key may manage neither people nor API keys. One with `users` or `api_keys` gets 403 `auth_https_required` with the reason `key_manages`. It has crossed the network in clear by then, so tell its owner to make a new one and to delete it.
+- The call takes no secret. On a row of your [httpwire table](accesswire.md) whose request can hold one, such as a provider's password, the key gets 403 `auth_https_required` with the reason `secret_in_clear`. httpwire finds such a row by its types. Set `Access.TakesSecret` by hand where no type shows the secret, as in an upload or a plain string.
 
 The key can do what it can do over HTTPS on your app's own calls, reading and writing. `Principal.Secure` is false, so nothing about accounts, sign-ins and keys answers it but `authKeySelf`, which says what the key may do.
 

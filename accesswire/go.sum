@@ -10,6 +10,7 @@ github.com/cplieger/go/httpserver/v3 v3.0.0-dev.92 h1:O1GztjaekdlYIgiktRrQDcd2rH
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.92/go.mod h1:Q7li94JPnpLAn74VRPT2ZHeWyuqLQj9vk5+piDaRWB4=
 github.com/cplieger/go/httpwire v1.0.0-dev.129 h1:QM0st3lmOdqrsVotjZ/MmEsHGDh5NbmMzeEkfJAtNus=
 github.com/cplieger/go/httpwire v1.0.0-dev.129/go.mod h1:i54fjtV4TKJMxf+E0qxFsQJXPTXwe28YioHzcMrAjaM=
+github.com/cplieger/go/httpwire v1.0.0-dev.133/go.mod h1:i54fjtV4TKJMxf+E0qxFsQJXPTXwe28YioHzcMrAjaM=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4 h1:mhhQ31OTDZ/XhY/z+pepKWC8QNLAUsvLiO3VBbFcNPw=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4/go.mod h1:6kvFtOfgxOIicJN5KVXHPhiNZkIGzOVCkYhJaFJkPAc=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.23 h1:sB2w5KeDvwTjzhYs677oneEQzBjUVU3vROeDn6e6SXM=

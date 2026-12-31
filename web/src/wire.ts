@@ -1939,6 +1939,7 @@ export const REASONS = [
   "full_sign_in",
   "old_cookie",
   "key_manages",
+  "secret_in_clear",
   "too_short",
   "too_long",
   "contains_username",

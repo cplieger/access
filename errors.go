@@ -45,6 +45,10 @@ var (
 	// ErrKeyNeedsHTTPS is the ErrHTTPSRequired of an API key that may manage people or
 	// API keys, sent in clear where another key would do.
 	ErrKeyNeedsHTTPS = fmt.Errorf("%w: this API key may manage people or API keys", ErrHTTPSRequired)
+	// ErrSecretNeedsHTTPS is the ErrHTTPSRequired of an API key sent in clear for a call
+	// that can carry a secret. accesswire's guard answers it by itself; an app that reads
+	// its calls in another way answers it on such a call.
+	ErrSecretNeedsHTTPS = fmt.Errorf("%w: this call can carry a secret", ErrHTTPSRequired)
 	// ErrMixedCredentials refuses a request carrying more than one
 	// credential, a session cookie beside a Bearer credential or two
 	// Authorization lines, whose principal would be ambiguous:

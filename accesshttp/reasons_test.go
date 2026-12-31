@@ -35,7 +35,7 @@ var wantOwnReasons = []string{
 	// Proofs and second factors.
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
-	"full_sign_in", "old_cookie", "key_manages",
+	"full_sign_in", "old_cookie", "key_manages", "secret_in_clear",
 }
 
 // wireReasons is every Reason classify gives for the fixed-reason
@@ -47,7 +47,7 @@ func wireReasons(t *testing.T) []string {
 		access.ErrMixedCredentials,
 		access.RequireRecentFullAuth(access.Principal{Secure: true}, time.Minute, time.Now()),
 		failreason.Wrap(fmt.Errorf("%w: %w", access.ErrUnauthenticated, access.ErrSessionNotFound), failreason.OldCookie),
-		access.ErrKeyNeedsHTTPS,
+		access.ErrKeyNeedsHTTPS, access.ErrSecretNeedsHTTPS,
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {
@@ -174,11 +174,12 @@ func TestReasonTable(t *testing.T) {
 	})
 }
 
-// appReasons is each reason only an app's own route answers, with the
-// account error that route maps to it: an app's settings save answers
-// CheckSecondFactorReady's refusal.
+// appReasons is each reason only an app's own route answers, with the error that route
+// maps to it: an app's settings save answers CheckSecondFactorReady's refusal, and a call
+// that takes a secret the guard's.
 var appReasons = map[string]error{
 	ReasonEnableWithoutSecondFactor: account.ErrEnableWithoutSecondFactor,
+	ReasonSecretInClear:             access.ErrSecretNeedsHTTPS,
 }
 
 // TestEveryReasonHasAProducer checks that every Reasons value has a

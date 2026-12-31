@@ -54,6 +54,10 @@ const (
 	// so it works over HTTPS alone, where another key works over plain HTTP at home
 	// (access.Config.PlainKeys). It was sent in clear: say that a new one is due.
 	ReasonKeyManages = failreason.KeyManages
+	// ReasonSecretInClear is auth_https_required on a row of the app's own, by the guard of
+	// accesswire: the call can carry a secret, so an API key makes it over HTTPS alone. If
+	// it did, the secret was sent in clear: say that it has to be changed.
+	ReasonSecretInClear = failreason.SecretInClear
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -65,7 +69,7 @@ var ownReasons = []string{
 	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie, ReasonKeyManages,
+	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie, ReasonKeyManages, ReasonSecretInClear,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which

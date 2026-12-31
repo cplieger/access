@@ -62,6 +62,7 @@ type setup struct {
 	bypass        bool                   // the Authenticator's bypass hook answers true
 	defaultLogger bool                   // Config.Logger is nil
 	forwarded     bool                   // the client resolver takes X-Forwarded-For from any peer
+	plainKeys     bool                   // access.Config.PlainKeys takes every client
 	maxHolds      int                    // access.Config.MaxHolds
 	store         accesstest.DirectStore // nil for a MemStore
 }
@@ -137,6 +138,9 @@ func newFixture(t *testing.T, s setup) *fixture {
 	}
 	if s.forwarded {
 		cfg.ClientAddr = forwardedClient
+	}
+	if s.plainKeys {
+		cfg.PlainKeys = func(access.ClientAddr) bool { return true }
 	}
 	var err error
 	if f.authn, err = access.New(f.store, cfg); err != nil {
