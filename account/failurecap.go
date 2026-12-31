@@ -203,14 +203,14 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	ok, needsRehash, err := permit.Verify(text, hash)
 	switch {
 	case errors.Is(err, access.ErrHashBusy):
-		a.res.Fail()
+		a.fail()
 		return err
 	case err != nil:
 		s.reportUnverifiable("access.password.hash_unknown", a.user.ID, err)
-		a.res.Fail()
+		a.fail()
 		return ErrInvalidCredentials
 	case !ok:
-		a.res.Fail()
+		a.fail()
 		return a.wrongPassword(lockedBefore)
 	}
 	a.verified, a.viaTemporary = hash, viaTemporary
@@ -224,18 +224,28 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	return nil
 }
 
+// fail settles a's reservation as a failure, in the account's window too unless its name
+// waits.
+func (a *passwordAttempt) fail() {
+	if a.waiting {
+		a.res.FailUncounted()
+		return
+	}
+	a.res.Fail()
+}
+
 // wrongPassword is a's answer for a password that did not verify:
 // ErrInvalidCredentials, carrying for the audit why no password could
 // verify when the account's window refused, the record was locked before or its name
 // waits.
 func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 	switch {
+	case a.waiting:
+		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountWaiting)
 	case a.res.Masked():
 		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountLimited)
 	case lockedBefore:
 		return failreason.Wrap(ErrInvalidCredentials, failreason.MethodLocked)
-	case a.waiting:
-		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountWaiting)
 	}
 	return ErrInvalidCredentials
 }
@@ -541,7 +551,7 @@ func resetFailures(ctx context.Context, tx Tx, t *tally, lockedAt time.Time) (re
 	case err != nil || !found:
 		return false, err
 	case rec.Locked && (lockedAt.IsZero() || !rec.LockedAt.Equal(lockedAt)):
-		rec.FailureRef, rec.Count = ref, 0
+		rec.FailureRef, rec.Count, rec.LastAt = ref, 0, time.Time{}
 		return false, tx.PutAuthFailure(ctx, rec)
 	}
 	return rec.Locked && !rec.Unreported, tx.DeleteAuthFailure(ctx, ref)

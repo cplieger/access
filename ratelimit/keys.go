@@ -46,6 +46,8 @@ type Account struct {
 	id int64
 	// user marks UserKey's and StepKey's keys, the only ones with known browsers.
 	user bool
+	// step marks StepKey's.
+	step bool
 }
 
 // UserKey returns the key of the user whose ID is id, for every attempt on
@@ -62,7 +64,14 @@ func UserKey(id int64) Account {
 // keep nobody from it. The user's known browsers are known on it too.
 func StepKey(id int64) Account {
 	key := binary.BigEndian.AppendUint64([]byte{flagStep}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
-	return Account{digest: sha256.Sum256(key), id: id, user: true}
+	return Account{digest: sha256.Sum256(key), id: id, user: true, step: true}
+}
+
+// StepNameKey is StepKey for somebody who is no user yet, such as an invited person who
+// sets up their second factor: of username's form in NameKey.
+func StepNameKey(username string) Account {
+	a := NameKey(username)
+	return Account{digest: sha256.Sum256(append([]byte{flagStepName}, a.digest[:]...))}
 }
 
 // NameKey returns the key of username when no user holds it: its
@@ -95,6 +104,7 @@ const (
 	flagIdentity
 	flagUser
 	flagStep
+	flagStepName
 )
 
 func accountOf(raw bool, key string) Account {

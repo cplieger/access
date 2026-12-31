@@ -249,4 +249,60 @@ func TestWhoSeesTheWait(t *testing.T) {
 	rec.Count, rec.Locked, rec.LockedAt = account.FailureCap, true, a.now()
 	storeFailure(t, a.mem, a.svc, rec, "alice@home")
 	seen(account.FailedTries{Method: access.MethodPassword, Count: account.FailureCap, Locked: true}, "once it is locked, which waits for nothing")
+	storeFailure(t, a.mem, a.svc, account.FailureCount{Method: access.MethodTOTP, Count: 20, LastAt: a.now()}, "alice@home")
+	page, err := a.svc.Activity(t.Context(), a.sessionPrincipal(t, a.alice, a.now()), account.ActivityFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tries := range page.FailedTries {
+		if !tries.WaitUntil.IsZero() {
+			t.Errorf("her page says %+v, want no wait: only a password waits", tries)
+		}
+	}
+}
+
+// TestTryingOnDuringTheWait takes nothing of the account's window, or its person would be
+// kept out for an hour after a wait of half a minute.
+func TestTryingOnDuringTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.DefaultConfig().Account }})
+	a.fail(t, "alice@home", 10)
+	for range 15 {
+		if a.looked(t, "alice@home", wrongPassword) {
+			t.Fatal("a try during the wait is looked at")
+		}
+	}
+	a.pass(30 * time.Second)
+	if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+		t.Errorf("the right password when the wait is over = %v (%q), want a session", err, failreason.Of(err))
+	}
+}
+
+// TestSomebodySignedInDuringTheWait confirms with their password all the same, also on a
+// browser that is not known any more.
+func TestSomebodySignedInDuringTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{})
+	a.fail(t, "alice@home", 12)
+	if _, err := a.svc.StepUpPassword(t.Context(), clientAt(1), a.sessionPrincipal(t, a.alice, a.now()), access.NewSecret(goodPassword), ""); err != nil {
+		t.Errorf("a step-up during the wait = %v, want it done", err)
+	}
+}
+
+// TestAnInvitedPersonDuringAnAttack sets up their second factor while strangers try
+// passwords on the address, which nobody has yet.
+func TestAnInvitedPersonDuringAnAttack(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, ruleOn, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour} }})
+	owner := mustOwner(t, f.mem, "root@home")
+	ticket := inviteDraft(t, f, f.invite(t, f.sessionPrincipal(t, owner, time.Now()), userRights))
+	for i := range 2 {
+		f.failN(t, clientAt(i), "newcomer@home", 1)
+	}
+	if _, err := f.login(t.Context(), clientAt(3), "newcomer@home", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
+		t.Fatalf("the fixture's window is not full: %v (%q)", err, failreason.Of(err))
+	}
+	if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {
+		t.Errorf("their second factor = %v, want an account", err)
+	}
 }

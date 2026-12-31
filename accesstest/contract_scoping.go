@@ -331,6 +331,12 @@ func (c *contract) failurePutGetDelete(t *testing.T) {
 	if got := present(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Errorf("a rolled-back DeleteAuthFailures left %v, want all four", got)
 	}
+	again := records[0]
+	again.Count, again.LastAt, again.Locked, again.LockedAt = 5, epoch.Add(2*time.Hour), true, epoch.Add(2*time.Hour)
+	check(t, "PutAuthFailure over a record", s.PutAuthFailure(ctx, again))
+	if got := presentFailures(t, s, []account.FailureCount{again}); !slices.Equal(got, []int{5}) {
+		t.Errorf("a record written again reads %v, want its new count and times", got)
+	}
 	if err := s.DeleteAuthFailures(ctx, "n1", []access.Method{access.MethodPassword, access.MethodRecoveryCode, access.MethodOIDC}); err != nil {
 		t.Fatalf("DeleteAuthFailures: %v", err)
 	}

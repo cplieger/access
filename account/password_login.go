@@ -19,7 +19,7 @@ import (
 // account window is masked (rule 1.7). It answers the user's ID, 0 for none, the
 // known browser that backs a protected compare (backing nothing for a new one), and
 // a new one's anonymous permit, which the caller releases.
-func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string, proof access.Secret) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
+func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string, in *Credentials) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
 	ip := ratelimit.IPKey(c.IP())
 	ipErr := s.limiter.CheckIP(ip)
 	if ipErr != nil && c.Device.IsZero() {
@@ -40,7 +40,7 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string, p
 	)
 	key := ratelimit.NameKey(canonical)
 	if u == nil {
-		if u, held, proved, err = s.newBrowserUser(ctx, ip, canonical, proof); err != nil {
+		if u, held, proved, err = s.newBrowserUser(ctx, ip, canonical, in); err != nil {
 			return nil, 0, nil, nil, err
 		}
 		defer func() {
@@ -63,11 +63,11 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string, p
 
 // newBrowserUser is who holds the typed name, nil for nobody, once a new browser has
 // brought the proof it may have to and has its permit, which the caller releases.
-func (s *Service) newBrowserUser(ctx context.Context, ip ratelimit.IP, canonical string, proof access.Secret) (u *access.User, held hashPermit, proved bool, err error) {
-	if proved, err = s.proved(ip, ratelimit.NameKey(canonical), proof); err != nil {
+func (s *Service) newBrowserUser(ctx context.Context, ip ratelimit.IP, canonical string, in *Credentials) (u *access.User, held hashPermit, proved bool, err error) {
+	if proved, err = s.proved(ip, ratelimit.NameKey(canonical), in.Proof); err != nil {
 		return nil, nil, false, err
 	}
-	permit, err := s.newBrowserPermit(ctx, canonical)
+	permit, err := s.newBrowserPermit(ctx, canonical, in.Password)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -176,7 +176,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (res *ratelimit.Reservation, err error) {
-				res, userID, known, anonymous, err = s.nameAttempt(ctx, c, canonical, in.Proof)
+				res, userID, known, anonymous, err = s.nameAttempt(ctx, c, canonical, &in)
 				return res, err
 			},
 		},

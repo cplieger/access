@@ -226,11 +226,12 @@ A password sign-in that the account's window refuses does not answer that refusa
 
 The reservation counts as a failure until it is settled, so an abandoned one still counts:
 
-- `Succeed` is for the step that completes a sign-in. It removes its own entries and, for a new browser, forgives the settled failures in the account's window. Attempts on that window still being checked stay counted, and other accounts' failures in the IP window stay.
+- `Succeed` is for the step that completes a sign-in. It removes its own entries and, for a new browser, forgives the settled failures in the account's window, and after a second step those of its passwords too. Attempts on that window still being checked stay counted, and other accounts' failures in the IP window stay.
 - `Fail` settles it as the failure it already counts.
+- `FailUncounted` is `Fail` that keeps no place in the account's window, for a try the account did not look at.
 - `Cancel` removes it without crediting a success, so the attempt neither counts nor forgives and earlier failures stay. It is for a refusal before the password was checked, and for a correct password that signed nobody in: a pending sign-in, a temporary password's replacement, or a refusal after it. A sign-in the SSO mode refuses settles with `Fail`, as a wrong password.
 
-Only the first of the three acts.
+Only the first of them acts.
 
 `Request` counts one request against the IP key's request window on each of these routes:
 
@@ -260,13 +261,13 @@ A sign-in keeps one answer to this, its first step's. `Reservation.Binding()` is
 
 From the tenth wrong password in a row by browsers the account does not know, each one doubles the time in which no further one is looked at: 30 seconds, a minute, two, and so on up to 12 hours. Whoever never stops gets about two tries a day, and the lock after 100 failures (`account.FailureCap`) comes after more than five weeks. Without the wait it would come after five hours.
 
-- **During the wait** a sign-in from such a browser answers as a wrong password, a right one too, after the same work. It counts nothing and makes the wait no longer. The audit event has the `Reason` `account_waiting`.
-- **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A temporary password from an admin works too, also when the account's `Account` window is full.
+- **During the wait** a sign-in from such a browser answers as a wrong password, a right one too, after the same work. It makes the wait no longer and takes nothing of the `Account` window. Only its address counts it as failed. The audit event has the `Reason` `account_waiting`.
+- **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A temporary password from an admin works too, also when the account's `Account` window is full, and it waits for no other try on the name. Tries on it are not counted meanwhile, since nobody guesses 64 random bits.
 - **It ends** with the next right password on a new browser, with a new password, or with a temporary one. A right password on a known browser does not end it: each of the person's own sign-ins would give the attacker ten tries more.
-- **A name that nobody has** waits in the same way.
+- **A name that nobody has** waits in the same way, until the next sweep of the failure records.
 - **An admin sees it** in the list of people (`password_tries` with `count` and `wait_until`), and its person in what happened on their account (`failed_tries` of `authActivity`). Under a refused sign-in your page can say to everybody: "Sure of your password? Try later, or ask your admin."
 
-The count stands in your store, so a restart ends no wait. When the clock has been set back, nobody waits.
+The count stands in your store, so a restart ends no wait of a person. When the clock has been set back, nobody waits.
 
 ### A task after three wrong passwords
 

@@ -82,6 +82,54 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 	}
 }
 
+// TestATemporaryPasswordHasItsOwnTurn: with one guess at a name running and one behind it,
+// a further guess is busy, and whoever was given a temporary password gets in.
+func TestATemporaryPasswordHasItsOwnTurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		goOn := make(chan struct{})
+		var first atomic.Bool
+		p := newPW(t, pwOptions{rules: func() account.Rules { return account.Rules{HTTPSOrigin: testHTTPSOrigin} }, hooks: account.Hooks{BeforeVerify: func(context.Context) {
+			if first.CompareAndSwap(false, true) {
+				<-goOn
+			}
+		}}})
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		issued, err := p.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		type answer struct {
+			err error
+			out account.LoginResult
+		}
+		from := 0
+		try := func(password string) <-chan answer {
+			from++
+			c, ended := clientAt(from), make(chan answer, 1)
+			go func() {
+				out, err := p.step1(t.Context(), c, "alice@home", password)
+				ended <- answer{err, out}
+			}()
+			synctest.Wait()
+			return ended
+		}
+		runs, waits := try(wrongPassword), try(wrongPassword)
+		if got := <-try(wrongPassword); !errors.Is(got.err, access.ErrHashBusy) {
+			t.Errorf("a third guess = %v, want access.ErrHashBusy", got.err)
+		}
+		given := try(issued.Password.Reveal())
+		close(goOn)
+		got := <-given
+		pending(t, got.out, got.err, account.NextSetCredential, access.MethodPassword)
+		for _, ended := range []<-chan answer{runs, waits} {
+			if got := <-ended; !errors.Is(got.err, account.ErrInvalidCredentials) {
+				t.Errorf("a guess = %v, want ErrInvalidCredentials", got.err)
+			}
+		}
+	})
+}
+
 // TestOneNameTakesOnePlace: while a new browser's try on a name runs, one more waits a
 // second for it, without a permit and without a read, and a third is busy at once, however
 // the name is spelled and whether anybody has it. Another name's new browser signs in

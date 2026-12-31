@@ -4,7 +4,7 @@ import (
 	"net/netip"
 )
 
-// Reservation is an admitted Attempt. Only the first of Succeed, Fail and
+// Reservation is an admitted Attempt. Only the first of Succeed, Fail, FailUncounted and
 // Cancel acts; every later call does nothing.
 type Reservation struct {
 	l       *Limiter
@@ -25,7 +25,8 @@ type Reservation struct {
 // Succeed is for the step that completes a sign-in: it removes this
 // reservation's own entries and forgives the settled failures in the
 // succeeding account's window, unless it is a known browser's. Attempts on
-// that window still being checked stay counted, and it never touches other
+// that window still being checked stay counted. A second step forgives the passwords
+// of its account too, which the first step only cancelled. It never touches other
 // accounts' failures in the IP window.
 // A masked reservation verified nothing, so it settles as Fail.
 func (r *Reservation) Succeed() {
@@ -37,6 +38,9 @@ func (r *Reservation) Succeed() {
 		r.removeOwn()
 		if r.inAccount() {
 			r.l.account.forgive(r.account, r.id)
+		}
+		if r.inAccount() && r.account.step { // the sign-in began with a password
+			r.l.account.forgive(UserKey(r.account.id), r.id)
 		}
 	})
 }
@@ -58,6 +62,19 @@ func (r *Reservation) Fail() {
 			r.l.app.fail(struct{}{}, r.id)
 		}
 	})
+}
+
+// FailUncounted settles the reservation as a failure of its address and typed name that the
+// account's window keeps no place for: the account did not look at it. Otherwise whoever
+// tries on while it looks at nothing would keep its person out for as long as the window is.
+func (r *Reservation) FailUncounted() {
+	r.l.mu.Lock()
+	if !r.settled && r.inAccount() {
+		r.l.account.remove(r.account, r.id)
+		r.account = Account{}
+	}
+	r.l.mu.Unlock()
+	r.Fail()
 }
 
 // Cancel removes this reservation's entries without crediting a success, so

@@ -377,7 +377,7 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 // known.
 func stepKey(u *access.User) ratelimit.Account {
 	if u.ID == 0 {
-		return ratelimit.NameKey(u.Username)
+		return ratelimit.StepNameKey(u.Username)
 	}
 	return ratelimit.StepKey(u.ID)
 }
