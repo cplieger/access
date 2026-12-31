@@ -106,6 +106,8 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 
 While `second_factor` is off, show every admin that the app belongs into the home network alone.
 
+**A stored value that this version does not take** is the condition `settings_invalid`, for example after an update that moved a limit. Add `settings.ConditionCodes()` of `sqlitestore` to your list of codes and what `set.Conditions(ctx)` answers to your status. It has your own sections too. The sign-in goes on: a name that is none is left out, and a switch that nobody can read counts as on.
+
 ## From the server
 
 A home whose router cannot reach its own public name never opens the app by its address. The command `set-address` saves it there ([Commands on the server](server-commands.md)):
