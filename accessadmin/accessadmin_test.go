@@ -391,6 +391,10 @@ func TestAProxy(t *testing.T) {
 				return nil, errcode.FieldErrors{{Path: "trusted_proxies[0]", Code: errcode.FieldPattern}}
 			case "172.20.0.1":
 				return nil, errcode.FieldErrors{{Path: "trusted_proxies[0]", Code: "reach_addresses_unread"}}
+			case "192.0.2.64":
+				return nil, errcode.FieldErrors{{Path: "trusted_proxies", Code: errcode.FieldRange}}
+			case "192.0.2.0/24":
+				return []errcode.Code{"reach_network_trusted"}, errors.New("reachapi: saved, and not in force yet")
 			case "172.20.0.0/24":
 				return []errcode.Code{"reach_network_trusted", "reach_gateway_trusted", "reach_something_new"}, nil
 			}
@@ -406,9 +410,11 @@ func TestAProxy(t *testing.T) {
 		says []string
 	}{
 		{[]string{"set-address", name, "--proxy", "172.20.0.5"}, 0, []string{"172.20.0.5", name}, []string{name + " now", "trusts the proxy 172.20.0.5 now."}},
-		{[]string{"set-address", "--proxy=172.20.0.0/24", name}, 0, []string{"172.20.0.0/24", name}, []string{"whole network", "app admin reset-reach.", "warns: reach_something_new."}},
+		{[]string{"set-address", "--proxy=172.20.0.0/24", name}, 0, []string{"172.20.0.0/24", name}, []string{"whole network", "app admin reset-reach, which", "warns: reach_something_new."}},
 		{[]string{"set-address", name, "--proxy", "0.0.0.0/0"}, 1, []string{"0.0.0.0/0"}, []string{"(proxy_invalid)"}},
-		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"reach_addresses_unread", "(proxy_refused)"}},
+		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"at the moment", "(addresses_unread)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.64"}, 1, []string{"192.0.2.64"}, []string{"as many proxies", "(too_many_proxies)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"next start", "whole network", "(internal_error)"}},
 		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"is none. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
 		{[]string{"reset-reach"}, 0, []string{"reset"}, []string{"trusts no proxy any more"}},
 	} {
@@ -422,6 +428,9 @@ func TestAProxy(t *testing.T) {
 				t.Errorf("%v says %q, want %q in it", tc.args, say, s)
 			}
 		}
+	}
+	if !h.logs.contains("proxy_trusted=true") {
+		t.Error("the log does not say that a proxy is trusted")
 	}
 	h.open = false
 	if code, _, say := h.run(t, "reset-reach"); code != 0 {
@@ -541,6 +550,7 @@ func TestCommandLine(t *testing.T) {
 		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
 		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
 		"no_address": {"set-address"}, "two_addresses": {"set-address", "https://a.example", "https://b.example"},
+		"an_empty_argument": {"reset-reach", ""}, "a_mark_as_proxy": {"set-address", "https://a.example", "--proxy", "--"},
 		"a_proxy_without_value": {"set-address", "https://a.example", "--proxy"}, "an_empty_proxy": {"set-address", "https://a.example", "--proxy="},
 		"two_proxies": {"set-address", "https://a.example", "--proxy=192.0.2.1", "--proxy=192.0.2.2"}, "a_proxy_alone": {"set-address", "--proxy", "192.0.2.1"},
 		"a_proxy_of_another": {"reset-reach", "--proxy", "192.0.2.1"}, "a_reset_for_somebody": {"reset-reach", "a"},

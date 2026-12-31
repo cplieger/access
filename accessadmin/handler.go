@@ -78,6 +78,7 @@ type done struct {
 	user   *access.User // as before the command; nil for none
 	say    string
 	kept   string // what stands although the command was refused
+	proxy  bool   // a proxy is trusted
 	secret access.Secret
 	key    int64
 }
@@ -102,6 +103,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.key != 0 {
 		attrs = append(attrs, "api_key_id", d.key)
+	}
+	if d.proxy {
+		attrs = append(attrs, "proxy_trusted", true)
 	}
 	if err == nil {
 		h.log().InfoContext(r.Context(), "access.admin.done", attrs...)
@@ -200,7 +204,7 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	}
 	trusts, err := h.trust(ctx, proxy)
 	if err != nil {
-		return done{}, err
+		return done{kept: trusts}, err
 	}
 	say := "The app's address is " + to + " now. Open it there."
 	if to == noAddress {
@@ -213,14 +217,15 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	if takes.LockedOut > 0 {
 		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
 	}
-	d := done{say: say + " If it had another address before, the app still answers to that one." + trusts}
-	if trusts != "" {
+	d := done{say: say + " If it had another address before, the app still answers to that one." + trusts, proxy: trusts != ""}
+	if d.proxy {
 		d.kept = "." + trusts
 	}
 	return d, err
 }
 
-// trust adds the proxy and says so, with what the app warns of. No proxy is no word.
+// trust adds the proxy and says so, with what the app warns of. No proxy is no word. Beside
+// an error it has the warnings alone: such a proxy may be saved all the same.
 func (h *handler) trust(ctx context.Context, proxy string) (say string, err error) {
 	if proxy == "" {
 		return "", nil
@@ -229,13 +234,14 @@ func (h *handler) trust(ctx context.Context, proxy string) (say string, err erro
 		return "", errNoReach
 	}
 	warns, err := h.cfg.AddProxy(ctx, proxy)
-	if err != nil {
-		return "", &proxyError{err}
-	}
-	says := []string{" The app trusts the proxy " + proxy + " now."}
+	says := []string{""}
 	for _, w := range warns {
 		says = append(says, h.warning(w))
 	}
+	if err != nil {
+		return strings.Join(says, " "), &proxyError{err}
+	}
+	says[0] = " The app trusts the proxy " + proxy + " now."
 	return strings.Join(says, " "), nil
 }
 
@@ -244,7 +250,7 @@ func (h *handler) forget(ctx context.Context) (done, error) {
 	if h.cfg.ResetReach == nil {
 		return done{}, errNoReach
 	}
-	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. Open it by its number in your network, at its HTTPS port."}, h.cfg.ResetReach(ctx)
+	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. It answers by its number, at its HTTPS port: open it there from a device that reaches this port."}, h.cfg.ResetReach(ctx)
 }
 
 // key makes a new key file and says what people have to do after it.

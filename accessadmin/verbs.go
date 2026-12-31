@@ -81,6 +81,9 @@ func parse(args []string) (request, error) {
 	if len(args) == 0 || !Has(args[0]) {
 		return request{}, errors.New("name one of these commands")
 	}
+	if slices.Contains(args, "") { // a script's variable that has nothing
+		return request{}, errors.New("an argument is empty")
+	}
 	req := request{Verb: args[0]}
 	for rest := args[1:]; len(rest) > 0; {
 		if rest[0] == "--" { // what follows is a user, whatever it begins with
@@ -157,7 +160,7 @@ func (q *request) takeValue(rest []string) (int, error) {
 		value, n = rest[1], 2
 	}
 	switch {
-	case !joined && n == 1, value == "" && flag == "--proxy":
+	case !joined && n == 1, flag == "--proxy" && (value == "" || strings.HasPrefix(value, "-")):
 		return 0, errors.New(flag + " needs a value")
 	case flag == "--label":
 		q.Label = value
