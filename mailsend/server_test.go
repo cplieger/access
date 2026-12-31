@@ -98,6 +98,7 @@ func (f *fakeServer) serve(conn net.Conn) {
 			if f.ways != "" {
 				say("250-AUTH " + f.ways)
 			}
+			say("250-SMTPUTF8")
 			say("250 8BITMIME")
 		case "STARTTLS":
 			answer := f.answer(verb, "220 go ahead")

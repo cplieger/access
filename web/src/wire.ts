@@ -442,8 +442,8 @@ export interface LostRequest {
 }
 
 /**
- * How the person gets in again. With mail a link is on its way to their address ("failed" when it
- * found no room), and there is nothing to hand over. Without it, show temporary_password once.
+ * How the person gets in again. With mail a link is on its way to their address, and there is
+ * nothing to hand over. Without it, show temporary_password once.
  */
 export interface WayBackResponse {
   readonly mail?: InviteMail;

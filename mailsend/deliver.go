@@ -213,7 +213,7 @@ func (s *Server) exchange(c *smtp.Client, m *Message) error {
 			return err
 		}
 	}
-	if err := c.Mail(s.From); err != nil {
+	if err := begin(c, s.From); err != nil {
 		return replyError(err, ReasonSenderRefused)
 	}
 	if err := c.Rcpt(m.To); err != nil {
@@ -230,6 +230,20 @@ func (s *Server) exchange(c *smtp.Client, m *Message) error {
 		return replyError(err, ReasonFailed)
 	}
 	return nil
+}
+
+// begin is c.Mail without the extensions, which that asks for wherever a server has them.
+// The mail is ASCII throughout, and a relay that was asked for SMTPUTF8 gives it to no
+// server that lacks it (RFC 6531 §3.5).
+func begin(c *smtp.Client, from string) error {
+	id, err := c.Text.Cmd("MAIL FROM:<%s>", from)
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	defer c.Text.EndResponse(id)
+	_, _, err = c.Text.ReadResponse(250)
+	return err
 }
 
 func (s *Server) signIn(c *smtp.Client) error {

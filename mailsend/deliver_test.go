@@ -84,6 +84,9 @@ func TestDeliver(t *testing.T) {
 			if first := f.verbs()[0]; first != "EHLO notes.example.org" {
 				t.Errorf("the greeting is %q, want the app's own host", first)
 			}
+			if !slices.Contains(f.verbs(), "MAIL FROM:<notes@example.org>") {
+				t.Errorf("the server heard %q, want the sender and no extension, which another server behind it may lack", f.verbs())
+			}
 		})
 	}
 }
