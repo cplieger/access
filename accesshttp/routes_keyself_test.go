@@ -75,7 +75,7 @@ func TestKeySelf(t *testing.T) {
 		for name, takes := range map[string]func(access.ClientAddr) bool{"never": nil, "not_from_there": func(access.ClientAddr) bool { return false }} {
 			asked := 0
 			e := newEnv(t, envOptions{
-				authn:   func(_ *env, c *access.Config) { c.PlainKeys = takes },
+				authn: func(_ *env, c *access.Config) { c.PlainKeys = takes },
 				handler: func(c *Config) {
 					c.Admit, c.AdmitCodes = func(*http.Request, string) error { asked++; return nil }, []errcode.Code{"app_busy"}
 				},
