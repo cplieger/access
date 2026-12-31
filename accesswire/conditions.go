@@ -14,9 +14,13 @@ const (
 	conditionSilent = "login_service_silent"
 	conditionDenied = "login_service_not_asked"
 	conditionMail   = "mail_failing"
+	conditionFactor = "second_factor_off"
+	conditionOuter  = "second_factor_off_outside"
 	factPeople      = "people_count"
 	factReason      = "reason"
 	factEnds        = "signed_out_at"
+	factPerson      = "person"
+	factLast        = "last_at"
 
 	// silentShown is how long the login service says nothing about somebody
 	// before an admin hears of it, which leaves them four days to repair it.
@@ -47,6 +51,18 @@ func ConditionCodes() health.Codes {
 			},
 			Meaning: "The mail server takes no mail from this app, so people get no links for a new password and no codes. A test on the page with the mail server says more.",
 		},
+		{
+			Name: conditionFactor, Level: health.LevelWarning,
+			Meaning: "Nobody has to have a second factor, so a password is enough for whoever set up none. This is for an app that only the home network reaches, never the internet. An owner turns the second factor on in the settings of the sign-in.",
+		},
+		{
+			Name: conditionOuter, Level: health.LevelProblem,
+			Facts: []health.FactSpec{
+				{Name: factPerson, Kind: health.FactText, Meaning: "Who used the app last from outside, left out once the account is gone."},
+				{Name: factLast, Kind: health.FactInstant, Meaning: "When that was."},
+			},
+			Meaning: "Somebody used the app from the internet while nobody has to have a second factor. Turn the second factor on, or close the way in from outside: it ends 30 days after the last such use. A device at home with a public IPv6 address counts as outside too.",
+		},
 	}
 }
 
@@ -67,7 +83,28 @@ func Conditions(ctx context.Context, accounts *account.Service) ([]health.Condit
 	if !silence.Denied.IsZero() {
 		out = append(out, health.Condition{Code: conditionDenied, Level: health.LevelWarning, Since: silence.Denied.UTC().Truncate(time.Second)})
 	}
-	return out, nil
+	off, err := accounts.SecondFactorOff(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("accesswire: Conditions: %w", err)
+	}
+	return append(out, factorConditions(&off)...), nil
+}
+
+// factorConditions are the two of a second factor that nobody has to have.
+func factorConditions(off *account.SecondFactorOff) []health.Condition {
+	if off.Since.IsZero() {
+		return nil
+	}
+	warning := health.Condition{Code: conditionFactor, Level: health.LevelWarning, Since: off.Since.UTC().Truncate(time.Second)}
+	if off.First.IsZero() {
+		return []health.Condition{warning}
+	}
+	outer := health.Condition{Code: conditionOuter, Level: health.LevelProblem, Since: off.First.UTC().Truncate(time.Second)}
+	if off.Username != "" {
+		outer.Facts.SetText(factPerson, health.Text(off.Username))
+	}
+	outer.Facts.SetInstant(factLast, off.Last)
+	return []health.Condition{warning, outer}
 }
 
 // MailCondition is the condition of a mail server that takes no mail: signin.Set.Conditions

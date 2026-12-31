@@ -397,6 +397,8 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 			return tx.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}})
 		}, "SetSessionPolicy"},
 		{func(ctx context.Context) error { _, _, err := tx.SessionPolicy(ctx); return err }, "SessionPolicy"},
+		{func(ctx context.Context) error { return tx.SetFactorOff(ctx, account.FactorOff{Since: epoch}) }, "SetFactorOff"},
+		{func(ctx context.Context) error { _, err := tx.FactorOff(ctx); return err }, "FactorOff"},
 	}
 }
 

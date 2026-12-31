@@ -40,6 +40,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/rule_26_sso_mode/reopen",
 		"TestStoreContractMemStore/rule_27_session_policy/reopen",
+		"TestStoreContractMemStore/rule_32_factor_off/reopen",
 	}
 	if got := reported(out, "SKIP"); !slices.Equal(got, want) {
 		t.Errorf("skipped subtests = %v, want exactly %v", got, want)
