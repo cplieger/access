@@ -1758,6 +1758,9 @@
       "name": "setup_token_required"
     },
     {
+      "name": "restored"
+    },
+    {
       "name": "owner_passwords_only"
     },
     {

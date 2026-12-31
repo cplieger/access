@@ -179,9 +179,9 @@ func TestKeyMintNeedsFullSignIn(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u, stepped := codeSteppedUp(t, f)
-		fullSignInRefused(t, "CheckSecondFactorReady", f.svc.CheckSecondFactorReady(t.Context(), clientAt(1), stepped))
+		fullSignInRefused(t, "CheckSecondFactorReady", f.svc.CheckSecondFactorReady(t.Context(), f.mem, stepped))
 		full, _ := f.signedInVia(t, u, access.MethodPassword)
-		if err := f.svc.CheckSecondFactorReady(t.Context(), clientAt(1), full); err != nil {
+		if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, full); err != nil {
 			t.Errorf("CheckSecondFactorReady after a full sign-in = %v, want nil", err)
 		}
 	})

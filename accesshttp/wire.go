@@ -331,6 +331,9 @@ type StateResponse struct {
 	// SetupTokenRequired is account.State's: the setup form shows the field
 	// for the setup token.
 	SetupTokenRequired bool `json:"setup_token_required"`
+	// Restored is account.State's: the setup may say that the backup is back and
+	// ask for the address the person had.
+	Restored bool `json:"restored"`
 	// OwnerPasswordsOnly is account.State's: keep the password form for the owner.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
 	Passkeys           bool `json:"passkeys"`
@@ -1050,7 +1053,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, OwnerPasswordsOnly: st.OwnerPasswordsOnly, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},

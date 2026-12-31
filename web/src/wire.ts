@@ -414,6 +414,11 @@ export interface StateResponse {
   /** The setup form shows the field for the setup token: this visitor needs one. */
   readonly setup_token_required: boolean;
   /**
+   * The accounts came from a backup and nobody has set the app up since: say so, and ask for the
+   * address the person had, since whoever sets it up under that one gets what was theirs.
+   */
+  readonly restored: boolean;
+  /**
    * Only an owner may use a password: put the passkey and single sign-on first, and leave the
    * password out of a sign-up and an invitation.
    */
@@ -442,6 +447,7 @@ export interface StateResponse {
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   setup_token_required: req(bool),
+  restored: req(bool),
   owner_passwords_only: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),

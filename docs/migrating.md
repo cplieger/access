@@ -4,11 +4,27 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The first setup can say that a backup is back
+
+Nothing breaks. `restored` of `state()` is true while the accounts come from a backup and nobody has set the app up since. Say on the setup page that the backup is back, and ask for the address the person had ([Local clients](configuration.md#local-clients)).
+
 ## Whoever came through the provider is managed there
 
 1. **On the account page leave out the password, the passkeys and the authenticator app where `sso_only` of `me()` is true.** It is true now for an account too that is linked and has no password and no passkey of the app. Adding one is refused with `auth_sso_only` ([Accounts managed at the provider](identity.md#accounts-managed-at-the-provider)). Before, such a person could make a password for themselves, and it went on working after you had switched them off at the provider.
 2. **In the list of people offer the temporary password for a linked person too who has a password or a passkey of the app.** For anybody else who is linked it is refused with `auth_sso_only`, as before, while the app has a provider. The command `temporary-password` on the server opens such an account.
 3. **An account that had a password or a passkey before the link changes nothing.**
+
+## The security log is sorted as every list of httpwire is
+
+For an app that mounts access's routes with `accesswire`. Calls and answers are the same as before.
+
+1. **Take httpwire v1.0.0-dev.129 or later** with this version of `accesswire`. httpwire refuses the older versions of `accesswire` since its v1.0.0-dev.128.
+2. **Register `accesswire.LogOrder` in your generator:** `Enums: []wiregen.EnumRef{wiregen.StringEnum[accesswire.LogOrder]()}` beside your own. It stops with an error that names this step while it is missing.
+3. **`accessdb` needs sqlitestore v1.0.0-dev.23.** Going back to the state before an update that changed the tables of the accounts now asks first, since today's accounts are lost by it. `sqlitestore.Back` answers `ErrToday`, and goes on once it is given the name of your file.
+
+## The check before a second factor for everybody runs inside your save
+
+`Service.CheckSecondFactorReady` takes the `Tx` of the write and no `Client`: `CheckSecondFactorReady(ctx, tx, p)`. Call it beside `CheckRules`, in the write that saves `RequireSecondFactor` on. Before, somebody could take their factor away between the check and the save.
 
 ## A setting that leaves passwords to the owner
 
