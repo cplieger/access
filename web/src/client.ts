@@ -570,6 +570,26 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   root.username = "";
   root.password = "";
 
+  // The account this page shows, as the server named it in Account-Hint with the last me() or
+  // sign-in: undefined until then, and from a server that names none. Any other answer leaves it,
+  // since another tab may have signed somebody else in, and a write of this page is refused then.
+  let account: string | undefined;
+  async function shows<T>(call: Promise<Settled<T>>): Promise<Settled<T>> {
+    const res = await call;
+    if (res.ok) {
+      account = res.headers.get("Account-Hint") ?? undefined;
+    }
+    return res;
+  }
+  function forAccount<T>(o: AuthRequestOptions<T>): AuthRequestOptions<T> {
+    const headers = new Headers(o.headers);
+    if (account === undefined || headers.has("Account-Expect")) {
+      return o;
+    }
+    headers.set("Account-Expect", account);
+    return { ...o, headers };
+  }
+
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
   // to the redirect's target (Fetch standard, HTTP-redirect fetch). base's userinfo is removed
   // above, so only a path's own reaches the check below.
@@ -596,7 +616,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     }
     let options: AuthRequestOptions<T>;
     try {
-      options = byName(o ?? {});
+      options = method === "GET" ? byName(o ?? {}) : forAccount(byName(o ?? {}));
     } catch {
       return invalid("the request options cannot be read");
     }
@@ -635,7 +655,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     } = {},
   ): Promise<Settled<T>> {
     const trust = opts.trustedDevice?.() === true ? { "X-Auth-Trusted-Device": "true" } : {};
-    return json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } });
+    return shows(json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } }));
   }
   function empty(
     method: AuthMethod,
@@ -671,13 +691,19 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const reportPresence = (signal?: AbortSignal): Promise<Settled<void>> =>
     empty("POST", p("/session/present"), undefined, signal);
   const presence = createPresence(reportPresence);
-  const signedInAs: Validator<MeResponse> = (body) => {
-    const me = parseMeResponse(body);
-    if (me !== undefined) {
+  const signedInAs = async (
+    method: AuthMethod,
+    path: string,
+    body?: unknown,
+  ): Promise<Settled<MeResponse>> => {
+    const res = await shows(
+      json(method, path, parseMeResponse, body === undefined ? {} : { body }),
+    );
+    if (res.ok) {
       renewal.start();
       presence.start();
     }
-    return me;
+    return res;
   };
   const passkeyList = list(parsePasskeyView);
   const sessionList = list(parseSessionView);
@@ -728,7 +754,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginPasskeyFinish: (c, cred) =>
       signIn(p("/login/passkey/finish"), parsePasskeySignedInResponse, finish(c, cred)),
     logout: async () => {
-      const res = await empty("POST", p("/logout"));
+      const res = await shows(empty("POST", p("/logout")));
       if (res.ok) {
         renewal.stop();
         presence.stop();
@@ -753,7 +779,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
         body: r,
       }),
-    oidcLinkPending: (r) => json("POST", p("/oidc/link"), signedInAs, { body: r }),
+    oidcLinkPending: (r) => signedInAs("POST", p("/oidc/link"), r),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
       signIn(p("/invite/password"), parseSignInOutcome, {
@@ -771,8 +797,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
       signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
-    me: () => json("GET", p("/me"), signedInAs),
-    updateProfile: (r) => json("POST", p("/profile/set-display-name"), signedInAs, { body: r }),
+    me: () => signedInAs("GET", p("/me")),
+    updateProfile: (r) => signedInAs("POST", p("/profile/set-display-name"), r),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
