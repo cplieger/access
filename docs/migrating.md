@@ -109,10 +109,7 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 
 ## An app whose key file is gone makes no new one by itself
 
-1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts the values that only the old one opens. While there are some, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
-2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that let people in with a password alone while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
-
-1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts what is sealed. While something is, start without the file ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts what is sealed. While something is, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
 2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that skipped a second factor it requires while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
 
 ## A stored authenticator app is asked for without its key too
