@@ -18,8 +18,12 @@ var (
 // freeOnIP is the free failures of an address, of any kind, in Config.IP's window.
 const freeOnIP = 3
 
-// siteRate bounds the tasks made for one IPv6 /48, which one host may hold whole.
-var siteRate = Rate{Limit: 600, Window: time.Minute}
+// taskRate bounds the tasks made for one address, and siteRate those for one IPv6 /48,
+// which one host may hold whole.
+var (
+	taskRate = Rate{Limit: 60, Window: time.Minute}
+	siteRate = Rate{Limit: 600, Window: time.Minute}
+)
 
 const siteBits = 48
 
@@ -51,19 +55,24 @@ func (l *Limiter) PasswordAttempt(a Attempt, typed Account, proved bool) (*Reser
 	return r, err
 }
 
-// Task counts one task made for ip: a [Limiter.Request] of its address, and one of its /48
-// where it is IPv6.
+// Task counts one task made for ip, on its address and, where it is IPv6, on its /48, or
+// refuses with *RefusedError. No other call shares these windows, so whoever fetches tasks
+// keeps nobody at their address from another way to sign in.
 func (l *Limiter) Task(ip IP) error {
-	if err := l.Request(ip); err != nil || !ip.addr.Is6() {
-		return err
-	}
-	key := ip.bucket(siteBits)
+	key, site := ip.bucket(l.ipv6Prefix), ip.bucket(siteBits)
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
 	now := l.now()
-	if wait := l.site.check(key, now); wait > 0 {
-		return &RefusedError{Dimension: l.request.name, RetryAfter: wait}
+	wait := l.task.check(key, now)
+	if ip.addr.Is6() {
+		wait = max(wait, l.site.check(site, now))
 	}
-	l.site.add(key, entry{at: now})
+	if wait > 0 {
+		return &RefusedError{Dimension: l.task.name, RetryAfter: wait}
+	}
+	l.task.add(key, entry{at: now})
+	if ip.addr.Is6() {
+		l.site.add(site, entry{at: now})
+	}
 	return nil
 }

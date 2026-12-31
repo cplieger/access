@@ -12,14 +12,14 @@ type Reservation struct {
 	id      uint64
 	account Account
 	typed   Account // counted beside account, and in the whole app
-	// lateName and lateApp are of an attempt with a proof whose typed name's or app's window
-	// was full: it counts there once it has failed. A place taken before that would push an
-	// older failure out, and a right password would then show by one failure less.
-	lateName, lateApp bool
-	binding           Binding
-	masked            bool // the account's window was full: r keeps no account and charged the IP alone
-	settled           bool
-	ipOmitted         bool // the Attempt's OmitIP, or a known browser's: r added no IP entry
+	// proved is an attempt with a proof. It counts on typed and in the app only once it has
+	// failed, when the oldest failure of a full window makes room: counted before, a right
+	// password would show by one failure less.
+	proved    bool
+	binding   Binding
+	masked    bool // the account's window was full: r keeps no account and charged the IP alone
+	settled   bool
+	ipOmitted bool // the Attempt's OmitIP, or a known browser's: r added no IP entry
 }
 
 // Succeed is for the step that completes a sign-in: it removes this
@@ -47,12 +47,15 @@ func (r *Reservation) Fail() {
 		if r.inAccount() {
 			r.l.account.fail(r.account, r.id)
 		}
-		e := entry{at: r.l.now(), id: r.id}
-		if r.lateName {
+		switch {
+		case r.typed.isZero():
+		case r.proved:
+			e := entry{at: r.l.now(), id: r.id}
 			r.l.typed.push(r.typed, e)
-		}
-		if r.lateApp {
 			r.l.app.push(struct{}{}, e)
+		default:
+			r.l.typed.fail(r.typed, r.id)
+			r.l.app.fail(struct{}{}, r.id)
 		}
 	})
 }

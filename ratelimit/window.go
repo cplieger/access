@@ -17,7 +17,8 @@ type entry struct {
 
 // window holds a key's live entries, oldest first, and its place in its
 // dimension's recency list. Admission refuses a full window, so it never
-// holds more than its dimension's Limit.
+// holds more than its dimension's Limit, but for attempts still being checked beside a
+// push.
 type window[K comparable] struct {
 	key        K
 	prev, next *window[K]
@@ -87,22 +88,22 @@ func (d *dimension[K]) add(key K, e entry) {
 	w.entries = append(w.entries, e)
 }
 
-// addWhereFree is add after its check, and reports whether key's window had room.
-func (d *dimension[K]) addWhereFree(key K, e entry) bool {
-	if d.check(key, e.at) > 0 {
-		return false
-	}
-	d.add(key, e)
-	return true
-}
-
-// push is add for a window that may be full: that one loses its oldest entry, so it stays
-// full while the newest ones last.
+// push adds e, a settled failure, to a window that may be full. The oldest settled one
+// past the limit makes room for it, never an attempt still being checked: that one may yet
+// give its place back.
 func (d *dimension[K]) push(key K, e entry) {
-	if w, ok := d.windows[key]; ok && len(w.entries) == d.rate.Limit {
-		w.entries = slices.Delete(w.entries, 0, 1)
-	}
 	d.add(key, e)
+	w := d.windows[key]
+	settled := 0
+	for i := range w.entries {
+		if !w.entries[i].pending {
+			settled++
+		}
+	}
+	if settled > d.rate.Limit {
+		i := slices.IndexFunc(w.entries, func(e entry) bool { return !e.pending })
+		w.entries = slices.Delete(w.entries, i, i+1)
+	}
 }
 
 // count returns key's live entries.

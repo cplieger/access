@@ -230,7 +230,7 @@
     "class": "public",
     "right": "",
     "resend": "converging",
-    "doc": "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody and counts once.",
+    "doc": "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody, counts once, and is there only in an app that asks for such proofs.",
     "params": [],
     "markers": [],
     "codes": [
@@ -271,6 +271,13 @@
       },
       {
         "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
         "reasons": [
           ""
         ],

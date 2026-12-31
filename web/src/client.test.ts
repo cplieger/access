@@ -989,6 +989,21 @@ describe("loginPassword() with solve", () => {
     ]);
   });
 
+  it("sends what was sent first, whatever the page writes meanwhile", async () => {
+    const { client, sent } = answers(
+      [403, refusal],
+      [200, { task }],
+      [200, fixture("SignInOutcome")],
+    );
+    const typed = { ...login };
+    const solve = (): Promise<string> => {
+      typed.username = "somebody-else";
+      return Promise.resolve("proof");
+    };
+    await client.loginPassword(typed, { solve });
+    expect(sent[2]?.body).toEqual({ ...login, proof: "proof" });
+  });
+
   it("asks once, whatever the second answer is", async () => {
     const { client, sent } = answers([403, refusal], [200, { task }], [403, refusal]);
     const res = await client.loginPassword(login, { solve: () => Promise.resolve("proof") });

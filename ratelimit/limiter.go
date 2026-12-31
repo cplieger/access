@@ -151,6 +151,7 @@ type Limiter struct {
 	lookup  *dimension[Account]
 	typed   *dimension[Account]
 	app     *dimension[struct{}]
+	task    *dimension[netip.Addr]
 	site    *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
@@ -159,7 +160,7 @@ type Limiter struct {
 	maxEntries  int
 	lastID      uint64
 	mu          sync.Mutex // guards ip, account, known, lookup, typed, app, lastID and each Reservation's settled
-	// requestMu guards request and site alone, so a flood of Request calls
+	// requestMu guards request, task and site alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
 }
@@ -194,6 +195,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
 	l.typed = newDimension[Account]("typed_name", typedRate, cfg.MaxEntries)
 	l.app = newDimension[struct{}]("app", appRate, 1)
+	l.task = newDimension[netip.Addr]("task", taskRate, cfg.MaxEntries)
 	l.site = newDimension[netip.Addr]("site", siteRate, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
@@ -309,9 +311,9 @@ func (l *Limiter) reserve(r *Reservation, mask, proved bool) (owes bool, err err
 	if r.inAccount() {
 		l.account.add(r.account, e)
 	}
-	if !r.typed.isZero() {
-		r.lateName = !l.typed.addWhereFree(r.typed, e)
-		r.lateApp = !l.app.addWhereFree(struct{}{}, e)
+	if r.proved = proved; !r.typed.isZero() && !proved {
+		l.typed.add(r.typed, e)
+		l.app.add(struct{}{}, e)
 	}
 	return false, nil
 }
@@ -440,6 +442,7 @@ func (l *Limiter) pruneAll() {
 	defer l.requestMu.Unlock()
 	now = l.now()
 	l.request.prune(now)
+	l.task.prune(now)
 	l.site.prune(now)
 }
 
@@ -451,12 +454,12 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 7)
+	counts := make([]evicted, 0, 8)
 	l.mu.Lock()
 	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.known.name, l.known.drain()}, evicted{l.lookup.name, l.lookup.drain()}, evicted{l.typed.name, l.typed.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
-	counts = append(counts, evicted{l.request.name, l.request.drain()}, evicted{l.site.name, l.site.drain()})
+	counts = append(counts, evicted{l.request.name, l.request.drain()}, evicted{l.task.name, l.task.drain()}, evicted{l.site.name, l.site.drain()})
 	l.requestMu.Unlock()
 	for _, c := range counts {
 		if c.n > 0 {

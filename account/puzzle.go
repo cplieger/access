@@ -12,10 +12,13 @@ import (
 
 // SignInTask makes a task for a browser that signs in by password. It takes a second or a
 // few to solve, counts once, and names nobody. access.ErrHashBusy is an app that has made
-// as many as it makes in a second.
+// as many as it makes in a second, and ErrNotFound one without Config.Puzzle.
 func (s *Service) SignInTask(_ context.Context, c Client) (string, error) {
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return "", err
+	}
+	if !s.puzzle {
+		return "", ErrNotFound
 	}
 	if err := s.limiter.Task(ratelimit.IPKey(c.IP())); err != nil {
 		return "", err
@@ -38,7 +41,7 @@ func (s *Service) proved(ip ratelimit.IP, typed ratelimit.Account, proof access.
 		return true, nil
 	}
 	if s.limiter.Suspect(ip, typed) {
-		return false, s.needsProof(ip, refusal)
+		return false, needsProof(refusal)
 	}
 	return false, nil
 }
@@ -48,7 +51,7 @@ func (s *Service) proved(ip ratelimit.IP, typed ratelimit.Account, proof access.
 func (s *Service) passwordAttempt(a ratelimit.Attempt, typed ratelimit.Account, proved bool) (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: PasswordAttempt's own form
 	res, err := s.limiter.PasswordAttempt(a, typed, proved)
 	if errors.Is(err, access.ErrProofRequired) {
-		err = s.needsProof(a.IP, signinproof.Missing)
+		err = needsProof(signinproof.Missing)
 	}
 	return res, err
 }
@@ -58,10 +61,9 @@ func (s *Service) proofAhead(c Client) bool {
 	return s.puzzle && c.Secure && s.limiter.Suspect(ratelimit.IPKey(c.IP()), ratelimit.Account{})
 }
 
-// needsProof is access.ErrProofRequired, counted as a request of ip.
-func (s *Service) needsProof(ip ratelimit.IP, why signinproof.Refusal) error {
-	if err := s.limiter.Request(ip); err != nil {
-		return err
-	}
+// needsProof is access.ErrProofRequired for why. It costs next to nothing and is charged to
+// nobody: whoever tries passwords without a proof would use up, for everybody at their
+// address, what the other ways to sign in need.
+func needsProof(why signinproof.Refusal) error {
 	return failreason.Wrap(access.ErrProofRequired, why.String())
 }

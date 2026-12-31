@@ -193,7 +193,7 @@ func TestATaskLastsAtTheHighestRate(t *testing.T) {
 	first := m.mustTask(t)
 	for range int(life / time.Second) {
 		for {
-			if _, ok := m.issue(c.now().Unix()); !ok {
+			if _, _, ok := m.issue(); !ok {
 				break
 			}
 		}
@@ -396,7 +396,9 @@ func TestSolvingNoTask(t *testing.T) {
 	unsolvable := make([]byte, taskLen)
 	binary.BigEndian.PutUint32(unsolvable[2:], 1)
 	binary.BigEndian.PutUint32(unsolvable[6:], 3)
-	for name, task := range map[string]string{"empty": "", "no_base64url": "=", "short": encoding.EncodeToString(unsolvable[1:]), "no_counter_fits": encoding.EncodeToString(unsolvable)} {
+	heavy := slices.Clone(unsolvable)
+	binary.BigEndian.PutUint32(heavy[6:], 1<<32-1)
+	for name, task := range map[string]string{"empty": "", "no_base64url": "=", "short": encoding.EncodeToString(unsolvable[1:]), "no_counter_fits": encoding.EncodeToString(unsolvable), "more_work_than_ours": encoding.EncodeToString(heavy)} {
 		if proof, ok := Solve(task); ok || proof != "" {
 			t.Errorf("%s: Solve = %q, %v; want none", name, proof, ok)
 		}

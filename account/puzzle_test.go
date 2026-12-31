@@ -107,27 +107,50 @@ func TestOneProofIsOneTry(t *testing.T) {
 	}
 }
 
-// TestATryWithoutAProofCostsNothing but a request of its address: neither the store, nor
-// the name's place, nor a hash.
+// TestATryWithoutAProofCostsNothing: neither a look into the store, nor the name's place,
+// nor a hash, nor one of the requests that others at the address need for a passkey.
 func TestATryWithoutAProofCostsNothing(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	f := newPuzzle(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
-		c.Request = ratelimit.Rate{Limit: 5, Window: time.Hour}
+		c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	}})
 	c := clientAt(1)
 	f.failN(t, c, "alice@home", 3)
-	fs.failCall("UserByUsername")
+	fs.onRead(func(name string) { t.Errorf("a try without its proof reads %s", name) })
 	for range 5 {
-		f.asksProof(t, c, "alice@home", goodPassword, "with a store that fails")
+		f.asksProof(t, c, "alice@home", goodPassword, "after three wrong tries")
 	}
-	if _, err := f.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
-		t.Errorf("the sixth in a minute = %v, want it refused by the address's requests", err)
+	fs.onRead(nil)
+	if err := f.limiter.Request(ratelimit.IPKey(c.IP())); err != nil {
+		t.Errorf("a request of the address after them = %v, want it admitted", err)
 	}
-	if _, err := f.svc.SignInTask(t.Context(), c); !errors.Is(err, ratelimit.ErrRefused) {
-		t.Errorf("a task then = %v, want it refused too", err)
+	if _, err := f.proved(t, c, "alice@home", goodPassword); err != nil {
+		t.Errorf("the right password with a proof, once the address's requests are spent = %v, want a session", err)
 	}
-	f.asksProof(t, clientAt(2), "alice@home", goodPassword, "from another address")
+}
+
+// TestATryWhileOthersFail: between its look at the counts and its place in them three others
+// fail, so it is asked for a proof after all.
+func TestATryWhileOthersFail(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	f := newPuzzle(t, pwOptions{store: fs})
+	var once sync.Once
+	fs.onRead(func(string) {
+		once.Do(func() {
+			for range 3 {
+				key := ratelimit.NameKey("alice@home")
+				res, err := f.limiter.PasswordAttempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(5).IP()), Account: key}, key, false)
+				if err != nil {
+					t.Errorf("another's try = %v", err)
+					return
+				}
+				res.Fail()
+			}
+		})
+	})
+	f.asksProof(t, clientAt(1), "alice@home", goodPassword, "after three others")
 }
 
 func TestManyTriesAtOneMoment(t *testing.T) {
@@ -182,6 +205,9 @@ func TestWhereThePageSolvesAhead(t *testing.T) {
 	passwordUser(t, off.mem, off.hasher, "alice@home", goodPassword)
 	off.failN(t, c, "alice@home", 5)
 	says(off, c, false, "in an app without the puzzle")
+	if task, err := off.svc.SignInTask(t.Context(), c); !errors.Is(err, account.ErrNotFound) || task != "" {
+		t.Errorf("a task of an app without the puzzle = %q, %v; want ErrNotFound", task, err)
+	}
 }
 
 func TestATaskNeedsHTTPS(t *testing.T) {

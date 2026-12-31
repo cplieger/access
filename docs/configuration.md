@@ -209,7 +209,7 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 | `IP` | 10 per 15m | failed attempts per IP key, but for those that count on a known browser |
 | `Account` | 20 per 1h | failures from browsers the account does not know, per account |
 | `Known` | 10 per 1m | password sign-ins from one known browser, successes included; past it a sign-in counts as a new browser's to its last step |
-| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authLoginPasskeyFinish` (so a passkey sign-in takes two), `authRegisterPassword`, `authPasswordForgot`, `authLoginTask`, a password sign-in refused for want of a proof, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
+| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authLoginPasskeyFinish` (so a passkey sign-in takes two), `authRegisterPassword`, `authPasswordForgot`, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
 | `Lookup` | 20 per 1h | breach lookups of `authPasswordSet`, `authLoginSetPassword` and `authInviteAcceptPassword` per account, keyed on the user ID a session or sign-in ticket proved, or the name an invite reserves; none is refunded |
 | `IPv6Prefix` | 64 | the IPv6 prefix one IP key covers, 48 to 128 |
 | `MaxEntries` | 10000 | the keys, and so the memory, each dimension tracks |
@@ -236,7 +236,6 @@ Only the first of the three acts.
 
 - an anonymous passkey begin route, and `authLoginPasskeyFinish`;
 - `authRegisterPassword`;
-- `authLoginTask`, and `authLoginPassword` when it answers `auth_proof_required` ([A task after three wrong passwords](#a-task-after-three-wrong-passwords));
 - a pending sign-in's step that charges it: `authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin` and `authPendingTOTPFinish`;
 - an anonymous OIDC route: `authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending` and `authOIDCLinkByAdmin`.
 
@@ -259,7 +258,7 @@ A sign-in keeps one answer to this, its first step's. `Reservation.Binding()` is
 
 ### A task after three wrong passwords
 
-With `account.Config.Puzzle` a browser that no account knows works for a few seconds before each further password try, once a few were wrong. People hardly meet it. A program that tries many passwords pays for each one. Set it when your sign-in page solves the task, as the one of `@cplieger/ui` does.
+With `account.Config.Puzzle` a browser that no account knows works for a few seconds before each further password try, once a few were wrong. People hardly meet it. A program that tries many passwords pays for each one. Set it when your sign-in page solves the task, as the one of `@cplieger/ui` does. Without one, three wrong tries on a name, by anybody, keep its person from signing in with a password on a new browser for an hour, and thirty in the app keep everybody from it for ten minutes.
 
 | Wrong tries of new browsers that are free | For how long each counts |
 | --- | --- |
@@ -267,7 +266,7 @@ With `account.Config.Puzzle` a browser that no account knows works for a few sec
 | 3 from one address, wrong codes included | 15 minutes, the window of `IP` |
 | 30 in the whole app | 10 minutes |
 
-Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted, the password not compared and nothing read from the store. The page then does three things:
+Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted and the password not compared. It takes nothing of the limits that others at the same address need, and nothing is looked up for the typed name, unless others failed on it in the same moment. An address whose `IP` window is full still answers 429. The page then does three things:
 
 1. It gets a task from `authLoginTask`. `authState` says with `login_proof` when this address or the whole app needs one already, so that the page can work while the person types.
 2. It solves the task in a worker, so your page's policy must allow one from your own address (`worker-src 'self'`).
@@ -275,7 +274,7 @@ Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try 
 
 - **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A script signs in with an API key.
 - **A right password clears no count.** Whoever watches a name would learn from it that somebody has the name.
-- **A task counts once,** right or wrong, within five minutes, and not after a restart. It names nobody. An address gets 60 a minute, an IPv6 /48 gets 600, and the app makes 2,000 a second, after which `authLoginTask` answers `auth_busy`.
+- **A task counts once,** right or wrong, within five minutes, and not after a restart. It names nobody. An address gets 60 a minute, an IPv6 /48 gets 600, in windows that nothing else uses. The app makes 2,000 a second, after which `authLoginTask` answers `auth_busy`.
 - **The work** is on average 6,144 derivations of PBKDF2 with 1,000 rounds of SHA-256, about half a second on a desktop and some seconds on an old phone. A program written for this task on a graphics card is much faster. So it makes guessing dearer and does not stop it: the limits above and the lock after 100 failures do that.
 
 In your tests `accesstest.SolveTask` solves one, and `web/testdata/puzzle/example.json` holds one with its answer for a solver of your own.

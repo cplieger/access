@@ -267,14 +267,20 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, "not-a-setup-token"))
 		}},
 
-		{"authLoginTask", access.CodeRateLimited}: {opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
-			e.spendRequest(t)
+		{"authLoginTask", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authLoginTask", "")
 		}},
-		{"authLoginTask", access.CodeAccountsUnavailable}: closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+		{"authLoginTask", access.CodeRateLimited}: {opts: puzzle, arrange: func(t *testing.T, e *env) *http.Request {
+			r := e.post(t, "authLoginTask", "")
+			for range 60 {
+				e.requireStatus(t, do(e.route(t, "authLoginTask"), e.post(t, "authLoginTask", "")), http.StatusOK)
+			}
+			return r
+		}},
+		{"authLoginTask", access.CodeAccountsUnavailable}: closing(puzzle, func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authLoginTask", "")
 		}),
-		{"authLoginTask", access.CodeBusy}: {opts: standingClock, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginTask", access.CodeBusy}: {opts: with(puzzle, standingClock), arrange: func(t *testing.T, e *env) *http.Request {
 			for i := range 2000 {
 				c := account.Client{Secure: true, Peer: netip.AddrFrom4([4]byte{198, 51, byte(i >> 8), byte(i)}), Direct: true}
 				if _, err := e.svc.SignInTask(t.Context(), c); err != nil {

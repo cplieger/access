@@ -188,6 +188,8 @@ func TestAFullAddressSaysSo(t *testing.T) {
 	}
 }
 
+// TestTasksOfAnAddress: they have windows of their own, so nobody who fetches tasks keeps
+// others at the address from a passkey, or the other way round.
 func TestTasksOfAnAddress(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
@@ -195,8 +197,8 @@ func TestTasksOfAnAddress(t *testing.T) {
 	l, clk := newTest(t, cfg)
 	wantRefused := func(ip, when string) {
 		t.Helper()
-		if ref, ok := errors.AsType[*RefusedError](l.Task(ipOf(ip))); !ok || ref.Dimension != "request" || ref.RetryAfter != time.Minute {
-			t.Errorf("%s Task = %+v, want refused as a request for a minute", when, ref)
+		if ref, ok := errors.AsType[*RefusedError](l.Task(ipOf(ip))); !ok || ref.Dimension != "task" || ref.RetryAfter != time.Minute {
+			t.Errorf("%s Task = %+v, want refused for a minute", when, ref)
 		}
 	}
 	take := func(ip string) {
@@ -205,20 +207,45 @@ func TestTasksOfAnAddress(t *testing.T) {
 			t.Fatalf("Task(%s) = %v", ip, err)
 		}
 	}
-	take("192.0.2.1")
-	if err := l.Request(ipOf("192.0.2.1")); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := l.Request(ipOf("192.0.2.1")); err != nil {
+			t.Fatal(err)
+		}
 	}
-	wantRefused("192.0.2.1", "after a task and a request")
+	for range 60 {
+		take("192.0.2.1")
+	}
+	wantRefused("192.0.2.1", "after 60 for one address")
+	take("192.0.2.2")
+	if err := l.Request(ipOf("192.0.2.2")); err != nil {
+		t.Errorf("a request after tasks = %v", err)
+	}
 
 	for i := range 600 {
 		take("2001:db8:1:" + hex16(i) + "::1")
 	}
 	wantRefused("2001:db8:1:ffff::1", "after 600 for one /48")
 	take("2001:db8:2::1")
-	take("192.0.2.2")
 	clk.advance(time.Minute)
+	take("192.0.2.1")
 	take("2001:db8:1:ffff::1")
+}
+
+// TestAFailurePushesOutNoTryUnderWay: that one may give its place back, and the count would
+// be one short.
+func TestAFailurePushesOutNoTryUnderWay(t *testing.T) {
+	t.Parallel()
+	l, _ := newTest(t, testConfig())
+	name := NameKey("alice@home")
+	for i := range 2 {
+		open(t, l, typedBy(nthIP(i), "alice@home", false)).Fail()
+	}
+	right := open(t, l, typedBy(nthIP(2), "alice@home", false))
+	wrong := open(t, l, typedBy(nthIP(3), "alice@home", true))
+	wrong.Fail()
+	suspects(t, l, nthIP(9), name, true, "with a try under way")
+	right.Succeed()
+	suspects(t, l, nthIP(9), name, true, "after three failures and a right password between them")
 }
 
 func hex16(i int) string {

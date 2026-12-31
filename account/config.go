@@ -60,8 +60,8 @@ type Config struct {
 	// Puzzle has a browser that no account knows work for a few seconds before each
 	// further password try, once a name, an address or the whole app has had a few wrong
 	// ones. Set it once the sign-in page solves the task of Service.SignInTask, as
-	// @cplieger/ui's does; without a page that does, whoever mistypes three times on a
-	// new browser waits an hour.
+	// @cplieger/ui's does. Without one, three wrong tries on a name, by anybody, keep its
+	// person from signing in with a password on a new browser for an hour.
 	Puzzle bool
 	// Breach is the client for the breached-password check. A Rules value
 	// whose Breach is not BreachOff is invalid while it is nil, at New and

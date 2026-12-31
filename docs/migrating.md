@@ -8,9 +8,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 Nothing changes until your app sets `account.Config.Puzzle` ([A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords)).
 
-1. **Set it together with a sign-in page that solves the task,** such as the one of `@cplieger/ui`. Without one, whoever mistypes three times on a new browser waits for an hour.
+1. **Set it together with a sign-in page that solves the task,** such as the one of `@cplieger/ui`. Without one, three wrong tries on a name, by anybody, keep its person from signing in with a password on a new browser for an hour, and thirty in the app keep everybody from it for ten minutes.
 2. **A page of your own** calls `loginPassword(login, { solve })`, and may solve a task ahead while `state().login_proof` is true. Allow `worker-src 'self'`.
 3. **A script that signs in with a password** gets 403 `auth_proof_required` after a few wrong tries. Give it an API key.
+
+Without `Puzzle`, `login_proof` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_proof` in `authState`, `proof` in the body of `authLoginPassword` and the code `auth_proof_required` are new.
 

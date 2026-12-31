@@ -812,7 +812,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginPassword: async (r, by) => {
       const attempt = (body: LoginRequest): Promise<Settled<SignInOutcome>> =>
         signIn(p("/login/password"), parseSignInOutcome, { body });
-      const first = await attempt(r);
+      const login = { ...r }; // the page may go on writing in r while the task is solved
+      const first = await attempt(login);
       if (first.ok || by?.solve === undefined || authCode(first) !== "auth_proof_required") {
         return first;
       }
@@ -821,7 +822,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         return made;
       }
       const proof = await by.solve(made.data.task);
-      return proof === undefined ? first : attempt({ ...r, proof });
+      return proof === undefined ? first : attempt({ ...login, proof });
     },
     loginCode: (ticket, code) =>
       signIn(p("/login/code"), parseSignInOutcome, {

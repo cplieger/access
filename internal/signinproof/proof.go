@@ -98,8 +98,7 @@ func New(now func() time.Time) *Maker {
 
 // Task returns a new task, or false when this second has made its share.
 func (m *Maker) Task() (task string, ok bool, err error) {
-	now := m.now()
-	seq, ok := m.issue(now.Unix())
+	seq, now, ok := m.issue()
 	if !ok {
 		return "", false, nil
 	}
@@ -119,21 +118,22 @@ func (m *Maker) Task() (task string, ok bool, err error) {
 }
 
 // issue takes the next sequence number and frees its place, whose earlier owner has ended.
-func (m *Maker) issue(second int64) (seq uint64, ok bool) {
+func (m *Maker) issue() (seq uint64, now time.Time, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.second != second {
-		m.second, m.made = second, 0
+	now = m.now() // under the lock, or a late caller of the last second begins it anew
+	if m.second != now.Unix() {
+		m.second, m.made = now.Unix(), 0
 	}
 	if m.made == perSecond {
-		return 0, false
+		return 0, now, false
 	}
 	m.made++
 	seq = m.next
 	m.next++
 	word, bit := place(seq)
 	m.used[word] &^= bit
-	return seq, true
+	return seq, now, true
 }
 
 // Check takes proof once: a second time, and after a wrong counter, it is Used. A proof
@@ -211,6 +211,9 @@ func Solve(task string) (proof string, ok bool) {
 	}
 	ticket, target := raw[:ticketLen], raw[ticketLen:]
 	cost, steps := binary.BigEndian.Uint32(ticket[2:]), binary.BigEndian.Uint32(ticket[6:])
+	if cost > rounds || steps > allSteps {
+		return "", false // more work than any task of a Maker's
+	}
 	for c := range steps {
 		got, err := pbkdf2.Key(sha256.New, string(ticket), salt(c), int(cost), targetLen)
 		if err != nil {
