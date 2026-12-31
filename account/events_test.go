@@ -24,8 +24,8 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// comparableEvents are evs with At cleared, after checking each is set, and
-// SessionIDs sorted, nil when empty.
+// comparableEvents are evs with At and the browser cleared, after checking At is
+// set, and SessionIDs sorted, nil when empty.
 func comparableEvents(t *testing.T, evs []account.Event) []account.Event {
 	t.Helper()
 	var out []account.Event
@@ -33,7 +33,7 @@ func comparableEvents(t *testing.T, evs []account.Event) []account.Event {
 		if ev.At.IsZero() {
 			t.Errorf("%s has no At", ev.Kind)
 		}
-		ev.At, ev.Seq = time.Time{}, 0
+		ev.At, ev.Seq, ev.BrowserID, ev.NewBrowser = time.Time{}, 0, "", false
 		ev.SessionIDs = slices.Sorted(slices.Values(ev.SessionIDs))
 		if len(ev.SessionIDs) == 0 {
 			ev.SessionIDs = nil
@@ -53,6 +53,11 @@ func TestEveryOperationEmits(t *testing.T) {
 			mark := len(w.events.all())
 			if err := call.run(t.Context()); err != nil {
 				t.Fatalf("%s = %v", op.name, err)
+			}
+			for _, ev := range w.events.all()[mark:] {
+				if (ev.Kind == account.EventSignedIn || ev.Kind == account.EventSteppedUp) && ev.BrowserID == "" {
+					t.Errorf("%s names no browser", ev.Kind)
+				}
 			}
 			got := comparableEvents(t, w.events.all()[mark:])
 			want := comparableEvents(t, withAt(call.want()))

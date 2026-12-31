@@ -61,8 +61,9 @@ type User struct {
 	Rights []string `json:"rights,omitempty"`
 
 	// MadeBy is the way the account came: from the first to the one who made or
-	// invited it, each named by its number also once it is gone; nil for one
-	// that came by itself. It is written with the account and never changed.
+	// invited it, each by its number and by what it was called then, also once it
+	// is gone; nil for one that came by itself. It is written with the account and
+	// never changed.
 	MadeBy []Maker `json:"-"`
 
 	ID int64 `json:"id"`
@@ -104,8 +105,10 @@ func (u *User) Clone() *User {
 // Maker is one step of [User.MadeBy]: a user, or an API key of the user in the
 // step before it. One of the two is set.
 type Maker struct {
-	UserID int64 `json:"user,omitempty"`
-	KeyID  int64 `json:"key,omitempty"`
+	// Name is the user's username, or the key's label, when the account was made.
+	Name   string `json:"name,omitempty"`
+	UserID int64  `json:"user,omitempty"`
+	KeyID  int64  `json:"key,omitempty"`
 }
 
 // LogValue emits the id, username, rights, owner and waiting flags, and
@@ -497,7 +500,7 @@ type OneTimeToken struct {
 }
 
 // Clone returns a deep copy.
-func (t OneTimeToken) Clone() OneTimeToken { //nolint:gocritic // hugeParam: a value type's method
+func (t OneTimeToken) Clone() OneTimeToken {
 	t.Rights = slices.Clone(t.Rights)
 	return t
 }

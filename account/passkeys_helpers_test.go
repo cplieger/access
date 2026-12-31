@@ -88,13 +88,3 @@ func (p *pkFixture) stepUpPasskey(t testing.TB, c account.Client, pr access.Prin
 	}
 	return p.svc.StepUpPasskeyFinish(t.Context(), c, pr, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 }
-
-// principal is the principal the Authenticator grants for a session token.
-func (p *pkFixture) principal(t testing.TB, token access.Secret) access.Principal {
-	t.Helper()
-	pr, err := p.authenticate(t.Context(), token)
-	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
-	}
-	return pr
-}

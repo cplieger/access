@@ -114,10 +114,11 @@ func (s *Service) enrolsIn(ctx context.Context, tx Tx, id string, u *access.User
 }
 
 // remembered is what a completed sign-in gives its browser: the row's ID, which
-// the session keeps, and its cookie.
+// the session keeps, whether the account did not know it before, and its cookie.
 type remembered struct {
 	id     string
 	cookie access.Secret
+	first  bool
 }
 
 // rememberIn makes c's browser one that u's account knows, inside the write
@@ -147,7 +148,7 @@ func (s *Service) rememberIn(ctx context.Context, tx Tx, c Client, u *access.Use
 	}
 	b.TokenHash, b.UserAgent, b.LastIP = browserHash(token), sanitizeUserAgent(c.UserAgent), ipText(c)
 	b.LastUsed, b.Generation, b.Failures = now, u.RecoveryGeneration, 0
-	out := remembered{id: b.ID, cookie: access.NewSecret(strings.Join(cookie, "."))}
+	out := remembered{id: b.ID, cookie: access.NewSecret(strings.Join(cookie, ".")), first: !known}
 	if known {
 		return out, tx.UpdateBrowser(ctx, b)
 	}
@@ -269,7 +270,7 @@ func (s *Service) sweepBrowsersIn(ctx context.Context, tx Tx, j *journal, now ti
 			return 0, err
 		}
 		if ended[i].Failures >= access.BrowserFailures {
-			j.addDetail(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ended[i].UserID}, LogDetailBrowserFailures)
+			j.addDetail(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ended[i].UserID, BrowserID: ended[i].ID}, LogDetailBrowserFailures)
 		}
 	}
 	return len(ended), nil

@@ -249,7 +249,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 // back. It is no sign-in and no step-up, so [RequireRecentAuth] reads the same
 // after it. A key, the bypass and a custom verifier's principal have no idle
 // limit: for them it does nothing.
-func (a *Authenticator) KeepAlive(ctx context.Context, p Principal, reason string) error { //nolint:gocritic // hugeParam: as Recheck
+func (a *Authenticator) KeepAlive(ctx context.Context, p Principal, reason string) error {
 	if p.source != sourceSession {
 		return nil
 	}

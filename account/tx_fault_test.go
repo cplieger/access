@@ -319,7 +319,7 @@ func txScenarios() []txScenario {
 					return err
 				}, func(t *testing.T) {
 					u, found, _ := w.mem.UserByUsername(t.Context(), "made@home")
-					if !found || !slices.Equal(u.MadeBy, steps(w.root.ID, k.key.ID)) {
+					if !found || !slices.Equal(numbered(u.MadeBy), steps(w.root.ID, k.key.ID)) {
 						t.Error("want the user made, by root and the key")
 					}
 				}

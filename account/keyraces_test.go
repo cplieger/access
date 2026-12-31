@@ -291,7 +291,7 @@ var (
 			if err != nil || !found {
 				t.Fatalf("after change %d the created user is gone: %v", change, err)
 			}
-			if n := len(e.k.key.LineageIDs); len(u.MadeBy) <= n || !slices.Equal(u.MadeBy[len(u.MadeBy)-n:], steps(0, e.k.key.LineageIDs...)[1:]) {
+			if n := len(e.k.key.LineageIDs); len(u.MadeBy) <= n || !slices.Equal(numbered(u.MadeBy[len(u.MadeBy)-n:]), steps(0, e.k.key.LineageIDs...)[1:]) {
 				t.Errorf("after change %d the created user came by %v, want K's path %v", change, u.MadeBy, e.k.key.LineageIDs)
 			}
 		},
@@ -506,7 +506,7 @@ var acceptWrite = keyWrite{
 		if err != nil || !found {
 			t.Fatalf("after change %d the invited user is gone: %v", change, err)
 		}
-		if n := len(u.MadeBy); n == 0 || u.MadeBy[n-1] != (access.Maker{KeyID: e.k.key.ID}) {
+		if n := len(u.MadeBy); n == 0 || u.MadeBy[n-1].KeyID != e.k.key.ID {
 			t.Errorf("after change %d the invited user came by %v, want K last", change, u.MadeBy)
 		}
 		if countEvents(e.f.events, account.EventUserCreated, func(ev account.Event) bool { return ev.UserID == u.ID && ev.KeyID == e.k.key.ID }) != 1 {

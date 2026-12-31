@@ -316,6 +316,7 @@ func TestTheSweepForgetsEndedBrowsers(t *testing.T) {
 	kept, failed, unused := knownCookie(t, p.mem, u), knownCookie(t, p.mem, u), knownCookie(t, p.mem, u)
 	setTries(t, p.mem, kept, access.BrowserFailures-1)
 	setTries(t, p.mem, failed, access.BrowserFailures)
+	endedID := browserOf(t, p.mem, failed).ID
 	b := browserOf(t, p.mem, unused)
 	b.LastUsed = time.Now().Add(-access.BrowserLifetime - time.Minute)
 	if err := accesstest.Direct(p.mem).UpdateBrowser(t.Context(), *b); err != nil {
@@ -328,7 +329,63 @@ func TestTheSweepForgetsEndedBrowsers(t *testing.T) {
 		t.Error("the sweep left an ended browser or took a known one")
 	}
 	entries := slices.DeleteFunc(logOf(t, p.mem), func(e account.LogEntry) bool { return e.Event.Kind != account.EventBrowserForgotten })
-	if len(entries) != 1 || entries[0].Event.UserID != u.ID || entries[0].Detail != account.LogDetailBrowserFailures || len(entries[0].Event.SessionIDs) != 0 {
+	if len(entries) != 1 || entries[0].Event.UserID != u.ID || entries[0].Detail != account.LogDetailBrowserFailures || len(entries[0].Event.SessionIDs) != 0 || entries[0].Event.BrowserID != endedID {
 		t.Errorf("browser_forgotten entries = %+v, want one for the failed browser, ending no session", entries)
+	}
+}
+
+// TestTheLogSaysWhichBrowser: a sign-in and a step-up name the browser they came
+// from and whether the account knew it, and so does the end of one.
+func TestTheLogSaysWhichBrowser(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{limiter: manyTries})
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	c := clientAt(1)
+	signIn := func() account.SignedIn {
+		t.Helper()
+		in, err := p.login(t.Context(), c, "alice@home", goodPassword)
+		if err != nil {
+			t.Fatalf("PasswordLogin = %v", err)
+		}
+		return in
+	}
+	first := signIn()
+	c.Device = first.DeviceCookie
+	again := signIn()
+	c.Device = again.DeviceCookie
+	c = clientAt(2) // another browser, on which nobody has signed in
+	other := signIn()
+	if _, err := p.stepUp(t.Context(), c, p.principal(t, other.Token), goodPassword); err != nil { // its cookie is lost
+		t.Fatalf("StepUpPassword = %v", err)
+	}
+	if again.Session.BrowserID != first.Session.BrowserID || other.Session.BrowserID == first.Session.BrowserID {
+		t.Fatalf("browsers of the sessions = %q, %q and %q, want one twice and another", first.Session.BrowserID, again.Session.BrowserID, other.Session.BrowserID)
+	}
+	if _, err := p.svc.ForgetBrowser(t.Context(), p.principal(t, again.Token), again.Session.BrowserID); err != nil {
+		t.Fatalf("ForgetBrowser = %v", err)
+	}
+	type row struct {
+		kind    account.EventKind
+		browser string
+		isNew   bool
+	}
+	var got []row
+	for _, e := range logOf(t, p.mem) {
+		if e.Event.UserID == u.ID && e.Event.Kind != account.EventSessionRevoked {
+			got = append(got, row{e.Event.Kind, e.Event.BrowserID, e.Event.NewBrowser})
+		}
+	}
+	if len(got) != 5 || got[3].kind != account.EventSteppedUp || got[3].browser == "" || got[3].browser == other.Session.BrowserID {
+		t.Fatalf("entries = %+v, want three sign-ins, a step-up on a browser of its own, and one forgotten", got)
+	}
+	want := []row{
+		{account.EventSignedIn, first.Session.BrowserID, true},
+		{account.EventSignedIn, first.Session.BrowserID, false},
+		{account.EventSignedIn, other.Session.BrowserID, true},
+		{account.EventSteppedUp, got[3].browser, true},
+		{account.EventBrowserForgotten, first.Session.BrowserID, false},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries = %+v, want %+v", got, want)
 	}
 }

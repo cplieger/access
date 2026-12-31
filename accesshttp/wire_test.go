@@ -152,11 +152,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
-	listed.User.MadeBy = []access.Maker{{UserID: 3}, {KeyID: 5}}
+	listed.User.MadeBy = []access.Maker{{UserID: 3, Name: "sam@home"}, {KeyID: 5, Name: "backup script"}}
 	wantListed := wantUser
 	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true}
 	wantListed.Self = true
-	wantListed.MadeBy = []MakerView{{User: 3}, {Key: 5}}
+	wantListed.MadeBy = []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
 		BackupEligible: true, BackupState: true, CloneWarning: true, Transport: "usb,nfc", Attachment: access.AttachmentCrossPlatform,
@@ -216,7 +216,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", ActorUsername: "root@home", Username: "new@home", FormerName: "old@home", Detail: "d",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"},
-				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11,
+				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, BrowserID: "b1", NewBrowser: true,
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
@@ -230,7 +230,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantActivity := ActivityView{
 		Entries: []ActivityEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Kind: "sso_mode_changed", By: account.ByKey, IP: "192.0.2.9", Method: access.MethodPasskey,
-			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2, BrowserID: "b1", NewBrowser: true,
 			Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
 		}},
 		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true}},
@@ -240,7 +240,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", Username: "new@home",
-			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2,
+			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, BrowserID: "b1", NewBrowser: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Username: "root@home", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},

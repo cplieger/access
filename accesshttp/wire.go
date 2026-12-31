@@ -378,7 +378,8 @@ type UserView struct {
 	// app. A right the app has no more is there with Counts false.
 	Rights []RightView `json:"rights"`
 	// MadeBy is access.User.MadeBy: from the first to the one who made or invited
-	// this user, each by number, also once it is gone; set on the admin list only.
+	// this user, each by number and by its name of then, also once it is gone; set
+	// on the admin list only.
 	MadeBy  []MakerView `json:"made_by,omitempty"`
 	ID      Number      `json:"id"`
 	Enabled bool        `json:"enabled"`
@@ -394,6 +395,7 @@ type UserView struct {
 // MakerView is one step of UserView.MadeBy: a user, or a key of the user in the
 // step before it.
 type MakerView struct {
+	Name string `json:"name,omitempty"` // access.Maker.Name
 	User Number `json:"user,omitempty"`
 	Key  Number `json:"key,omitempty"`
 }
@@ -841,7 +843,11 @@ type LogEntryView struct {
 	SSOMode         account.SSOModeName `json:"sso_mode,omitempty"`
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
-	Actor           LogActorView        `json:"actor"`
+	// BrowserID is the browser of a signed_in, stepped_up or browser_forgotten
+	// entry, as in BrowserView. NewBrowser is there where the account did not
+	// know it before.
+	BrowserID string       `json:"browser_id,omitempty"`
+	Actor     LogActorView `json:"actor"`
 	// Username is what the user was called at At, absent for an entry about
 	// nobody. FormerName is, at user_renamed, the name until then.
 	Username   string `json:"username,omitempty"`
@@ -850,6 +856,7 @@ type LogEntryView struct {
 	UserID     Number `json:"user_id,omitempty"`
 	KeyID      Number `json:"key_id,omitempty"`
 	PasskeyID  Number `json:"passkey_id,omitempty"`
+	NewBrowser bool   `json:"new_browser,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -933,9 +940,11 @@ type ActivityEntryView struct {
 	Added      []string           `json:"added,omitempty"`
 	Removed    []string           `json:"removed,omitempty"`
 	SessionIDs []string           `json:"session_ids,omitempty"`
+	BrowserID  string             `json:"browser_id,omitempty"` // LogEntryView.BrowserID's
 	Seq        Number             `json:"seq"`
 	KeyID      Number             `json:"key_id,omitempty"`
 	PasskeyID  Number             `json:"passkey_id,omitempty"`
+	NewBrowser bool               `json:"new_browser,omitempty"`
 }
 
 // The values of a log query's Sort.
@@ -1013,7 +1022,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	v := userView(app, &l.User)
 	v.Self = l.User.ID == self
 	for _, m := range l.User.MadeBy {
-		v.MadeBy = append(v.MadeBy, MakerView{User: Number(m.UserID), Key: Number(m.KeyID)})
+		v.MadeBy = append(v.MadeBy, MakerView{Name: m.Name, User: Number(m.UserID), Key: Number(m.KeyID)})
 	}
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
@@ -1103,6 +1112,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: Number(ev.UserID), SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
+		BrowserID: ev.BrowserID, NewBrowser: ev.NewBrowser,
 		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Detail: e.Detail, Username: e.Username, FormerName: e.FormerName,
 		Actor: LogActorView{
 			UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
@@ -1135,6 +1145,7 @@ func activityEntryView(e *account.Activity) ActivityEntryView {
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Kind: string(ev.Kind), By: e.By, //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Detail: e.Detail, FormerName: e.FormerName,
 		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
+		BrowserID: ev.BrowserID, NewBrowser: ev.NewBrowser,
 	}
 	if e.IP.IsValid() {
 		v.IP = e.IP.String()

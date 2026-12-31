@@ -253,6 +253,11 @@ type Event struct {
 	// invite-accepting EventUserCreated whose token a key issued.
 	KeyID     int64
 	PasskeyID int64 // passkey events
+	// BrowserID is the known browser ([access.Browser]) of an EventSignedIn or
+	// EventSteppedUp, and of an EventBrowserForgotten that is about one.
+	// NewBrowser is whether the account did not know it before.
+	BrowserID  string
+	NewBrowser bool
 	// SSOMode and PreviousSSOMode are an EventSSOModeChanged's new and old
 	// stored mode.
 	SSOMode, PreviousSSOMode SSOMode

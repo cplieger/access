@@ -86,7 +86,7 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 		for i := range ended {
 			ids[i] = ended[i].ID
 		}
-		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ids, Actor: eventActor(As(p))})
+		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ids, BrowserID: id, Actor: eventActor(As(p))})
 		own = slices.Contains(ids, p.SessionID)
 		if others := len(s.live(ended)); others == 0 || own && others == 1 { // as a sign-out: whoever leaves takes nothing back
 			return nil
