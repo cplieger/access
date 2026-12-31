@@ -97,7 +97,7 @@ func TestAPanicBehindALink(t *testing.T) {
 func TestALinkThatWasNotMade(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	w := newLinkWorldWith(t, linkRules(), pwOptions{options: options{store: fs}})
+	w := newLinkWorldWith(t, linkRules(), pwOptions{store: fs})
 	for range 5 {
 		fs.failCall("CreateOneTimeToken")
 		if got := w.asked(t, "alice@home"); len(got) != 0 {
