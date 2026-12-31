@@ -3,6 +3,7 @@ package mailsend_test
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -232,6 +233,38 @@ func TestASilentServer(t *testing.T) {
 	if e := reasonOf(t, mailsend.Deliver(ctx, f.as(mailsend.None, ""), letter())); e.Reason != mailsend.ReasonUnreachable || !errors.Is(e, context.Canceled) {
 		t.Errorf("after its end: %s, %v", e.Reason, e.Err)
 	}
+	ctx, cancel = context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if e := reasonOf(t, mailsend.Deliver(ctx, f.as(mailsend.None, ""), letter())); e.Reason != mailsend.ReasonUnreachable || !errors.Is(e, context.DeadlineExceeded) {
+		t.Errorf("at its end: %s, %v", e.Reason, e.Err)
+	}
+}
+
+// TestAnOldTLS: RFC 8996 has retired TLS 1.0 and 1.1, so a server that knows no newer one
+// gets neither the password nor the mail.
+func TestAnOldTLS(t *testing.T) {
+	t.Parallel()
+	conf, authority := certificate(t, "127.0.0.1")
+	conf.MinVersion, conf.MaxVersion = tls.VersionTLS10, tls.VersionTLS11
+	f := &fakeServer{tls: conf, implicit: true}
+	f.start(t)
+	if e := reasonOf(t, deliver(t, f.as(mailsend.TLS, authority), letter())); e.Reason != mailsend.ReasonEncryptionMismatch || len(f.verbs()) != 0 {
+		t.Errorf("reason %s after %q, want %s before a word", e.Reason, f.verbs(), mailsend.ReasonEncryptionMismatch)
+	}
+}
+
+// TestTheAppGreetsByAName: RFC 5321 section 4.1.1.1 wants a host's name after EHLO.
+func TestTheAppGreetsByAName(t *testing.T) {
+	t.Parallel()
+	for greeting, want := range map[string]string{"notes.example.org": "EHLO notes.example.org", "": "EHLO localhost", "my notes": "EHLO localhost"} {
+		f := &fakeServer{}
+		f.start(t)
+		s := f.as(mailsend.None, "")
+		s.Greeting = greeting
+		if err := deliver(t, s, letter()); err != nil || f.verbs()[0] != want {
+			t.Errorf("with %q the server heard %q, %v; want %q", greeting, f.verbs(), err, want)
+		}
+	}
 }
 
 // TestThePasswordIsNotRepeated: what a server says goes to the page of an owner, and the
@@ -240,14 +273,14 @@ func TestThePasswordIsNotRepeated(t *testing.T) {
 	t.Parallel()
 	const password = "sentinel-relay-password"
 	conf, authority := certificate(t, "127.0.0.1")
-	plain := base64.StdEncoding.EncodeToString([]byte("\x00notes\x00" + password))
-	f := &fakeServer{tls: conf, implicit: true, ways: "PLAIN", username: "notes", password: password, replies: map[string]string{"MAIL": "550 5.5.1 heard " + password + " and " + plain}}
+	plain, alone := base64.StdEncoding.EncodeToString([]byte("\x00notes\x00"+password)), base64.StdEncoding.EncodeToString([]byte(password)) // PLAIN's and LOGIN's
+	f := &fakeServer{tls: conf, implicit: true, ways: "PLAIN", username: "notes", password: password, replies: map[string]string{"MAIL": "550 5.5.1 heard " + password + " and " + plain + " and " + alone}}
 	f.start(t)
 	s := f.as(mailsend.TLS, authority)
 	signingIn("notes", password)(t, s)
 	err := deliver(t, s, letter())
 	e := reasonOf(t, err)
-	for _, secret := range []string{password, plain} {
+	for _, secret := range []string{password, plain, alone} {
 		if strings.Contains(e.Said, secret) || strings.Contains(fmt.Sprintf("%v %v", err, errors.Unwrap(err)), secret) {
 			t.Errorf("the answer still has the password: %q", e.Said)
 		}
@@ -280,10 +313,13 @@ func TestNoHeaderOfItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Count(raw, "\n") != strings.Count(raw, "\r\n") { // RFC 5321 section 2.3.8
+		t.Error("a line of the mail ends with a bare line feed")
+	}
 	if parsed.Header.Get("Bcc") != "" || len(parsed.Header) != 9 {
 		t.Errorf("the head of the mail is %v, want the nine lines of ours", parsed.Header)
 	}
-	for _, to := range []string{"ben@example.org\r\nBcc: eve@example.org", "ben@example.org>", "Ben <ben@example.org>", "a@b.example, c@d.example", "bén@example.org", "", strings.Repeat("a", 250) + "@example.org"} {
+	for _, to := range []string{"ben@example.org\r\nBcc: eve@example.org", "ben@example.org>", "Ben <ben@example.org>", "<ben@example.org>", "a@b.example, c@d.example", "bén@example.org", "", strings.Repeat("a", 250) + "@example.org"} {
 		if mailsend.Sendable(to) {
 			t.Errorf("a mail to %q can be sent", to)
 		}
@@ -309,6 +345,7 @@ func TestValidate(t *testing.T) {
 	}{
 		"no host":                  {edit: func(s *mailsend.Server) { s.Host = "" }, field: mailsend.FieldHost},
 		"a line break in the host": {edit: func(s *mailsend.Server) { s.Host = "mail\r\nQUIT" }, field: mailsend.FieldHost},
+		"a space in the host":      {edit: func(s *mailsend.Server) { s.Host = "mail example" }, field: mailsend.FieldHost},
 		"a port in the host":       {edit: func(s *mailsend.Server) { s.Host = "mail.example.org:25" }, field: mailsend.FieldHost},
 		"port 0":                   {edit: func(s *mailsend.Server) { s.Port = 0 }, field: mailsend.FieldPort},
 		"port 65536":               {edit: func(s *mailsend.Server) { s.Port = 65536 }, field: mailsend.FieldPort},

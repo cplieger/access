@@ -36,7 +36,7 @@ func (m *Message) encode(from string) []byte {
 	head("Content-Transfer-Encoding", "quoted-printable")
 	b.WriteString("\r\n")
 	w := quotedprintable.NewWriter(&b)
-	_, _ = w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(m.Text, "\r\n", "\n"), "\n", "\r\n"))) // a buffer takes everything
+	_, _ = w.Write([]byte(m.Text)) // each line ends with CRLF then, and a buffer takes everything
 	_ = w.Close()
 	return b.Bytes()
 }
