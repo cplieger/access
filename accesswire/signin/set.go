@@ -52,7 +52,7 @@ type Config struct {
 	// time, such as a certificate, is ordered in the background.
 	Named func(Address)
 	// Landed makes the app go by what Sections and Rows hold. It runs after each
-	// save and each file, once the address and the times are in force and before
+	// save, each file and [Set.SetAddress], once the address and the times are in force and before
 	// the answer goes out, as storewire's settingsapi.Set.Landed says. Nil where
 	// they may take effect a moment later, by the store's OnSaved.
 	Landed func(context.Context) error

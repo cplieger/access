@@ -84,7 +84,7 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	if err := s.load(ctx, db); err != nil {
+	if err := s.landed(ctx); err != nil {
 		return takes, fmt.Errorf("signin: the address is saved, and the app does not go by it yet: %w", err)
 	}
 	return takes, nil
