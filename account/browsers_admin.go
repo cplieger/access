@@ -1,8 +1,10 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/cplieger/access"
 )
@@ -34,18 +36,22 @@ func (s *Service) UserBrowsers(ctx context.Context, p access.Principal, userID i
 	if err != nil {
 		return nil, err
 	}
+	slices.SortFunc(elsewhere, func(a, b access.Session) int {
+		return cmp.Or(b.LastActivity.Compare(a.LastActivity), strings.Compare(a.ID, b.ID))
+	})
 	var gone []ListedBrowser
 	for i := range elsewhere {
 		on := &elsewhere[i]
-		if slices.ContainsFunc(gone, func(b ListedBrowser) bool { return b.ID == on.BrowserID }) {
-			continue
+		at := slices.IndexFunc(gone, func(b ListedBrowser) bool { return b.ID == on.BrowserID })
+		if at < 0 {
+			at, gone = len(gone), append(gone, ListedBrowser{
+				ID: on.BrowserID, UserID: userID, UserAgent: on.UserAgent, LastIP: on.LastIP, FirstUsed: on.CreatedAt, LastUsed: on.LastActivity,
+				SignedIn: true,
+			})
 		}
-		gone = append(gone, ListedBrowser{
-			ID: on.BrowserID, UserID: userID, UserAgent: on.UserAgent, LastIP: on.LastIP, FirstUsed: on.CreatedAt, LastUsed: on.LastActivity,
-			SignedIn: true,
-		})
+		gone[at].Current = gone[at].Current || on.ID == p.SessionID
 	}
-	return append(gone, list...), nil
+	return slices.Concat(gone, list), nil
 }
 
 // ForgetUserBrowsers ends where userID is signed in, for an admin who helps somebody

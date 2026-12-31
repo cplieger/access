@@ -178,7 +178,7 @@ func TestUserBrowsersShowsASessionOnABrowserKnownNoMore(t *testing.T) {
 		t.Fatalf("DeleteBrowser: %v", err)
 	}
 	list, err := w.f.svc.UserBrowsers(t.Context(), admin, w.alice.ID)
-	if err != nil || len(list) != 3 || list[0].ID != w.laptop || !list[0].SignedIn || list[0].LastUsed.IsZero() {
+	if err != nil || len(list) != 3 || list[0].ID != w.laptop || !list[0].SignedIn || list[0].Current || list[0].LastUsed.IsZero() {
 		t.Fatalf("UserBrowsers = %+v, %v; want the laptop first, signed in", list, err)
 	}
 	if err := w.f.svc.ForgetUserBrowsers(t.Context(), admin, w.alice.ID, w.laptop); err != nil {
@@ -214,5 +214,27 @@ func TestForgetUserBrowsersEndsWhatAThiefGave(t *testing.T) {
 				t.Errorf("GrantGeneration = %d after %d, want it raised, which ends what carol gave", after, before)
 			}
 		})
+	}
+}
+
+// Two sessions on such a browser are one entry, with what the later one says, and it is the
+// current one where the admin who asks is one of the two.
+func TestUserBrowsersJoinsTheSessionsOfOneBrowser(t *testing.T) {
+	t.Parallel()
+	w := newBrowsersWorld(t)
+	owner := mustOwner(t, w.f.mem, "owner@home")
+	gone := account.NewID()
+	asking := w.signedIn(t, owner, gone, time.Now())
+	later := storedSession(t, w.f.mem, owner.ID, w.signedIn(t, owner, gone, time.Now()).SessionID)
+	later.LastActivity, later.LastIP = later.LastActivity.Add(time.Minute), "203.0.113.7"
+	if err := accesstest.Direct(w.f.mem).DeleteSession(t.Context(), access.SessionRef{ID: later.ID, UserID: owner.ID}); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+	if err := accesstest.Direct(w.f.mem).CreateSession(t.Context(), &later); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	list, err := w.f.svc.UserBrowsers(t.Context(), asking, owner.ID)
+	if err != nil || len(list) != 1 || list[0].ID != gone || !list[0].Current || list[0].LastIP != "203.0.113.7" || !list[0].LastUsed.Equal(later.LastActivity) {
+		t.Errorf("UserBrowsers = %+v, %v; want one entry, current, from the later address", list, err)
 	}
 }
