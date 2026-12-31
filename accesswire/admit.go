@@ -27,9 +27,9 @@ import (
 // access.Authenticator.Hold: its context ends with the session or key, and
 // when the user's or the key's rights change, with the cause Hold gives. Past
 // access.Config.MaxHolds it is held_limit.
-func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
+func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds bool) httpwire.Admission {
 	if policy.IsSetup(a) {
-		return g.admitSetup(r, holds)
+		return g.admitSetup(r, name, holds)
 	}
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -89,7 +89,7 @@ func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
 		return httpwire.Refuse(ad.admitted, wireError(&e), ""), false
 	case !mapped || e.Code == access.CodeAccountsUnavailable: // the client asks again
 		if ctx := ad.r.Context(); mapped && ctx.Err() == nil {
-			g.log().WarnContext(ctx, "accesswire: a call that holds its connection was refused", "code", e.Code, "err_class", fmt.Sprintf("%T", err))
+			g.log().WarnContext(ctx, "access.hold.unavailable", "code", e.Code, "error_type", fmt.Sprintf("%T", err))
 		}
 		return httpwire.Unknown(), !mapped && errors.Is(err, access.ErrHoldEnded)
 	}
@@ -234,10 +234,10 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 	e, mapped := access.ErrorFor(err)
 	switch {
 	case !mapped:
-		g.log().ErrorContext(ctx, "accesswire: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
+		g.log().ErrorContext(ctx, "access.recent_sign_in.failed", "error_type", fmt.Sprintf("%T", err))
 		e = access.NewError(access.CodeAccountsUnavailable, "", err)
 	case e.Code == access.CodeAccountsUnavailable:
-		g.log().WarnContext(ctx, "accesswire: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
+		g.log().WarnContext(ctx, "access.recent_sign_in.unavailable", "error_type", fmt.Sprintf("%T", err))
 	}
 	return e, true
 }

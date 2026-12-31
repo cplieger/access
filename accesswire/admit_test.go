@@ -710,7 +710,7 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	if got := rec.Header().Get("Retry-After"); got != "5" {
 		t.Errorf("Retry-After %q, want the catalog's 5 for accounts_unavailable", got)
 	}
-	if !f.logs.contains("level=ERROR msg=\"accesswire: the recent sign-in check failed\"") {
+	if !f.logs.contains("level=ERROR msg=access.recent_sign_in.failed") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
 	}
 	if len(f.audits) != 0 {
@@ -738,7 +738,7 @@ func TestRecentAuthServiceClosed(t *testing.T) {
 	if len(f.audits) != 0 {
 		t.Errorf("Config.Audit got %+v; the gate records no 503", f.audits)
 	}
-	if !f.logs.contains("level=WARN msg=\"accesswire: the recent sign-in check is unavailable\"") {
+	if !f.logs.contains("level=WARN msg=access.recent_sign_in.unavailable") {
 		t.Errorf("no WARN line for the closed service:\n%s", f.logs.String())
 	}
 }
@@ -755,7 +755,7 @@ func TestAdmitDefaultLogger(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	rs.bad.Store(true)
 	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
-	if !logs.contains("level=ERROR msg=\"accesswire: the recent sign-in check failed\"") {
+	if !logs.contains("level=ERROR msg=access.recent_sign_in.failed") {
 		t.Errorf("slog.Default() got no ERROR line for the failed check:\n%s", logs.String())
 	}
 }

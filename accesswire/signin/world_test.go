@@ -47,6 +47,7 @@ type world struct {
 	tokens   map[string]string
 	hint     map[string]string // the account header each page has seen
 	named    []signin.Address
+	landed   []signin.Origin // the address at each Config.Landed
 	owner    *access.User
 	admitted chan struct{} // gets a value for each request the guard has let in
 }
@@ -79,7 +80,6 @@ type opened struct{ browser, host string }
 
 func at(origin string) opened { return opened{origin, strings.TrimPrefix(origin, "https://")} }
 
-// newWorld is an app that nobody has set up.
 // newWorld is an app whose owner has turned the second factor for everybody off,
 // and newApp one as it is at first.
 func newWorld(t *testing.T) *world { return buildWorld(t, &signin.Factors{}) }
@@ -90,7 +90,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
-	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Named: func(a signin.Address) { w.named = append(w.named, a) }}))
+	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Named: func(a signin.Address) { w.named = append(w.named, a) }, Landed: func(context.Context) error { w.landed = append(w.landed, w.named[len(w.named)-1].Address); return nil }}))
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
@@ -217,6 +217,22 @@ func (w *world) saved(t *testing.T) (out account.Rules) {
 		return err
 	})
 	return out
+}
+
+// put writes body into the file as the section, as no page would, and waits until
+// the app goes by it.
+func (w *world) put(t *testing.T, section, body string) {
+	t.Helper()
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		if _, err := tx.ExecContext(ctx, "insert into settings_sections(name, body, tag, was, mark, who, at) values(?1, ?2, ?3, '', '', 'test', 1) on conflict do update set body = ?2, tag = ?3", section, body, strings.Repeat("a", 26)); err != nil {
+			return err
+		}
+		_, err := tx.Changed(ctx, "settings."+section)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.settle(t)
 }
 
 func (w *world) stored(t *testing.T) string { t.Helper(); return w.saved(t).HTTPSOrigin }

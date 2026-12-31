@@ -23,12 +23,9 @@ type publicKey struct{}
 // no principal; its address is the client the Authenticator resolves from
 // the request Admit was given, else from r. It records the code alone,
 // never e's reason or detail.
-func (g *Guard) Refused(r *http.Request, _ string, e *httpwire.Error) {
+func (g *Guard) Refused(r *http.Request, row string, e *httpwire.Error) {
 	if x, ok := httpwire.PrincipalOf(r.Context()).Ext().(ext); ok {
 		refuseAdmitted(x, access.Error{Code: e.Code})
-		return
-	}
-	if g.cfg.Audit == nil {
 		return
 	}
 	if admitted, ok := r.Context().Value(publicKey{}).(*http.Request); ok {
@@ -38,5 +35,17 @@ func (g *Guard) Refused(r *http.Request, _ string, e *httpwire.Error) {
 	if ip := g.authn.ClientAddr(r).IP(); ip.IsValid() {
 		ev.IP = ip.String()
 	}
-	g.cfg.Audit(r, ev)
+	g.log().InfoContext(r.Context(), "auth.request.refused", refusalAttrs(&ev, "route", row)...)
+	if g.cfg.Audit != nil {
+		g.cfg.Audit(r, ev)
+	}
+}
+
+// refusalAttrs is the fields of the line of ev, which names nobody, with more.
+func refusalAttrs(ev *access.AuditEvent, more ...any) []any {
+	attrs := []any{"reason", ev.Reason}
+	if ev.IP != "" {
+		attrs = append(attrs, "client_ip", ev.IP)
+	}
+	return append(attrs, more...)
 }
