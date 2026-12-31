@@ -112,12 +112,18 @@ func checkAddress(f settings.Findings, v Address) {
 	}
 }
 
-// usable is v without what is no name, a value of its own.
+// usable is v without what is no name or stands there twice, a value of its own.
 func (v Address) usable() Address {
 	if o, ok := v.Address.parse(); !ok || !isName(o) {
 		v.Address = ""
 	}
-	v.Aliases = slices.DeleteFunc(slices.Clone(v.Aliases), func(a Origin) bool { _, ok := a.parse(); return !ok })
+	var names Origins
+	for _, a := range v.Aliases {
+		if _, ok := a.parse(); ok && a != v.Address && !slices.Contains(names, a) {
+			names = append(names, a)
+		}
+	}
+	v.Aliases = names
 	return v
 }
 
