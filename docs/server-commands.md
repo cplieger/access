@@ -37,7 +37,7 @@ Offer a way to switch the password sign-in on again if your app has a setting th
 
 ## Add them to your app
 
-On the server, mount the handler on your admin socket. The socket comes from [`ownersock`](https://github.com/cplieger/go/tree/main/ownersock), which asks the kernel who is on the other side of each connection. Give it a folder of its own inside a folder that your app's user can write, such as `/data/admin/admin.sock`. `ownersock` creates that folder, for your app's user alone.
+On the server, mount the handler on your admin socket. The socket comes from [`ownersock`](https://github.com/cplieger/go/tree/main/ownersock), which asks the kernel who is on the other side of each connection. Put it at `admin/admin.sock` below your app's data folder, `/data/admin/admin.sock` in most containers. `ownersock` creates that folder, for your app's user alone.
 
 ```go
 ln, err := ownersock.Listen(ownersock.Config{Path: socket, Logger: logger})

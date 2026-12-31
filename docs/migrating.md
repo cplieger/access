@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key may let a machine in
+
+The [security standard](app-security-standard.md) changed in two rules.
+
+1. **Machines (rule 3.13).** A join token may come from an owner's API key with a right of its own for it. Nobody has that right until a person ticks it.
+2. **The admin socket (rule 9.1)** lies at `admin/admin.sock` below your data folder, `/data/admin/admin.sock` in most containers. Change the path where your app listens and where its commands ask.
+
+The guard of `accesswire` asks for a recent full sign-in for storewire's `keep_fewer_backups` too.
+
 ## The provider is asked once an hour whether somebody is still there
 
 Somebody who is switched off at the single sign-on provider is out of the app within an hour of use, their API keys included. At Authelia it takes two hours, and a few providers cannot say it ([Is somebody still there](identity.md#is-somebody-still-there)).
