@@ -9,7 +9,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 `accesswire/signin` needs `sqlitestore` v1.0.0-dev.42, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
 
 1. **`Set.Conditions(ctx)`** is new. It has each section with a stored value that this version does not take. Add it to your status, and `settings.ConditionCodes()` to your list of codes ([The settings of the sign-in](signin-settings.md)).
-2. **When `accesswire.Conditions` answers an error,** give `health.LastKnown` the names of `accesswire.ConditionCodes()` as unknown, so that each stays as it was.
+2. **When one of the two calls answers an error,** nobody can tell now. Give `health.LastKnown` the names of its codes as unknown, those of `settings.ConditionCodes()` for `Set.Conditions` and those of `accesswire.ConditionCodes()` for `accesswire.Conditions`, so that each stays as it was.
 
 ## A page keeps the account it was made for
 
