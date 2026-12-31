@@ -15,7 +15,7 @@ import (
 )
 
 // newPuzzle is an app whose sign-in page solves tasks, with alice@home.
-func newPuzzle(t *testing.T, o pwOptions) (*pwFixture, *access.User) {
+func newPuzzle(t *testing.T, o pwOptions) *pwFixture {
 	t.Helper()
 	edit := o.edit
 	o.edit = func(c *account.Config) {
@@ -25,7 +25,8 @@ func newPuzzle(t *testing.T, o pwOptions) (*pwFixture, *access.User) {
 		}
 	}
 	f := newPW(t, o)
-	return f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	return f
 }
 
 func (p *pwFixture) proved(t *testing.T, c account.Client, name, pw string) (account.SignedIn, error) {
@@ -51,7 +52,7 @@ func TestTheFourthTryNeedsAProof(t *testing.T) {
 	for _, name := range []string{"alice@home", "nobody@home"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, _ := newPuzzle(t, pwOptions{})
+			f := newPuzzle(t, pwOptions{})
 			for i := range 3 {
 				f.failN(t, clientAt(i), name, 1)
 			}
@@ -65,7 +66,7 @@ func TestTheFourthTryNeedsAProof(t *testing.T) {
 
 func TestAProofLetsARightPasswordIn(t *testing.T) {
 	t.Parallel()
-	f, _ := newPuzzle(t, pwOptions{})
+	f := newPuzzle(t, pwOptions{})
 	c := clientAt(1)
 	f.failN(t, c, "alice@home", 3)
 	f.asksProof(t, c, "alice@home", goodPassword, "after three wrong tries")
@@ -85,7 +86,7 @@ func TestAProofLetsARightPasswordIn(t *testing.T) {
 // TestOneProofIsOneTry, also when nothing asked for it.
 func TestOneProofIsOneTry(t *testing.T) {
 	t.Parallel()
-	f, _ := newPuzzle(t, pwOptions{})
+	f := newPuzzle(t, pwOptions{})
 	c := clientAt(1)
 	task, err := f.svc.SignInTask(t.Context(), c)
 	if err != nil {
@@ -111,7 +112,7 @@ func TestOneProofIsOneTry(t *testing.T) {
 func TestATryWithoutAProofCostsNothing(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	f, _ := newPuzzle(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+	f := newPuzzle(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
 		c.Request = ratelimit.Rate{Limit: 5, Window: time.Hour}
 	}})
 	c := clientAt(1)
@@ -131,7 +132,7 @@ func TestATryWithoutAProofCostsNothing(t *testing.T) {
 
 func TestManyTriesAtOneMoment(t *testing.T) {
 	t.Parallel()
-	f, _ := newPuzzle(t, pwOptions{})
+	f := newPuzzle(t, pwOptions{})
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
@@ -160,7 +161,7 @@ func TestManyTriesAtOneMoment(t *testing.T) {
 // in an app whose page solves tasks.
 func TestWhereThePageSolvesAhead(t *testing.T) {
 	t.Parallel()
-	f, _ := newPuzzle(t, pwOptions{})
+	f := newPuzzle(t, pwOptions{})
 	says := func(f *pwFixture, c account.Client, want bool, when string) {
 		t.Helper()
 		if st, err := f.svc.State(t.Context(), c); err != nil || st.LoginProof != want {
@@ -185,7 +186,7 @@ func TestWhereThePageSolvesAhead(t *testing.T) {
 
 func TestATaskNeedsHTTPS(t *testing.T) {
 	t.Parallel()
-	f, _ := newPuzzle(t, pwOptions{})
+	f := newPuzzle(t, pwOptions{})
 	if task, err := f.svc.SignInTask(t.Context(), account.Client{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true}); !errors.Is(err, access.ErrHTTPSRequired) || task != "" {
 		t.Errorf("SignInTask over HTTP = %q, %v; want ErrHTTPSRequired", task, err)
 	}

@@ -145,8 +145,16 @@ func TestTheWholeAppHasThirtyFree(t *testing.T) {
 	suspects(t, l, nthIP(99), Account{}, true, "after thirty from everywhere and a right password")
 	asksProof(t, l, one(50, false), "after thirty from everywhere")
 	open(t, l, passwordTry{"alice@home", Attempt{IP: nthIP(98), Account: UserKey(1), Browser: "b", MaskAccountLimit: true}, false}).Fail()
-	clk.advance(10 * time.Minute)
-	suspects(t, l, nthIP(99), Account{}, false, "ten minutes later")
+	clk.advance(9 * time.Minute)
+	for i := range 30 { // with a proof, so they count too
+		open(t, l, one(40+i, true)).Fail()
+	}
+	clk.advance(time.Minute)
+	suspects(t, l, nthIP(99), Account{}, true, "ten minutes after the first thirty of sixty")
+	clk.advance(9*time.Minute - time.Second)
+	suspects(t, l, nthIP(99), Account{}, true, "a second before the last thirty have aged")
+	clk.advance(time.Second)
+	suspects(t, l, nthIP(99), Account{}, false, "once they have")
 }
 
 // TestAKnownBrowserCountsOnNoName: neither do its failures ask others for a proof, nor

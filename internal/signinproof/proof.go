@@ -26,10 +26,9 @@ const (
 	version = 1
 	kind    = 1 // a password sign-in, the only kind there is
 
-	// Cost and Steps are the work: up to Steps derivations of Cost iterations, half of
-	// them on average.
-	Cost  = 1000
-	Steps = 12288
+	// The work: up to allSteps derivations of rounds iterations, half of them on average.
+	rounds   = 1000
+	allSteps = 12288
 
 	sealedLen = 26 // version, kind, cost, steps, sequence number, end
 	tagLen    = 16
@@ -40,8 +39,8 @@ const (
 	saltLen   = 16
 )
 
-// Life is how long a task can be solved.
-const Life = 5 * time.Minute
+// life is how long a task can be solved.
+const life = 5 * time.Minute
 
 const (
 	perSecond = 2000    // tasks made in one second at most
@@ -49,7 +48,7 @@ const (
 )
 
 // A task's place is taken by another one only after its end, at the highest rate too.
-const _ uint = places - perSecond*(uint(Life/time.Second)+1)
+const _ uint = places - perSecond*(uint(life/time.Second)+1)
 
 // label keeps the HMAC of a ticket apart from any other use of the key.
 const label = "access sign-in proof v1"
@@ -106,13 +105,13 @@ func (m *Maker) Task() (task string, ok bool, err error) {
 	}
 	raw := make([]byte, 0, taskLen)
 	raw = append(raw, version, kind)
-	raw = binary.BigEndian.AppendUint32(raw, Cost)
-	raw = binary.BigEndian.AppendUint32(raw, Steps)
+	raw = binary.BigEndian.AppendUint32(raw, rounds)
+	raw = binary.BigEndian.AppendUint32(raw, allSteps)
 	raw = binary.BigEndian.AppendUint64(raw, seq)
-	raw = binary.BigEndian.AppendUint64(raw, uint64(now.Add(Life).Unix())) //nolint:gosec // G115: a time after 1970
+	raw = binary.BigEndian.AppendUint64(raw, uint64(now.Add(life).Unix())) //nolint:gosec // G115: a time after 1970
 	tag, counter := m.seal(raw)
 	raw = append(raw, tag...)
-	target, err := m.derive(string(raw), salt(counter), Cost, targetLen)
+	target, err := m.derive(string(raw), salt(counter), rounds, targetLen)
 	if err != nil {
 		return "", false, err
 	}
@@ -152,7 +151,7 @@ func (m *Maker) Check(proof string) Refusal {
 	}
 	fields, tag := raw[:sealedLen], raw[sealedLen:ticketLen]
 	counter := binary.BigEndian.Uint32(raw[ticketLen:])
-	if fields[0] != version || fields[1] != kind || binary.BigEndian.Uint32(fields[2:]) != Cost || binary.BigEndian.Uint32(fields[6:]) != Steps || counter >= Steps {
+	if fields[0] != version || fields[1] != kind || binary.BigEndian.Uint32(fields[2:]) != rounds || binary.BigEndian.Uint32(fields[6:]) != allSteps || counter >= allSteps {
 		return Malformed
 	}
 	want, right := m.seal(fields)
@@ -165,7 +164,7 @@ func (m *Maker) Check(proof string) Refusal {
 	if !m.use(binary.BigEndian.Uint64(fields[10:])) {
 		return Used
 	}
-	if subtle.ConstantTimeEq(int32(counter), int32(right)) != 1 { //nolint:gosec // G115: both are below Steps
+	if subtle.ConstantTimeEq(int32(counter), int32(right)) != 1 { //nolint:gosec // G115: both are below allSteps
 		return Wrong
 	}
 	return None
@@ -196,7 +195,7 @@ func (m *Maker) seal(fields []byte) (tag []byte, counter uint32) {
 	mac.Write([]byte(label))
 	mac.Write(fields)
 	sum := mac.Sum(nil)
-	return sum[:tagLen], uint32(binary.BigEndian.Uint64(sum[tagLen:]) % Steps) //nolint:gosec // G115: below Steps
+	return sum[:tagLen], uint32(binary.BigEndian.Uint64(sum[tagLen:]) % allSteps) //nolint:gosec // G115: below allSteps
 }
 
 func salt(counter uint32) []byte {

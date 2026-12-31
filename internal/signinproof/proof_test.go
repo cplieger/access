@@ -92,8 +92,8 @@ func TestTheRightCounterCountsOnce(t *testing.T) {
 		t.Errorf("the right proof again = %v, want used", got)
 	}
 	for name, wrong := range map[string]func(c uint32) uint32{
-		"one_more": func(c uint32) uint32 { return (c + 1) % Steps },
-		"one_less": func(c uint32) uint32 { return (c + Steps - 1) % Steps },
+		"one_more": func(c uint32) uint32 { return (c + 1) % allSteps },
+		"one_less": func(c uint32) uint32 { return (c + allSteps - 1) % allSteps },
 	} {
 		t.Run(name, func(t *testing.T) {
 			ticket := m.mustTask(t)
@@ -159,7 +159,7 @@ func TestWhatIsNoProof(t *testing.T) {
 		"padded":          {right + "==", Malformed},
 		"a_line_feed":     {right[:61] + "\n", Malformed},
 		"not_base64url":   {strings.Repeat("+", len(right)), Malformed},
-		"past_the_steps":  {proofOf(ticket, Steps), Malformed},
+		"past_the_steps":  {proofOf(ticket, allSteps), Malformed},
 		"the_highest_one": {proofOf(ticket, 1<<32-1), Malformed},
 	} {
 		if got := m.Check(tc.proof); got != tc.want {
@@ -175,7 +175,7 @@ func TestATaskEnds(t *testing.T) {
 	t.Parallel()
 	m, c := newMaker(t)
 	first, second := m.mustTask(t), m.mustTask(t)
-	c.pass(Life)
+	c.pass(life)
 	if got := m.Check(proofOf(first, m.counterOf(first))); got != None {
 		t.Errorf("at its end = %v, want it taken", got)
 	}
@@ -191,7 +191,7 @@ func TestATaskLastsAtTheHighestRate(t *testing.T) {
 	t.Parallel()
 	m, c := newMaker(t)
 	first := m.mustTask(t)
-	for range int(Life / time.Second) {
+	for range int(life / time.Second) {
 		for {
 			if _, ok := m.issue(c.now().Unix()); !ok {
 				break
@@ -210,8 +210,12 @@ func TestATaskLastsAtTheHighestRate(t *testing.T) {
 func TestANumberWhosePlaceIsGone(t *testing.T) {
 	t.Parallel()
 	m, _ := newMaker(t)
-	old := m.mustTask(t)
-	m.next += places - 1
+	last, old := m.mustTask(t), m.mustTask(t)
+	m.next += places - 2
+	if got := m.Check(proofOf(last, m.counterOf(last))); got != None {
+		t.Errorf("a number whose place is the next one's = %v, want it taken", got)
+	}
+	m.next++
 	fresh := m.mustTask(t) // in the place of old
 	if got := m.Check(proofOf(old, m.counterOf(old))); got != Used {
 		t.Errorf("the old number = %v, want used", got)
@@ -302,10 +306,10 @@ func TestCountersAreSpread(t *testing.T) {
 	for i := range uint64(tickets) {
 		binary.BigEndian.PutUint64(fields[10:], i)
 		_, c := m.seal(fields)
-		if c >= Steps {
-			t.Fatalf("the counter is %d, want it below %d", c, Steps)
+		if c >= allSteps {
+			t.Fatalf("the counter is %d, want it below %d", c, allSteps)
 		}
-		in[c*parts/Steps]++
+		in[c*parts/allSteps]++
 	}
 	var chi float64
 	for _, n := range in {
@@ -341,10 +345,10 @@ func TestTheExample(t *testing.T) {
 	var want example
 	for { // a number with a low counter, so that the tests are quick
 		copy(fields, []byte{version, kind})
-		binary.BigEndian.PutUint32(fields[2:], Cost)
-		binary.BigEndian.PutUint32(fields[6:], Steps)
+		binary.BigEndian.PutUint32(fields[2:], rounds)
+		binary.BigEndian.PutUint32(fields[6:], allSteps)
 		binary.BigEndian.PutUint64(fields[10:], m.next)
-		binary.BigEndian.PutUint64(fields[18:], uint64(m.now().Add(Life).Unix()))
+		binary.BigEndian.PutUint64(fields[18:], uint64(m.now().Add(life).Unix()))
 		if _, want.Counter = m.seal(fields); want.Counter > 0 && want.Counter < 100 {
 			break
 		}
