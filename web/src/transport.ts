@@ -13,6 +13,13 @@ export interface AuthRequestOptions<T> {
   readonly decoder?: (value: unknown) => T;
   /** A 2xx body is not read: the result's `data` is undefined. */
   readonly ignoreBody?: boolean;
+  /**
+   * On a write: the account the page was made for, `""` for nobody. The transport sends it as the
+   * header `Account-Expect`, as `createFetch` does, in double quotes and with a quote or a
+   * backslash in it escaped, which is what `JSON.stringify` writes. Without the header a page
+   * writes for whoever signed in from another tab.
+   */
+  readonly expect?: string;
 }
 
 /** A 2xx answer. */
