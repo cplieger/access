@@ -137,6 +137,10 @@ A temporary password asks for a recovery code its person still has, also while n
 
 Nothing breaks. `accessadmin.Config` has `AddProxy` and `ResetReach`, for `set-address <address> --proxy <proxy>` and the new command `reset-reach`. An app with the section `reachapi` of `storewire` gives `reach.AddProxy` and `reach.Reset` ([Commands on the server](server-commands.md)). Without them both answer `no_reach_settings`.
 
+## The lines in the log name the person
+
+Nothing breaks. `username` stands beside `user_id` in the lines about sign-ins and changes, whose names begin with `auth.`, and in those of the commands on the server. `by_username` stands beside `by_user_id` ([The lines in your app's log](log-lines.md)). `AuditEvent.Username` is set for a refusal too, wherever its account is known. A name that somebody typed and that nobody has still stands nowhere.
+
 ## The sign-in settings are on the new store
 
 `accesswire/signin` needs `sqlitestore` v1.0.0-dev.44, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
