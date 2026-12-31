@@ -14,7 +14,7 @@ type Reservation struct {
 	binding   Binding
 	masked    bool // the account's window was full: r keeps no account and charged the IP alone
 	settled   bool
-	ipOmitted bool // the Attempt's OmitIP: r added no IP entry
+	ipOmitted bool // the Attempt's OmitIP, or a known browser's: r added no IP entry
 }
 
 // Succeed is for the step that completes a sign-in: it removes this

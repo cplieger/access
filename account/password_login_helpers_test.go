@@ -51,8 +51,7 @@ type pwOptions struct {
 }
 
 // fixtureShares is the shares newPW's default budget holds: eight
-// anonymous ones, for failN's eight workers, since an anonymous permit
-// never waits, and the reserve.
+// anonymous ones, since an anonymous permit never waits, and the reserve.
 const fixtureShares = 9
 
 func newPW(t testing.TB, o pwOptions) *pwFixture {
@@ -291,26 +290,14 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 	return out.SignedIn, err
 }
 
-// failN makes n wrong-password attempts for name from c, eight at a time,
-// and requires each to be ErrInvalidCredentials.
+// failN makes n wrong-password attempts for name from c, one after the other, since
+// guests admits no more, and requires each to be ErrInvalidCredentials.
 func (p *pwFixture) failN(t testing.TB, c account.Client, name string, n int) {
 	t.Helper()
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-	errs := make(chan error, n)
 	for range n {
-		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			if _, err := p.login(t.Context(), c, name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-				errs <- err
-			}
-		})
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("wrong password for %s = %v, want ErrInvalidCredentials", name, err)
+		if _, err := p.login(t.Context(), c, name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("wrong password for %s = %v, want ErrInvalidCredentials", name, err)
+		}
 	}
 }
 
