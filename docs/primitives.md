@@ -4,13 +4,13 @@ This page explains each building block of the root package and of the `totp` and
 
 ## Secrets and hashes
 
-Every plaintext credential the library hands you is a `masked.Secret` of [`core/masked`](https://github.com/cplieger/go/tree/main/core/masked), and every stored credential hash is an `access.Hash`. Every way of printing either one, the `fmt` verbs, `slog`, `encoding/json` and reflection-based printers included, shows `[redacted]` or masked bytes, so neither leaks into a log by accident. Only `Reveal()` returns the text: call it at the boundary where the value leaves your process, a cookie, a response body or a store column. `masked.NewSecret` and `NewHash` wrap a string you decoded yourself.
+Every plaintext credential the library hands you is a `masked.Secret` of [`core/masked`](https://github.com/cplieger/go/tree/dev/core/masked), and every stored credential hash is an `access.Hash`. Every way of printing either one, the `fmt` verbs, `slog`, `encoding/json` and reflection-based printers included, shows `[redacted]` or masked bytes, so neither leaks into a log by accident. Only `Reveal()` returns the text: call it at the boundary where the value leaves your process, a cookie, a response body or a store column. `masked.NewSecret` and `NewHash` wrap a string you decoded yourself.
 
 `==` does not compile on either type. Compare hashes with `Hash.Equal`, which runs in constant time, and key an in-memory map on `Hash.Key()`. Neither type has a JSON or text decoder, so a struct holding one cannot be filled from untrusted JSON by accident.
 
 ## What access seals
 
-access seals with the `sealed.Sealer` of [`core/sealed`](https://github.com/cplieger/go/tree/main/core/sealed), AES-256-GCM under your app's key. Give it the one of your app's key file:
+access seals with the `sealed.Sealer` of [`core/sealed`](https://github.com/cplieger/go/tree/dev/core/sealed), AES-256-GCM under your app's key. Give it the one of your app's key file:
 
 ```go
 keys, err := sealed.OpenKeyFile(ctx, "/data/keys/sealing.key")
@@ -23,7 +23,7 @@ sealer := keys.Sealer()
 
 - **One key file is enough** for access and for your app's own secrets. Each value is bound to a purpose, and those of access begin with `access/`, so no value opens in the place of another.
 - **`TOTPConfig.Sealer` and `oidc.Config.LastingKeys` need the key file,** because what they seal lies in your store and has to open after a restart.
-- **`oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal cookies** that live for ten minutes. Leave them nil, and each gets a key of its own that ends with the process. Set them where a sign-in at the provider should survive a restart of your app.
+- **`oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal cookies** that live for ten minutes. Leave them nil, and each gets a key of its own that ends with the process. Where a sign-in at the provider should survive a restart of your app, give them `keys.Sealer().Derive(label)`. The label holds a random value that your app keeps with the accounts and draws anew when older accounts come back, so no cookie from before opens then ([rule 7.5](app-security-standard.md#secrets)).
 - **`access.Hash` seals nothing.** It holds the hash of a secret that nobody can turn back.
 
 [Changing the key](totp.md#changing-the-key) says how a new key takes the place of the old one.

@@ -294,7 +294,7 @@ func (s *Service) keepKey(ctx context.Context, userID int64, q *question, k wiri
 			if !q.about(&rec) {
 				return refuse(ErrNotFound)
 			}
-			rec.Key, rec.KeyFrom, rec.KeyUntil, rec.Sent = k.Sealed, k.From, k.Until, false
+			rec.Key, rec.KeyFrom, rec.KeyUntil, rec.Sent = k.Sealed, k.From, k.Until, k.Leaves
 			return tx.SetProviderCheck(ctx, rec)
 		})
 	})

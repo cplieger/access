@@ -173,9 +173,10 @@ code := sealed.RunRotateKey(ctx, sealed.RotateInput{
 - **It seals each authenticator app's secret again** under the new key, each in a write of its own. Nobody has to set up anything anew, and a code that was used stays used.
 - **It names what no key opens** by its user, such as `access/totp/7`. That person recovers with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
 - **It can stop and run again.** What is under the new key already is left alone.
-- **The old key goes later,** with `sealed.RetireKey` in the running app. `account.PendingCount` is the count of access for it.
+- **The old key goes a day later or more,** with `sealed.RetireKey` in the running app. `account.PendingCount` is the count of access for it.
+- **Leave no part out.** What a part without a hook has sealed no longer opens once the old key is gone. The settings of `sqlitestore` have no hook yet, so an app that keeps secrets there offers neither command until they do.
 
-The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/main/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
+The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app. Where the login service could not be reached when your app started, it can ask only once it is back, so let the old key go after that. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/dev/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
 
 ## When the key file is gone
 
@@ -199,7 +200,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 
 **When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
-**When the old file turns up later,** `KeyFile.TakeBack` takes its key in beside the new one. Then run the command of [Changing the key](#changing-the-key) once, which seals everything under the new key. Every authenticator app that nobody has replaced works again.
+**When the old file turns up later,** keep it. A version of `core/sealed` that has `KeyFile.TakeBack` takes its key in beside the new one. The command of [Changing the key](#changing-the-key) then seals what the hooks hold under the new key, and every authenticator app that nobody has replaced works again.
 
 ## Notifications
 
