@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/reachapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -721,6 +722,34 @@ func TestASectionForOthers(t *testing.T) {
 	}
 	if err := extra("settings"); err == nil {
 		t.Error("a section that everybody with the right saves was taken")
+	}
+}
+
+// TestTheProxiesOfTheApp: storewire's section for them stands on this page in every app, saved
+// by an owner alone.
+func TestTheProxiesOfTheApp(t *testing.T) {
+	w := newWorld(t)
+	reach := must(reachapi.New(&reachapi.Config{
+		File: func() (*sqlitestore.DB, error) { return w.db, nil },
+		Save: httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}, Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+	}))
+	set := must(signin.New(signin.Config{
+		App: "notes", Title: "Notes", ReadRight: "settings", Landed: reach.Apply,
+		Sections: []settings.Definition{reach.Definition()}, Rows: []settingsapi.Row{reach.Row()},
+	}))
+	adapter, err := set.Adapter(w.accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for i := range adapter.Endpoints {
+		if n := adapter.Endpoints[i].Name; strings.HasPrefix(n, "signin.reach.") {
+			calls = append(calls, n)
+		}
+	}
+	slices.Sort(calls)
+	if want := []string{"signin.reach.get", "signin.reach.save"}; !slices.Equal(calls, want) {
+		t.Errorf("the calls are %q, want %q", calls, want)
 	}
 }
 
