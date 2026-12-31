@@ -208,7 +208,8 @@ type Attempt struct {
 	Browser string
 	// Account is zero for an IP-only attempt (setup and token consumption).
 	Account Account
-	// OmitIP leaves the IP dimension out: IP is neither checked nor charged.
+	// OmitIP leaves the IP dimension out: IP is neither checked nor charged. An attempt
+	// that counts as its Browser's leaves it out by itself.
 	// It is for a caller already holding a full session for Account (a
 	// step-up, a current-password check), and needs an Account. A zero IP
 	// without OmitIP is still the shared "unknown" key.
@@ -231,11 +232,11 @@ var (
 
 // Attempt reserves one failure slot in every applicable dimension under the
 // lock and refuses with *RefusedError when any is full: the IP dimension
-// unless OmitIP, then the account's, except for an attempt from a Browser its
-// Binding admits; the account's admits a MaskAccountLimit attempt masked when full. An
-// Attempt missing a dimension its flags need fails with another error. A
-// reservation is a recorded failure until Succeed or Cancel, so an abandoned
-// one never leaks a free attempt.
+// unless OmitIP, then the account's. An attempt from a Browser its Binding admits
+// has neither, so whoever shares its address or tries its account never stops it. The
+// account's admits a MaskAccountLimit attempt masked when full. An Attempt missing a
+// dimension its flags need fails with another error. A reservation is a recorded
+// failure until Succeed or Cancel, so an abandoned one never leaks a free attempt.
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 	switch {
 	case a.OmitIP && a.Account.isZero():
@@ -243,12 +244,12 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 	case a.MaskAccountLimit && (a.OmitIP || a.Account.isZero()):
 		return nil, errMaskDimensions
 	}
-	if !a.OmitIP {
-		l.warnUnknown(a.IP)
-	}
 	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundNew}}
 	if a.Browser != "" && a.Account.user && a.Binding.admits(a.Account, a.Browser) {
-		r.binding = Binding{state: boundKnown, userID: a.Account.id, browser: a.Browser}
+		r.binding, r.ipOmitted = Binding{state: boundKnown, userID: a.Account.id, browser: a.Browser}, true
+	}
+	if !r.ipOmitted {
+		l.warnUnknown(a.IP)
 	}
 	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
@@ -311,9 +312,9 @@ func (l *Limiter) Known(browser string) bool {
 }
 
 // CheckIP refuses with *RefusedError when ip's failure window is full, and
-// reserves nothing: a sign-in calls it before it reads the store for the
-// typed name, so a client the IP dimension refuses costs no store read.
-// The Attempt that follows checks the window again.
+// reserves nothing: a sign-in calls it before it reads the store, so a client the IP
+// dimension refuses costs no store read but for a device cookie it sends. The Attempt
+// that follows checks the window again.
 func (l *Limiter) CheckIP(ip IP) error {
 	l.warnUnknown(ip)
 	l.mu.Lock()
