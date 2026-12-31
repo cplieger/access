@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A sign-in goes on while the key file is away
+
+Nothing to do. What `oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal ends by itself after ten minutes now, and is no longer sealed as if it lay in a store. So somebody can still sign in through a login service while the key file of a running app is gone. A key file opened with `sealed.WithLongestTTL` under ten minutes is refused for both at the start.
+
 ## An admin ends a sign-in on a stolen laptop
 
 1. **Offer it in your list of people,** for an app with several: `adminUserBrowsers(id)` shows where somebody is signed in, and `adminForgetBrowsers(id, { id: browser })` ends it, or `{}` for all of them. Everything else of the account stays ([Known browsers](configuration.md#known-browsers)).

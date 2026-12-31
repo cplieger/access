@@ -131,7 +131,7 @@ type testHooks struct {
 }
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
-// half-set TOTP, a keyless PendingSealer, a list
+// half-set TOTP, a PendingSealer that cannot seal for ten minutes, a list
 // of rights completeRights refuses, a negative CleanupInterval, MaxPending or
 // Log* field, a Rules value checkRules refuses, each naming its field, and a
 // store that is set up and has no owner (ErrNoOwner). It trims the security log,
