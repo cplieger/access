@@ -584,7 +584,7 @@ func TestNoRecordYet(t *testing.T) {
 	for _, step := range []struct {
 		wait time.Duration
 		in   bool
-	}{{0, true}, {23 * time.Hour, true}, {time.Hour, false}} {
+	}{{0, true}, {7*24*time.Hour - time.Hour, true}, {time.Hour, false}} {
 		a.wait(step.wait)
 		if _, err := a.authenticate(t.Context(), session); (err == nil) != step.in {
 			t.Errorf("%v later a request = %v, want signed in %t", step.wait, err, step.in)
