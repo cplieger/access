@@ -37,8 +37,8 @@ type host struct {
 	socket   string
 	logs     *logs
 	address  func(ctx context.Context, to string) (account.RulesImpact, error)
-	newKey   func(ctx context.Context) (int64, error) // Config.NewKey
-	open     bool                                     // the accounts are open
+	newKey   func(ctx context.Context) (int, error) // Config.NewKey
+	open     bool                                   // the accounts are open
 }
 
 func newHost(t *testing.T, edit ...func(*host)) *host {
@@ -370,13 +370,13 @@ func TestAnotherAddress(t *testing.T) {
 	}
 }
 
-// TestANewKey says what has to be entered again and how people get in, works while the
+// TestANewKey says how much no longer opens and how people get in, works while the
 // accounts are not open, and makes nothing while the old key is there.
 func TestANewKey(t *testing.T) {
 	t.Parallel()
 	made := 0
 	h := newHost(t, func(h *host) {
-		h.newKey = func(context.Context) (int64, error) {
+		h.newKey = func(context.Context) (int, error) {
 			if made++; made > 1 {
 				return 0, accessadmin.ErrKeyThere
 			}
@@ -384,7 +384,7 @@ func TestANewKey(t *testing.T) {
 		}
 	})
 	h.open = false
-	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "after that: 7.") || !strings.Contains(say, "app admin reset-second-factor") {
+	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "no longer open: 7.") || !strings.Contains(say, "app admin reset-second-factor") {
 		t.Errorf("new-key = %d, %q, %q", code, out, say)
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
