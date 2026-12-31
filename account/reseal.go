@@ -18,14 +18,15 @@ import (
 // sealed again when it is used next, or its person signs in there once more.
 func ResealHook(st Store) sealed.ResealHook {
 	return sealed.ResealHook{
-		Pending: func(ctx context.Context, in sealed.ResealInput) (p sealed.ResealPending, err error) {
-			err = eachTOTP(ctx, st, func(rec *access.TOTP) error {
-				_, current, err := in.Sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
+		Pending: func(ctx context.Context, in sealed.ResealInput) (sealed.ResealPending, error) {
+			var p sealed.ResealPending
+			err := eachTOTP(ctx, st, func(rec *access.TOTP) error {
+				_, current, openErr := in.Sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
 				switch {
-				case errors.Is(err, sealed.ErrInvalid):
+				case errors.Is(openErr, sealed.ErrInvalid):
 					p.Unopenable = append(p.Unopenable, "access/totp/"+strconv.FormatInt(rec.UserID, 10))
-				case err != nil:
-					return err
+				case openErr != nil:
+					return openErr
 				case !current:
 					p.Stale++
 				}
@@ -33,13 +34,14 @@ func ResealHook(st Store) sealed.ResealHook {
 			})
 			return p, err
 		},
-		Reseal: func(ctx context.Context, in sealed.ResealInput) (n int, err error) {
-			err = eachTOTP(ctx, st, func(rec *access.TOTP) error {
-				done, err := resealTOTP(ctx, st, in.Sealer, rec.UserID)
+		Reseal: func(ctx context.Context, in sealed.ResealInput) (int, error) {
+			n := 0
+			err := eachTOTP(ctx, st, func(rec *access.TOTP) error {
+				done, resealErr := resealTOTP(ctx, st, in.Sealer, rec.UserID)
 				if done {
 					n++
 				}
-				return err
+				return resealErr
 			})
 			return n, err
 		},
@@ -57,8 +59,9 @@ func PendingCount(st Store) sealed.PendingCount {
 }
 
 // resealTOTP seals userID's secret again where the key before opens it.
-func resealTOTP(ctx context.Context, st Store, s *sealed.Sealer, userID int64) (done bool, err error) {
-	err = st.Update(ctx, func(tx Tx) error {
+func resealTOTP(ctx context.Context, st Store, s *sealed.Sealer, userID int64) (bool, error) {
+	done := false
+	err := st.Update(ctx, func(tx Tx) error {
 		done = false
 		rec, found, err := tx.TOTPByUserID(ctx, userID)
 		if err != nil || !found {

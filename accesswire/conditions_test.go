@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // The user, 27 December: the app shows an admin days before that the login service

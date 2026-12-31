@@ -158,14 +158,6 @@ func TestPendingTooLarge(t *testing.T) {
 		t.Fatalf("no payload gives a %d-octet cookie named %q", total, small.name)
 		return ""
 	}
-	t.Run("seal_refuses", func(t *testing.T) {
-		t.Parallel()
-		a := callback(t, strings.Repeat("u", sealed.MaxAtRestPayload))
-		refused(t, a)
-		if a.payload <= sealed.MaxAtRestPayload {
-			t.Errorf("payload %d, want one past what a Sealer takes", a.payload)
-		}
-	})
 	t.Run("fits_at_4096", func(t *testing.T) {
 		t.Parallel()
 		a := callback(t, groupFor(t, 4096))

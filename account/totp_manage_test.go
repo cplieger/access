@@ -149,7 +149,7 @@ func TestFinishTOTP(t *testing.T) {
 		}
 		opened, current, err := f.sealer.OpenAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), rec.Sealed)
 		if err != nil || !current || !bytes.Equal(opened, secret) {
-			t.Errorf("the stored secret opens as %v, %t, %v; want the enrolled secret under the first key", opened, current, err)
+			t.Errorf("the stored secret opens as %v, %t, %v; want the enrolled secret under the current key", opened, current, err)
 		}
 		if strings.Contains(rec.Sealed, e.Text.Reveal()) {
 			t.Error("the record holds the secret in clear")
