@@ -4,6 +4,20 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The sign-in settings are on the new store
+
+`accesswire/signin` needs `sqlitestore` v1.0.0-dev.44, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
+
+1. **`Set.Conditions(ctx)`** is new. It has each section with a stored value that this version does not take. Add it to your status, and `settings.ConditionCodes()` to your list of codes ([The settings of the sign-in](signin-settings.md)).
+2. **When one of the two calls answers an error,** nobody can tell now. Give `health.LastKnown` the names of its codes as unknown, those of `settings.ConditionCodes()` for `Set.Conditions` and those of `accesswire.ConditionCodes()` for `accesswire.Conditions`, so that each stays as it was.
+
+## A page keeps the account it was made for
+
+A later `me()` of the browser client no longer changes the account that the page writes for. When somebody signed in from another tab and the page read who is there once more, a form that still showed the person before saved into the new account.
+
+1. **Take the code `account_mismatch` from `me()` too,** as you do from a write: load the page again. It comes with no data, and `status` is that of the answer, 200. A sign-in and a sign-out through the client change the account as before, and after a sign-out the next `me()` names one again.
+2. **A detour of your own** that reads past `me()` for this reason can go.
+
 ## The password and a code confirm somebody in full
 
 Whoever has a password and an authenticator app, and neither a passkey nor single sign-on, had no way to a recent full sign-in but to sign out and in again.
@@ -14,7 +28,7 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 
 ## An app whose key file is gone makes no new one by itself
 
-1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts what is sealed. While something is, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.44, whose `Set.CheckKey` counts what is sealed. While something is, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
 2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that skipped a second factor it requires while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
 
 ## A stored authenticator app is asked for without its key too
