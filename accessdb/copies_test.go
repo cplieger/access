@@ -57,6 +57,9 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 	check(t, d.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: at}))
 	check(t, d.SetRecoveryCode(ctx, access.RecoveryCode{UserID: u.ID, Hash: access.NewHash("code of " + name), CreatedAt: at}))
 	check(t, d.SetTemporaryPassword(ctx, access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temporary of " + name), CreatedAt: at, ExpiresAt: at}))
+	check(t, d.SetProviderCheck(ctx, account.ProviderCheck{
+		UserID: u.ID, Key: "sealed", KeyFrom: at, KeyUntil: at, SignedInAt: at, GoodAt: at, AskedAt: at, SilentSince: at,
+	}))
 	check(t, d.PutAuthFailure(ctx, account.FailureCount{Name: "name of " + name, Method: access.MethodPassword, LockedAt: at, Count: 1}))
 	check(t, d.AppendLog(ctx, &account.LogEntry{
 		At: at, IP: netip.MustParseAddr("192.0.2.1"), Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventUserCreated, UserID: u.ID},
