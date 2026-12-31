@@ -250,6 +250,23 @@ type SessionPolicyStore interface {
 	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
 }
 
+// FactorOff is since when nobody has to have a second factor, zero while everybody has
+// to, and the uses from outside the home network since then. access writes it.
+type FactorOff struct {
+	Since time.Time
+	// First and Last are the first and the last use from outside, zero for none, and
+	// UserID is whose the last was.
+	First, Last time.Time
+	UserID      int64
+}
+
+// FactorOffStore holds the one stored [FactorOff] (rule 32).
+type FactorOffStore interface {
+	// FactorOff answers the zero FactorOff until a SetFactorOff commits.
+	FactorOff(ctx context.Context) (FactorOff, error)
+	SetFactorOff(ctx context.Context, f FactorOff) error
+}
+
 // FailureRef names one failure record. The tries of a known browser are not in
 // it ([access.Browser.Failures]).
 type FailureRef struct {
@@ -364,6 +381,7 @@ type Tx interface {
 	ProviderCheckStore
 	SSOModeStore
 	SessionPolicyStore
+	FactorOffStore
 	FailureStore
 	LogStore
 }

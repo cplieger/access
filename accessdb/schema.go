@@ -174,7 +174,12 @@ create table access_settings(
 	idle          integer,
 	trusted_idle  integer,
 	second_factor integer,
-	check((idle is null) = (second_factor is null) and (trusted_idle is null) = (second_factor is null))
+	factor_off    integer,
+	outside_first integer,
+	outside_last  integer,
+	outside_user  integer,
+	check((idle is null) = (second_factor is null) and (trusted_idle is null) = (second_factor is null)),
+	check((outside_first is null) = (outside_last is null) and (outside_user is null) = (outside_last is null) and (outside_last is null or factor_off is not null))
 ) strict;
 insert into access_settings(id) values(1);
 
@@ -257,6 +262,9 @@ func Part() sqlitestore.Part {
 			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",
 			"access_users.away", "access_users.created_at", "access_users.updated_at",
 		},
+		// A key given up leaves an authenticator app as it is, so the old key still opens it
+		// beside the new one. A lasting key that does not open goes when access would ask with it.
+		Sealed:   []string{"access_totp.sealed", "access_provider_checks.sealed"},
 		Restored: restored,
 		WentBack: wentBack,
 	}

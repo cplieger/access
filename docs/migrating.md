@@ -16,6 +16,14 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
+## Every admin hears that the second factor is off
+
+Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has used the app from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
+
+1. **Give both codes a sentence** in your words file, or take the shared ones of `@cplieger/ui`.
+2. **Take out a warning of your own** about it, or it stands there twice.
+3. **A store of your own** gains `FactorOff` and `SetFactorOff` ([the contract](storage.md#the-contract-rules), rule 32). `accessdb` has four more columns, so the accounts start empty with this version.
+
 ## A wrong password is a 403, and 401 means sign in again
 
 A 401 now says one thing alone: the session or the API key of this request is missing or has ended. The shared client of an app may open its sign-in page at every 401, and no longer does so while somebody confirms a change with a mistyped code.
@@ -101,8 +109,8 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 
 ## An app whose key file is gone makes no new one by itself
 
-1. **Ask before you make a key:** `accessdb.Sealed(ctx, tx)` counts the values that only the old one opens. While there are some, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
-2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file.
+1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts the values that only the old one opens. While there are some, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that let people in with a password alone while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
 
 ## A stored authenticator app is asked for without its key too
 
