@@ -1,5 +1,5 @@
-github.com/cplieger/go/core v1.0.0-dev.4 h1:bSLaeljRZmOgeYPta8bbSnHhf7yT5mnARlAHPYlVjwo=
-github.com/cplieger/go/core v1.0.0-dev.4/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
+github.com/cplieger/go/core v1.0.0-dev.14 h1:7RSK+WD1bd3TQUrLgvy+gT4PEFqNRCUYPLyy8Nx1GtU=
+github.com/cplieger/go/core v1.0.0-dev.14/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
 golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
 golang.org/x/oauth2 v0.38.0 h1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=
