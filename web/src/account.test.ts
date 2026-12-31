@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthClient } from "./client.js";
+import { withStepUp } from "./stepup.js";
 import { fakeServer } from "./test-helpers/server.js";
 import type { FakeServer } from "./test-helpers/server.js";
 import { forbidStorage } from "./test-helpers/storage.js";
@@ -93,6 +94,44 @@ describe("the account a page writes for", () => {
     expect(await call(s.client)).toMatchObject({ ok: true });
     await s.client.revokeOtherSessions();
     expect(expected(s)).toEqual([null, '"h-alice"', '"h-alice"']);
+  });
+
+  it("is not the one of a save that is answered late", async () => {
+    const SAVE = "POST /api/auth/profile/set-display-name";
+    const late = Promise.withResolvers<undefined>();
+    const s = fakeServer(
+      {
+        [ME]: [me('"h-alice"'), me('"h-bob"')],
+        [SAVE]: me('"h-alice"'),
+        [OTHERS]: { status: 204 },
+      },
+      undefined,
+      { answer: (route) => (route === SAVE ? late.promise : undefined) },
+    );
+    await s.client.me();
+    const saving = s.client.updateProfile({ display_name: "Alice" });
+    await s.client.me();
+    late.resolve(undefined);
+    await saving;
+    await s.client.revokeOtherSessions();
+    expect(expected(s)).toEqual([null, '"h-alice"', null, '"h-bob"']);
+  });
+
+  it("stays when a step-up asks who is signed in, and the person cancels it", async () => {
+    const s = fakeServer({
+      [ME]: [me('"h-alice"'), me('"h-bob"')],
+      "GET /app/x": { status: 403, body: { code: "auth_recent_auth_required" }, hint: '"h-bob"' },
+      [OTHERS]: { status: 409, body: { code: "account_mismatch" }, hint: '"h-bob"' },
+    });
+    await s.client.me();
+    const res = await withStepUp(s.client, () => s.client.request("GET", "/app/x"), {
+      prompt: () => Promise.resolve("cancel"),
+      password: () => Promise.resolve(null),
+      code: () => Promise.resolve(null),
+    });
+    expect(res).toEqual({ kind: "cancelled" });
+    await s.client.revokeOtherSessions();
+    expect(expected(s)).toEqual([null, null, null, '"h-alice"']);
   });
 
   it("is not sent to a server that names none, and the app's own word stands", async () => {
