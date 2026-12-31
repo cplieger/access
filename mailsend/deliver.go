@@ -144,10 +144,14 @@ var errNotSendable = errors.New("mailsend: not one bare address in ASCII")
 // ended is err, or unreachable once ctx has ended, which closed the connection under
 // the exchange.
 func ended(ctx context.Context, err error) error {
-	if ctx.Err() == nil {
+	end := ctx.Err()
+	if at, limited := ctx.Deadline(); end == nil && limited && !time.Now().Before(at) {
+		end = context.DeadlineExceeded // the connection's own time ran out first, and ctx's timer is late
+	}
+	if end == nil {
 		return err
 	}
-	return &Error{Reason: ReasonUnreachable, Err: ctx.Err()}
+	return &Error{Reason: ReasonUnreachable, Err: end}
 }
 
 func (s *Server) tlsConfig() (*tls.Config, error) {
