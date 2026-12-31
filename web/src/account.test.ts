@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { credential } from "./test-helpers/bindings.js";
+import type { AuthClient } from "./client.js";
 import { fakeServer } from "./test-helpers/server.js";
 import type { FakeServer } from "./test-helpers/server.js";
 import { forbidStorage } from "./test-helpers/storage.js";
@@ -64,23 +64,35 @@ describe("the account a page writes for", () => {
     expect(expected(s)).toEqual([null, '"h-alice"', '""', '"h-bob"']);
   });
 
-  it.each([
-    ["password", "POST /api/auth/login/set-password"],
-    ["passkey", "POST /api/auth/login/set-passkey/finish"],
-  ] as const)("changes when a new %s ends the sign-in", async (way, route) => {
+  it.each<[string, string, unknown, (c: AuthClient) => Promise<unknown>]>([
+    [
+      "a password that asks for a second factor",
+      "POST /api/auth/login/password",
+      fixture("SignInOutcome.pending"),
+      (c) => c.loginPassword({ username: "alice@home", password: "hunter22" }),
+    ],
+    [
+      "a start of single sign-on",
+      "POST /api/auth/oidc/start/signin",
+      fixture("OIDCStartResponse"),
+      (c) => c.oidcStartSignIn({ redirect: "/" }),
+    ],
+    [
+      "a new password of the sign-in",
+      "POST /api/auth/login/set-password",
+      { credential_set: {} },
+      (c) => c.loginSetPassword("ticket", "hunter22"),
+    ],
+  ])("stays with %s, which signs nobody in yet", async (_, route, body, call) => {
     const s = fakeServer({
-      "POST /api/auth/logout": { status: 204, hint: '""' },
-      [route]: { status: 200, body: fixture("SignInOutcome"), hint: '"h-bob"' },
-      [OTHERS]: { status: 204 },
+      [ME]: me('"h-alice"'),
+      [route]: { status: 200, body, hint: '"h-bob"' },
+      [OTHERS]: { status: 409, body: { code: "account_mismatch" }, hint: '"h-bob"' },
     });
-    await s.client.logout();
-    if (way === "password") {
-      await s.client.loginSetPassword("ticket", "hunter22");
-    } else {
-      await s.client.loginSetPasskeyFinish("ceremony", credential);
-    }
+    await s.client.me();
+    expect(await call(s.client)).toMatchObject({ ok: true });
     await s.client.revokeOtherSessions();
-    expect(expected(s)).toEqual([null, '""', '"h-bob"']);
+    expect(expected(s)).toEqual([null, '"h-alice"', '"h-alice"']);
   });
 
   it("is not sent to a server that names none, and the app's own word stands", async () => {
