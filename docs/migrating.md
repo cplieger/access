@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The lines in the log name the person
+
+Nothing breaks. `username` stands beside `user_id` in every line about an account that exists, and `by_username` beside `by_user_id` ([The lines in your app's log](log-lines.md)). `AuditEvent.Username` is set wherever `UserID` is. A name that somebody typed and that nobody has still stands nowhere.
+
 ## The sign-in settings are on the new store
 
 `accesswire/signin` needs `sqlitestore` v1.0.0-dev.44, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.

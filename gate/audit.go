@@ -21,7 +21,7 @@ const (
 func (g *Gate) auditForbidden(r *http.Request, route string, code errcode.Code, reason string, p *access.Principal) {
 	e := access.AuditEvent{Kind: KindForbidden, Reason: cmp.Or(reason, reasonOf(code)), KeyID: p.KeyID, SessionID: p.SessionID}
 	if p.User != nil {
-		e.UserID = p.User.ID
+		e.UserID, e.Username = p.User.ID, p.User.Username
 	}
 	if !p.IsSession() {
 		e.Method = p.Method
