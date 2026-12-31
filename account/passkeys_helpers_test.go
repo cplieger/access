@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // pkFixture is a pwFixture whose Service resolves one relying party for
@@ -16,13 +17,13 @@ import (
 type pkFixture struct {
 	*pwFixture
 	rp     *webauthn.RelyingParty
-	origin access.Origin
+	origin urlform.Origin
 }
 
 func newPK(t testing.TB, o pwOptions) *pkFixture {
 	t.Helper()
 	rp := newRP(t)
-	origin, err := access.ParseOrigin("https://" + rpID)
+	origin, err := urlform.ParseOrigin("https://" + rpID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -38,9 +39,9 @@ func newPK(t testing.TB, o pwOptions) *pkFixture {
 
 // rejectedOrigin is an origin on another site, which rpID's relying party
 // refuses (WebAuthn L3 §7.1: the origin must be one the relying party expects).
-func rejectedOrigin(t testing.TB) access.Origin {
+func rejectedOrigin(t testing.TB) urlform.Origin {
 	t.Helper()
-	origin, err := access.ParseOrigin("https://other.test")
+	origin, err := urlform.ParseOrigin("https://other.test")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

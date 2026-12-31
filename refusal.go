@@ -116,7 +116,7 @@ type codeRow struct {
 var codeTable = [...]codeRow{
 	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized, false},
 	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized, true},
-	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized, true},
+	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusForbidden, true},
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
 	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden, false},
@@ -142,14 +142,14 @@ var codeTable = [...]codeRow{
 	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest, false},
 	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable, false},
 	{CodePasswordOwnerOnly, "Only the owner may use a password here.", http.StatusForbidden, false},
-	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized, true},
+	{CodeCodeInvalid, "That code is not right.", http.StatusForbidden, true},
 	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden, true},
 	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable, true},
 	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden, false},
 	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict, false},
-	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized, false},
+	{CodeSetupTokenRequired, "A setup token is required.", http.StatusForbidden, false},
 	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden, false},
-	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized, true},
+	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusForbidden, true},
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict, true},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict, false},
 	{CodeTreeChanged, "Somebody joined since you looked. Look again before you delete.", http.StatusConflict, false},
@@ -159,13 +159,13 @@ var codeTable = [...]codeRow{
 	{CodeUnknownRight, "This app has no such permission.", http.StatusBadRequest, false},
 	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
 	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
-	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, true},
+	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusBadRequest, true},
 	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest, false},
-	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, true},
-	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, true},
+	{CodeUnknownCredential, "That passkey is not registered.", http.StatusForbidden, true},
+	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusForbidden, true},
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
-	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized, false},
+	{CodeOIDCFailed, "Single sign-on failed.", http.StatusForbidden, false},
 	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest, false},
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
 	{CodeNotFound, "Not found.", http.StatusNotFound, true},
@@ -301,7 +301,7 @@ func authenticationCode(err error) (errcode.Code, bool) {
 		if ice.Method == MethodAPIKey {
 			return CodeKeyInvalid, true
 		}
-		return CodeInvalidCredentials, true
+		return CodeAuthRequired, true
 	}
 	if errors.Is(err, ErrUnauthenticated) {
 		if errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrSessionNotFound) {

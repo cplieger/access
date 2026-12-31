@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore/settings"
 )
@@ -129,14 +130,14 @@ func (v Address) usable() Address {
 
 // parse is v as an origin; false unless v is https and written as a browser
 // writes it.
-func (v Origin) parse() (access.Origin, bool) {
-	o, err := access.ParseOrigin(string(v))
+func (v Origin) parse() (urlform.Origin, bool) {
+	o, err := urlform.ParseOrigin(string(v))
 	return o, err == nil && o.Scheme() == "https" && o.String() == string(v)
 }
 
 // isName reports whether o can be an app's address: a name that a browser makes
 // a passkey for, and neither a number nor the machine itself.
-func isName(o access.Origin) bool {
+func isName(o urlform.Origin) bool {
 	return o.Host() != localhost && webauthn.ValidateRPID(o.Host()) == nil
 }
 

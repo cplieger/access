@@ -2560,13 +2560,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -2702,13 +2695,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -3746,13 +3732,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -3922,13 +3901,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -4970,13 +4942,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -5058,13 +5023,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -5191,13 +5149,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -5367,13 +5318,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -5720,13 +5664,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -5854,13 +5791,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -6020,13 +5950,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -6546,13 +6469,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -6676,13 +6592,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -6874,13 +6783,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -7096,13 +6998,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -7301,13 +7196,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -7389,13 +7277,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -7608,13 +7489,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -7801,13 +7675,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -7942,13 +7809,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -8158,13 +8018,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -8256,13 +8109,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -8349,13 +8195,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -8498,13 +8337,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -8604,13 +8436,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -8698,13 +8523,6 @@
         "reasons": [
           "",
           "old_cookie"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -8797,13 +8615,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -8906,13 +8717,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -8999,13 +8803,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -9109,13 +8906,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -9214,13 +9004,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -9311,13 +9094,6 @@
         "reasons": [
           "",
           "old_cookie"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -9417,13 +9193,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -9599,13 +9368,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -9700,13 +9462,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -9867,13 +9622,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -10043,13 +9791,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -10150,13 +9891,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -10280,13 +10014,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -10416,13 +10143,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -10535,13 +10255,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -10622,13 +10335,6 @@
         "reasons": [
           "",
           "old_cookie"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -10726,13 +10432,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -10914,13 +10613,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -11117,13 +10809,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -11274,13 +10959,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -11461,13 +11139,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -11573,13 +11244,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -11762,13 +11426,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -11878,13 +11535,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -12033,13 +11683,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -12213,13 +11856,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -12346,13 +11982,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -12555,13 +12184,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -12662,13 +12284,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -12788,13 +12403,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -12921,13 +12529,6 @@
           "",
           "old_cookie",
           "session_gone"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },
@@ -13083,13 +12684,6 @@
         "open": false
       },
       {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
         "code": "auth_key_invalid",
         "reasons": [
           ""
@@ -13182,13 +12776,6 @@
         "reasons": [
           "",
           "old_cookie"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
         ],
         "open": false
       },

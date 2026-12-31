@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Next is the step a pending sign-in needs before it completes, by its wire
@@ -82,7 +83,7 @@ type ticket struct {
 	// page is step 1's page origin, kept for every later method decision
 	// that revisits step 1's offer, under the current rules; a ceremony begin
 	// still checks its own page against the relying party.
-	page    access.Origin
+	page    urlform.Origin
 	next    Next
 	methods []access.Method
 	// binding is step 1's browser, its reservation's, which every later
@@ -152,9 +153,9 @@ func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.
 // pageOrigin is the origin of the page c's request came from, c.Origin;
 // the zero Origin for a plain c, since the standard offers a passkey over
 // a secure transport only (rule 1.9).
-func pageOrigin(c Client) access.Origin {
+func pageOrigin(c Client) urlform.Origin {
 	if !c.Secure {
-		return access.Origin{}
+		return urlform.Origin{}
 	}
 	return c.Origin
 }
@@ -163,7 +164,7 @@ func pageOrigin(c Client) access.Origin {
 // relying party's origin check, the one every ceremony start applies, so an
 // offer never names a ceremony the start refuses
 // (WebAuthn Level 3 §5.1.3, §5.1.4).
-func (r *opRules) passkeyOffered(page access.Origin) bool {
+func (r *opRules) passkeyOffered(page urlform.Origin) bool {
 	return r.passkeysOn && r.passkeys.CheckOrigin(page) == nil
 }
 
@@ -177,7 +178,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice, by enrols). refused is the mint's answer; err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) {
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {
 	case err != nil:
@@ -196,7 +197,7 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 // the break-glass path), and recovery_code when held and the enrolment it
 // leads to is not empty. Under the rule a set password must still enrol, so
 // it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) {
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin, next Next) ([]access.Method, error) {
 	return s.methodsWhere(ctx, tx, r, u, r.passkeyOffered(page), next)
 }
 
@@ -278,7 +279,7 @@ func secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID s
 // Rules.RequireSecondFactor a held recovery code is a second factor (NIST
 // SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
 // on every device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) {
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) {
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
 	switch {
 	case err != nil:
@@ -306,7 +307,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 // (secondFactorHeld), or, under Rules.RequireSecondFactor, the app's set
 // offers a second step there, a saved recovery code included. It decides
 // the branch only: ticketMethods can still refuse the offer.
-func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) {
+func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin) (bool, error) {
 	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held || !r.RequireSecondFactor {
 		return held, err

@@ -19,7 +19,7 @@ import (
 
 // Codes is every code Answer answers.
 var Codes = []errcode.Code{
-	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
+	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }
 
@@ -83,15 +83,14 @@ func Answer(r *http.Request, log *slog.Logger, tree, route string, err error) Re
 		return Refusal{Error: access.NewError(access.CodeAccountsUnavailable, "", err)}
 	}
 	rf := Refusal{Error: e}
-	switch e.Code {
-	case access.CodeAuthRequired, access.CodeAccountsUnavailable, access.CodeHTTPSRequired, access.CodeMixedCredentials:
+	ice, refused := errors.AsType[*access.InvalidCredentialError](err)
+	if !refused && e.Code != access.CodeSessionExpired {
 		return rf
-	default:
 	}
 	rf.Audit = true
 	// Only a custom verifier's refusal carries no reason.
 	rf.Reason = cmp.Or(failreason.Of(err), failreason.CredentialInvalid)
-	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok {
+	if refused {
 		rf.Method, rf.KeyID = ice.Method, ice.KeyID
 	}
 	return rf

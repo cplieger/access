@@ -35,7 +35,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "session_not_found", err: fmt.Errorf("%w: %w", access.ErrUnauthenticated, access.ErrSessionNotFound), code: "auth_session_expired"},
 		{name: "account_invalid_credentials", err: account.ErrInvalidCredentials, code: "auth_invalid_credentials"},
 		{name: "method_locked_stays_invalid_credentials", err: failreason.Wrap(account.ErrInvalidCredentials, failreason.MethodLocked), code: "auth_invalid_credentials"},
-		{name: "custom_credential_refused", err: &access.InvalidCredentialError{Method: "agent", Err: access.ErrAccountDisabled}, code: "auth_invalid_credentials"},
+		{name: "custom_credential_refused", err: &access.InvalidCredentialError{Method: "agent", Err: access.ErrAccountDisabled}, code: "auth_required"},
 		{name: "key_refused", err: &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}, code: "auth_key_invalid"},
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required"},
 		{name: "key_needs_https", err: access.ErrKeyNeedsHTTPS, code: "auth_https_required", reason: "key_manages"},

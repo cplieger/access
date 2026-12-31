@@ -3,6 +3,7 @@ package account
 import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Client is what the transport knows about the caller, as data.
@@ -15,11 +16,11 @@ type Client struct {
 	// browser names it in a ceremony: a passkey is offered only where the
 	// relying party accepts it, the check every ceremony start makes. The
 	// zero Origin offers none.
-	Origin access.Origin
+	Origin urlform.Origin
 	// OriginHeader is what the browser itself says in the request's Origin
 	// header, zero when it says nothing or no origin. Where it is another than
 	// Origin, a proxy hides the name or the port that the page was opened by.
-	OriginHeader access.Origin
+	OriginHeader urlform.Origin
 	UserAgent    string        // sanitised and capped before storage
 	Device       masked.Secret // the device cookie as presented; zero when absent
 	// TOTPSetup is the set-up cookie as presented, zero when absent: it names

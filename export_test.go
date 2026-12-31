@@ -34,4 +34,4 @@ func setVerifierClock(a *Authenticator, c *testClock) {
 
 // setProxyWarnClock makes a's unlisted-proxy WARN limiter read c instead of
 // time.Now.
-func setProxyWarnClock(a *Authenticator, c *testClock) { a.proxyWarn.Now = c.Now }
+func setProxyWarnClock(a *Authenticator, c *testClock) { a.warn.Now = c.Now }

@@ -49,14 +49,6 @@ func TestChallenge(t *testing.T) {
 		{"rfc6750_3_no_credential", "auth_required", "", bare},
 		{"rfc6750_3_no_bearer_token", "auth_key_required", "", bare},
 		{"rfc6750_3_session_cookie_expired", "auth_session_expired", "", bare},
-		{"rfc6750_3_other_credential_refused", "auth_invalid_credentials", "", bare},
-		{"rfc6750_3_setup_token", "auth_setup_token_required", "", bare},
-		{"rfc6750_3_link_token", "auth_token_invalid", "", bare},
-		{"rfc6750_3_ceremony", "auth_ceremony_invalid", "", bare},
-		{"rfc6750_3_unknown_passkey", "auth_unknown_credential", "", bare},
-		{"rfc6750_3_assertion", "auth_assertion_failed", "", bare},
-		{"rfc6750_3_sso", "auth_oidc_failed", "", bare},
-		{"rfc6750_3_second_factor_code", "auth_code_invalid", "", bare},
 		{"rfc6750_3_1_invalid_request", "auth_mixed_credentials", "", `Bearer realm="access", error="invalid_request"`},
 	}
 	challenged := map[errcode.Code]bool{}

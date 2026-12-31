@@ -62,7 +62,7 @@ func name(a httpwire.Access) string {
 // authenticating is what any row that reads a credential can answer:
 // access.ErrorFor's codes for an Authenticate error.
 var authenticating = []errcode.Code{
-	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
+	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }
 

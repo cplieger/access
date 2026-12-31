@@ -745,7 +745,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired).with(access.CodeSessionExpired, "", ReasonOldCookie)
+	as := none(access.CodeAuthRequired, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired).with(access.CodeSessionExpired, "", ReasonOldCookie)
 	recent := none(access.CodeRecentAuthRequired)
 	if fullSignIn {
 		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)

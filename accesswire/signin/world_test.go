@@ -26,6 +26,7 @@ import (
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
@@ -187,8 +188,8 @@ func (w *world) principal(t *testing.T, who string) access.Principal {
 
 func (*world) client(from opened) account.Client {
 	scheme, _, _ := strings.Cut(cmp.Or(from.browser, home), "://")
-	host, _ := access.ParseOrigin(scheme + "://" + from.host)
-	page, _ := access.ParseOrigin(from.browser)
+	host, _ := urlform.ParseOrigin(scheme + "://" + from.host)
+	page, _ := urlform.ParseOrigin(from.browser)
 	return account.Client{Host: from.host, Origin: host, OriginHeader: page, Secure: true}
 }
 
