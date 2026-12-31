@@ -21,7 +21,7 @@ Functional options are gone. Each constructor takes one struct whose zero values
 | `WithPepper` | none |
 | `oidc.NewProvider(ctx, cfg, opts...)`, `oidc.Config = auth.OIDCConfig` | `oidc.NewProvider(ctx, oidc.Config{...})` with its own struct. `RedirectURI` is renamed `RedirectURL`, `ClientSecret` is an `access.Secret`, and `HTTPClient`, `FlowSealer` and `Now` are fields. `Name`, the provider's display name, is required |
 | `oidc.ValidateConfig(cfg)` | `oidc.Config.Validate()` |
-| `ratelimit.New(ctx, cfg) *RateLimiter` | `ratelimit.New(ctx, cfg) (*Limiter, error)`. `Config.Devices`, the device-cookie sealer, is required |
+| `ratelimit.New(ctx, cfg) *RateLimiter` | `ratelimit.New(ctx, cfg) (*Limiter, error)`. |
 
 ## Secrets and hashes are their own types
 
@@ -194,10 +194,10 @@ A key label is required and unique per user. `CreateAPIKey` refuses an empty lab
 | auth v6 | access |
 | --- | --- |
 | `Checker`, `RateLimiter` | `*Limiter` |
-| `Allow`, `Record`, `Reset` | `Attempt`, settled with `Reservation.Succeed`, `Fail` or `Cancel`; `Request` for begin routes; `DeviceCookie` |
+| `Allow`, `Record`, `Reset` | `Attempt`, settled with `Reservation.Succeed`, `Fail` or `Cancel`; `Request` for begin routes; `Known` for a browser the account knows |
 | `ClientIP`, `Username` as string keys | `IPKey(netip.Addr)` and `AccountKey(string)` |
-| `Config{IPLimit, IPWindow, AcctLimit, AcctWindow, PruneInterval, MaxEntries}` | `Config{IP, Account, Device, Request, IPv6Prefix, MaxEntries, Prune, Devices, Logger}` |
-| `DefaultConfig` | returns the new `Config`, with `Devices` left for you to set |
+| `Config{IPLimit, IPWindow, AcctLimit, AcctWindow, PruneInterval, MaxEntries}` | `Config{IP, Account, Known, Request, Lookup, MaxEntries, Prune, Logger}` |
+| `DefaultConfig` | returns the new `Config` |
 
 `Attempt.OmitIP` leaves the IP dimension out of an attempt, for a password check on a request that is already signed in.
 

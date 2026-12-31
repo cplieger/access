@@ -107,3 +107,23 @@ func TestSetupOfARestoredApp(t *testing.T) {
 		})
 	}
 }
+
+// A backup may bring no people and other data: its app asks everybody for the
+// token all the same.
+func TestSetupOfARestoredAppWithNobody(t *testing.T) {
+	t.Parallel()
+	mem := accesstest.Direct(accesstest.NewMemStore())
+	at := time.Now()
+	if err := mem.AppendLog(t.Context(), &account.LogEntry{At: at, Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventAccountsRestored, Actor: account.EventActor{OutOfBand: "restore"}}}); err != nil {
+		t.Fatalf("AppendLog: %v", err)
+	}
+	fs := newFaultStore()
+	fs.mem = mem
+	f := newFixture(t, options{store: fs, rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless })})
+	if st, err := f.svc.State(t.Context(), localClient); err != nil || !st.SetupRequired || !st.SetupTokenRequired {
+		t.Errorf("State = %+v, %v; want a setup that needs the token", st, err)
+	}
+	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupTokenRequired) {
+		t.Errorf("setup with no token = %v, want ErrSetupTokenRequired", err)
+	}
+}
