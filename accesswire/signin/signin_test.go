@@ -647,6 +647,14 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
 	}
+	w.stuck = errors.New("the ports are busy")
+	_, err = w.set.SetAddress(t.Context(), w.accounts, home)
+	if e, ok := errors.AsType[interface {
+		error
+		Saved() bool
+	}](err); !ok || !e.Saved() || !errors.Is(err, w.stuck) || w.stored(t) != home {
+		t.Errorf("an address that the app does not go by yet = %v, stored %q; want it to say that it is saved", err, w.stored(t))
+	}
 }
 
 // Where account refuses the rules that would follow, nothing is saved: here a
