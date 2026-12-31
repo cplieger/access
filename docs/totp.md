@@ -156,6 +156,14 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 `ResealTOTP` stops at the first store error and returns it with the counts so far. A nil error means the walk reached the last record, and every record that existed then and opens is sealed under the first key. `unopenable` counts the records no key opens, each logged at ERROR with its user ID. A record written during the walk is sealed under the first key already, since every write seals under it. Those users recover with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
 
+## When the key file is gone
+
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, tell the owner its path, and give `Config.TOTP` a sealer of `access.NewEphemeralSealer`. Never switch the second factor off for it.
+
+- **Until the key is back,** passkeys, single sign-on and passwords without a second factor work as before. Whoever has an authenticator app signs in with the password and their recovery code, or with a passkey. A code answers `auth_second_factor_unavailable`, and nothing counts against the person. An app that somebody sets up in that time works until the next start, and after it they need their new recovery code once more.
+- **When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with their recovery code once and sets up a new one, or gets a temporary password with `ResetSecondFactor`.
+- **When the old file turns up later,** put its key second in the ring, and every authenticator app nobody has replaced works again.
+
 ## Notifications
 
 NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access sends nothing, and the address that is a name is unproven until `User.ConfirmedAt` is set. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:

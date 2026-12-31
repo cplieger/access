@@ -28,6 +28,10 @@ type Config struct {
 	// text that is no address is an errcode.FieldErrors. Nil is an app whose
 	// address is no setting of its own.
 	SetAddress func(ctx context.Context, address string) (account.RulesImpact, error)
+	// NewKey makes a new key file in place of one that is missing, for good, and answers
+	// how many of the app's saved secrets have to be entered again. While the old one is
+	// there it is [ErrKeyThere]. Nil is an app that keeps nothing sealed.
+	NewKey func(ctx context.Context) (again int64, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
 	// Program is the program's name in the texts, as [Command.Program].
@@ -125,9 +129,16 @@ var (
 	errNotOpen    = errors.New("accessadmin: the accounts are not open")
 	errSetUpFirst = errors.New("accessadmin: nobody has set the app up")
 	errNoAddress  = errors.New("accessadmin: Config.SetAddress is nil")
+	errNoKey      = errors.New("accessadmin: Config.NewKey is nil")
 )
 
+// ErrKeyThere is what Config.NewKey answers while the app has its key file.
+var ErrKeyThere = errors.New("accessadmin: the key file is there")
+
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
+	if req.Verb == newKey { // the accounts may wait for it
+		return h.key(ctx)
+	}
 	s := h.cfg.Accounts()
 	if s == nil {
 		return done{}, errNotOpen
@@ -184,6 +195,19 @@ func (h *handler) move(ctx context.Context, to string) (done, error) {
 		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
 	}
 	return done{say: say + " If it had another address before, the app still answers to that one."}, err
+}
+
+// key makes a new key file and says what people have to do after it.
+func (h *handler) key(ctx context.Context) (done, error) {
+	if h.cfg.NewKey == nil {
+		return done{}, errNoKey
+	}
+	again, err := h.cfg.NewKey(ctx)
+	say := "The app has a new key."
+	if again > 0 {
+		say += fmt.Sprintf(" Saved secrets to enter again on its settings page: %d.", again)
+	}
+	return done{say: say + " Whoever has an authenticator app signs in with their recovery code once and sets up a new one. Without the code, give them a temporary password with --reset-second-factor. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
