@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Two commands on the server for the way into the app
+
+Nothing breaks. `accessadmin.Config` has `AddProxy` and `ResetReach`, for `set-address <address> --proxy <proxy>` and the new command `reset-reach`. An app with the section `reachapi` of `storewire` gives `reach.AddProxy` and `reach.Reset` ([Commands on the server](server-commands.md)). Without them both answer `no_reach_settings`.
+
 ## The sign-in settings are on the new store
 
 `accesswire/signin` needs `sqlitestore` v1.0.0-dev.44, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.

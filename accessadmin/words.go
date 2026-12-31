@@ -45,6 +45,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{account.ErrUnknownRight, "unknown_right", "the app has no such right; a key can have " + h.keyRights()},
 		{errNoOwner, "not_an_owner", user + " is no owner who is switched on; a key made on the server belongs to an owner"},
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
+		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
 		{ErrKeyThere, "key_there", "the app has its key file, so it needs no new one"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
@@ -64,15 +65,46 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		return "username_invalid", "this is no user name"
 	}
 	if bad, ok := errors.AsType[errcode.FieldErrors](err); ok {
-		if slices.ContainsFunc(bad, func(f errcode.Field) bool { return f.Code == errcode.FieldRange }) {
-			return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its number and remove one on its page Sign-in"
-		}
-		return "address_invalid", "an address is https:// and a name, with its port if it has one, as in https://notes.example.org; a number or localhost is none"
+		return refusedFields(bad, err)
 	}
 	if e, ok := errors.AsType[*account.PolicyError](err); ok {
 		return e.Reason, "the app's rules refuse it"
 	}
 	return codeFailed, "the command failed; the server's log names the kind of error"
+}
+
+// refusedFields says what is wrong with an address or, for a proxyError, with a proxy.
+func refusedFields(bad errcode.FieldErrors, err error) (code, say string) {
+	has := func(c errcode.Code) bool {
+		return slices.ContainsFunc(bad, func(f errcode.Field) bool { return f.Code == c })
+	}
+	_, proxy := errors.AsType[*proxyError](err)
+	switch {
+	case proxy && has(errcode.FieldPattern):
+		return "proxy_invalid", "a proxy is an address or a network, as in 172.20.0.5 or 172.20.0.0/24, and none that everybody is in"
+	case proxy:
+		return "proxy_refused", "the app does not trust this proxy: " + string(bad[0].Code)
+	case has(errcode.FieldRange):
+		return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its number and remove one on its page Sign-in"
+	}
+	return "address_invalid", "an address is https:// and a name, with its port if it has one, as in https://notes.example.org; a number or localhost is none"
+}
+
+// proxyError is why the app does not take a proxy.
+type proxyError struct{ err error }
+
+func (e *proxyError) Error() string { return "accessadmin: the proxy: " + e.err.Error() }
+func (e *proxyError) Unwrap() error { return e.err }
+
+// warning is what the app warns of with a new proxy, by the codes of storewire's reachapi.
+func (h *handler) warning(c errcode.Code) string {
+	switch c {
+	case "reach_gateway_trusted":
+		return "This is an address of the machine itself or of its gateway. It is right only for a proxy that runs on the machine and not in a container. Whoever reaches the app through it can claim any address, and whoever opens the app from it without the proxy is refused. To take it back, use " + h.cfg.Program + " admin " + resetReach + "."
+	case "reach_network_trusted":
+		return "This is a whole network, and every device in it can claim any address. Name the address of the proxy alone if it keeps one."
+	}
+	return "The app warns: " + string(c) + "."
 }
 
 // missing says what is not there: the user, or what the command takes from

@@ -37,8 +37,10 @@ type host struct {
 	socket   string
 	logs     *logs
 	address  func(ctx context.Context, to string) (account.RulesImpact, error)
-	newKey   func(ctx context.Context) (int, error) // Config.NewKey
-	open     bool                                   // the accounts are open
+	newKey   func(ctx context.Context) (int, error)                          // Config.NewKey
+	proxy    func(ctx context.Context, proxy string) ([]errcode.Code, error) // Config.AddProxy
+	reset    func(ctx context.Context) error                                 // Config.ResetReach
+	open     bool                                                            // the accounts are open
 }
 
 func newHost(t *testing.T, edit ...func(*host)) *host {
@@ -80,7 +82,7 @@ func newHost(t *testing.T, edit ...func(*host)) *host {
 			return h.accounts
 		}
 		return nil
-	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }, NewKey: h.newKey}))
+	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }, NewKey: h.newKey, AddProxy: h.proxy, ResetReach: h.reset}))
 	h.socket = filepath.Join(t.TempDir(), "admin", "s")
 	ln, err := ownersock.Listen(ownersock.Config{Path: h.socket, Logger: logger})
 	if err != nil {
@@ -370,6 +372,71 @@ func TestAnotherAddress(t *testing.T) {
 	}
 }
 
+// TestAProxy is trusted before the address is saved, with what that means, and is taken
+// back while the accounts are not open too.
+func TestAProxy(t *testing.T) {
+	t.Parallel()
+	var did []string
+	h := newHost(t, func(h *host) {
+		h.address = func(_ context.Context, to string) (account.RulesImpact, error) {
+			if did = append(did, to); to == "notes" {
+				return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
+			}
+			return account.RulesImpact{}, nil
+		}
+		h.proxy = func(_ context.Context, proxy string) ([]errcode.Code, error) {
+			did = append(did, proxy)
+			switch proxy {
+			case "0.0.0.0/0":
+				return nil, errcode.FieldErrors{{Path: "trusted_proxies[0]", Code: errcode.FieldPattern}}
+			case "172.20.0.1":
+				return nil, errcode.FieldErrors{{Path: "trusted_proxies[0]", Code: "reach_addresses_unread"}}
+			case "172.20.0.0/24":
+				return []errcode.Code{"reach_network_trusted", "reach_gateway_trusted", "reach_something_new"}, nil
+			}
+			return nil, nil
+		}
+		h.reset = func(context.Context) error { did = append(did, "reset"); return nil }
+	})
+	const name = "https://notes.example.org"
+	for _, tc := range []struct {
+		args []string
+		code int
+		does []string // what the app was asked for, in this order
+		says []string
+	}{
+		{[]string{"set-address", name, "--proxy", "172.20.0.5"}, 0, []string{"172.20.0.5", name}, []string{name + " now", "trusts the proxy 172.20.0.5 now."}},
+		{[]string{"set-address", "--proxy=172.20.0.0/24", name}, 0, []string{"172.20.0.0/24", name}, []string{"whole network", "app admin reset-reach.", "warns: reach_something_new."}},
+		{[]string{"set-address", name, "--proxy", "0.0.0.0/0"}, 1, []string{"0.0.0.0/0"}, []string{"(proxy_invalid)"}},
+		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"reach_addresses_unread", "(proxy_refused)"}},
+		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"is none. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
+		{[]string{"reset-reach"}, 0, []string{"reset"}, []string{"trusts no proxy any more"}},
+	} {
+		did = nil
+		code, out, say := h.run(t, tc.args...)
+		if code != tc.code || out != "" || !slices.Equal(did, tc.does) {
+			t.Errorf("%v = %d, %q, asked for %q; want %d and %q", tc.args, code, out, did, tc.code, tc.does)
+		}
+		for _, s := range tc.says {
+			if !strings.Contains(say, s) {
+				t.Errorf("%v says %q, want %q in it", tc.args, say, s)
+			}
+		}
+	}
+	h.open = false
+	if code, _, say := h.run(t, "reset-reach"); code != 0 {
+		t.Errorf("reset-reach while the accounts are not open = %d, %q", code, say)
+	}
+	none := newHost(t, func(h *host) {
+		h.address = func(context.Context, string) (account.RulesImpact, error) { return account.RulesImpact{}, nil }
+	})
+	for _, args := range [][]string{{"reset-reach"}, {"set-address", name, "--proxy", "172.20.0.5"}} {
+		if code, _, say := none.run(t, args...); code != 1 || !strings.Contains(say, "(no_reach_settings)") {
+			t.Errorf("%v of an app without the section = %d, %q", args, code, say)
+		}
+	}
+}
+
 // TestANewKey says how much no longer opens and how people get in, works while the
 // accounts are not open, and makes nothing while the old key is there.
 func TestANewKey(t *testing.T) {
@@ -474,6 +541,9 @@ func TestCommandLine(t *testing.T) {
 		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
 		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
 		"no_address": {"set-address"}, "two_addresses": {"set-address", "https://a.example", "https://b.example"},
+		"a_proxy_without_value": {"set-address", "https://a.example", "--proxy"}, "an_empty_proxy": {"set-address", "https://a.example", "--proxy="},
+		"two_proxies": {"set-address", "https://a.example", "--proxy=192.0.2.1", "--proxy=192.0.2.2"}, "a_proxy_alone": {"set-address", "--proxy", "192.0.2.1"},
+		"a_proxy_of_another": {"reset-reach", "--proxy", "192.0.2.1"}, "a_reset_for_somebody": {"reset-reach", "a"},
 		"nobody_behind_the_mark": {"temporary-password", "--"}, "an_unknown_flag": {"create-key", "--rights", "view"},
 	} {
 		var stdout, stderr bytes.Buffer
