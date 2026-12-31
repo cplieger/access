@@ -45,6 +45,18 @@ func WaitForLinks(s *Service) {
 	}
 }
 
+// FillAsked leaves no room for another name to be looked up, until free.
+func FillAsked(s *Service) (free func()) {
+	for range cap(s.asked) {
+		s.asked <- struct{}{}
+	}
+	return func() {
+		for range cap(s.asked) {
+			<-s.asked
+		}
+	}
+}
+
 // GuestNames is how many names new browsers are signing in with.
 func GuestNames(s *Service) int {
 	s.guests.mu.Lock()
