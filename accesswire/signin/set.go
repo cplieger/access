@@ -13,11 +13,14 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -114,7 +117,7 @@ func New(cfg Config) (*Set, error) {
 		all = append(all, s.mail.section)
 	}
 	var err error
-	if s.all, err = settings.New(cfg.App, cfg.Sealer, append(all, cfg.Sections...)...); err != nil {
+	if s.all, err = settings.New(cfg.App, cfg.Sealer, httpwire.FieldsRefused, append(all, cfg.Sections...)...); err != nil {
 		return nil, fmt.Errorf("signin: %w", err)
 	}
 	if s.mail != nil {
@@ -255,7 +258,7 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	stay, err := s.stay.Get(ctx, q)
+	stay, err := s.stay.Stored(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +283,7 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 // addressIn is the stored address with the names that are none left out: account
 // refuses all rules that have one of them, and then nobody could sign in.
 func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Address], error) {
-	st, err := s.address.Get(ctx, q)
+	st, err := s.address.Stored(ctx, q)
 	st.Value = st.Value.usable()
 	return st, err
 }
@@ -288,7 +291,7 @@ func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.St
 // factorsIn is what is stored of the factors. What this version cannot read
 // counts as on, the stricter side of both, and the page names the field.
 func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Factors], error) {
-	st, err := s.factors.Get(ctx, q)
+	st, err := s.factors.Stored(ctx, q)
 	lost := func(field string) bool {
 		return slices.ContainsFunc(st.Invalid, func(f errcode.Field) bool { return f.Path == field || f.Path == "body" })
 	}
@@ -359,6 +362,30 @@ func (s *Set) Timeouts() access.SessionTimeouts {
 		return now.stay.timeouts()
 	}
 	return access.SessionTimeouts{}
+}
+
+// Conditions are what an admin has to know about the settings and the mail server, to be
+// read each time the app builds its status, beside [accesswire.Conditions]: the sections, the
+// app's own included, with a stored value that this version does not take, whose code is in
+// settings.ConditionCodes, and a mail server that takes no mail.
+func (s *Set) Conditions(ctx context.Context) (all []health.Condition, err error) {
+	db, err := s.file()
+	if err != nil {
+		return nil, err
+	}
+	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		all, err = s.all.Conditions(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.mail != nil {
+		if f, failing := s.mail.sender.Failing(); failing {
+			all = append(all, accesswire.MailCondition(f))
+		}
+	}
+	return all, nil
 }
 
 func (s *Set) file() (*sqlitestore.DB, error) {

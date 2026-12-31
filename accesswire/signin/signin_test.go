@@ -582,7 +582,13 @@ func TestAMoveUnderFactorsThatCannotBeRead(t *testing.T) {
 	lou := &access.User{Username: "lou@example.org", Enabled: true, PasswordHash: w.owner.PasswordHash, CreatedAt: time.Now()}
 	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, lou) })
 	w.passkey(t, lou, "notes.example.org")
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 0 {
+		t.Errorf("Conditions = %+v, %v; want none", got, err)
+	}
 	w.put(t, "factors", broken)
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 1 || got[0].Code != settings.CondInvalid || got[0].ID != "factors" {
+		t.Errorf("Conditions = %+v, %v; want the factors as invalid", got, err)
+	}
 	w.tag(t, "/address")
 	if got := w.send(t, "owner", at(moved), http.MethodPost, "/address/check", "", names(moved, home)); !slices.Contains(warned(got), "address_people_locked_out 1") {
 		t.Errorf("the page warns of %v, want lou, whose password does not count", warned(got))
@@ -670,7 +676,7 @@ func TestASectionForOthers(t *testing.T) {
 		type proxies struct {
 			Count signin.Days `json:"count"`
 		}
-		section := &settings.Section[proxies]{Name: "reach", Local: true}
+		section := &settings.Section[proxies]{Name: "reach", Local: true, Default: func() proxies { return proxies{Count: 1} }}
 		set := must(signin.New(signin.Config{
 			App: "notes", Title: "Notes", ReadRight: "settings", Sections: []settings.Definition{section},
 			Rows: []settingsapi.Row{&settingsapi.Section[proxies, settingsapi.NoSecrets]{Section: section, SaveRight: right}},
@@ -694,7 +700,7 @@ func TestBesideTheAppsOwnSettings(t *testing.T) {
 	}
 	look := &settings.Section[Look]{Name: "look", Default: func() Look { return Look{} }}
 	own := settingsapi.Set{
-		Name: "settings", Settings: must(settings.New("notes_look", nil, look)), File: func() (*sqlitestore.DB, error) { return w.db, nil }, Who: func(context.Context) string { return "" },
+		Name: "settings", Settings: must(settings.New("notes_look", nil, httpwire.FieldsRefused, look)), File: func() (*sqlitestore.DB, error) { return w.db, nil }, Who: func(context.Context) string { return "" },
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
 		Save: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
 		May:  func(context.Context, string) bool { return true },
