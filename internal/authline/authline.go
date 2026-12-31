@@ -70,9 +70,9 @@ func Abandoned(ctx context.Context, l *slog.Logger, route string, e *access.Audi
 	l.InfoContext(ctx, "auth.request.abandoned", attrs(route, e, false)...)
 }
 
-// attrs names people and API keys by their IDs alone. The method stands there only
-// where it is that of the credential: a refused sign-in is told by its route, and the
-// session it came with may have been made another way.
+// attrs names an API key by its ID alone. The method stands there only where it is that of
+// the credential: a refused sign-in is told by its route, and the session it came with may
+// have been made another way.
 func attrs(route string, e *access.AuditEvent, method bool) (out []any) {
 	add := func(key string, value any, known bool) {
 		if known {
@@ -81,6 +81,7 @@ func attrs(route string, e *access.AuditEvent, method bool) (out []any) {
 	}
 	add("reason", word(e.Reason), e.Reason != "")
 	add("user_id", e.UserID, e.UserID != 0)
+	add("username", e.Username, e.Username != "")                                 // an account's: a name that nobody has never comes here
 	add("name_unknown", true, e.UnknownName && e.Reason == "invalid_credentials") // no other reason has looked it up
 	add("api_key_id", e.KeyID, e.KeyID != 0)
 	add("client_ip", e.IP, e.IP != "")
