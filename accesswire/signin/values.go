@@ -97,10 +97,6 @@ func checkAddress(f settings.Findings, v Address) {
 	if o, ok := v.Address.parse(); v.Address != "" && (!ok || !isName(o)) {
 		f.Refuse("address", errcode.FieldPattern, "address")
 	}
-	// Count binds the calls alone, and the command on the server adds one too.
-	if len(v.Aliases) > maxAliases {
-		f.RefuseRange("aliases", errcode.Range{Max: new(int64(maxAliases)), Of: errcode.RangeItems}, "aliases")
-	}
 	for i, a := range v.Aliases {
 		at := entry("aliases", i)
 		switch _, ok := a.parse(); {
