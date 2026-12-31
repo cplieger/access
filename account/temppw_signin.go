@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // lockAccount waits for the lock of the account whose failure records are
@@ -47,7 +48,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // place's reservation, answered before the spend. The ticket carries a's
 // reservation's binding, as pendAt's does.
 // reenabled is resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) {
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page urlform.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) {
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:
@@ -89,7 +90,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 // pass in b, the browser of this sign-in, or page offers no credential to set
 // after it, as where a password rests and no passkey works. A ticket keeps its
 // methods, its page and its browser, so no other helps it later.
-func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method, b browsers) (bool, error) {
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin, methods []access.Method, b browsers) (bool, error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
 	if err != nil || len(set) == 0 {
 		return true, err
@@ -111,7 +112,7 @@ func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *acces
 // Rules.RequireSecondFactor says, since somebody else has the password, or the mailbox,
 // too, and a passkey not offered at page is asked as well, which ticketMethods refuses, so no other address opens the
 // account without it.
-func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
+func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page urlform.Origin) (Next, error) {
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
 	if err == nil && !asks {
 		var n int

@@ -20,7 +20,7 @@ import (
 )
 
 // agentHeader carries the custom verifier's credential: "ok" grants its
-// principal, "bad" is its refusal, "down" a store failure, "boom" an error
+// principal, "bad" is its refusal, "clear" the same for want of HTTPS, "down" a store failure, "boom" an error
 // access does not map, "recent" RequireRecentAuth's refusal, which no
 // verifier may return, and "ctx" the request's own context error.
 const agentHeader = "X-Agent"
@@ -35,6 +35,8 @@ func (agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Princi
 		return access.Principal{User: &access.User{ID: 900, Username: "agent", Rights: adminRights, Enabled: true}, Method: agentMethod, Rights: []string{"read"}}, true, nil
 	case "bad":
 		return access.Principal{}, false, &access.InvalidCredentialError{Method: agentMethod}
+	case "clear":
+		return access.Principal{}, false, fmt.Errorf("%w: %w", access.ErrHTTPSRequired, &access.InvalidCredentialError{Method: agentMethod})
 	case "down":
 		return access.Principal{}, false, fmt.Errorf("%w: agent store down", access.ErrAuthBackend)
 	case "boom":

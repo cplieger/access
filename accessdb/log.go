@@ -123,7 +123,7 @@ func (t *tx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntr
 }
 
 // bounded is n as SQLite holds it. A larger one is beyond every entry.
-func bounded(n uint64) int64 { return int64(min(n, 1<<63-1)) } //nolint:gosec // G115: bounded here
+func bounded(n uint64) int64 { return int64(min(n, 1<<63-1)) }
 
 func (t *tx) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	switch {

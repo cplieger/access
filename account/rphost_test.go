@@ -6,14 +6,15 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // originOf is raw as an origin, or the zero Origin, which a transport
 // answers for a Host no origin has.
-func originOf(raw string) access.Origin {
-	o, err := access.ParseOrigin(raw)
+func originOf(raw string) urlform.Origin {
+	o, err := urlform.ParseOrigin(raw)
 	if err != nil {
-		return access.Origin{}
+		return urlform.Origin{}
 	}
 	return o
 }

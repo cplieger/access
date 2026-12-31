@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/access/internal/warnlimit"
+	"github.com/cplieger/go/core/slogx"
 )
 
 // Rate is a limit of Limit entries per sliding Window.
@@ -154,7 +154,7 @@ type Limiter struct {
 	task    *dimension[netip.Addr]
 	site    *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
-	unknownWarn warnlimit.Limiter
+	unknownWarn *slogx.Limited
 	prune       time.Duration
 	ipv6Prefix  int
 	maxEntries  int
@@ -187,6 +187,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 		ipv6Prefix: cfg.IPv6Prefix,
 		maxEntries: cfg.MaxEntries,
 	}
+	l.unknownWarn = slogx.NewLimited(time.Minute, 1)
 	l.unknownWarn.Now = now
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
@@ -386,7 +387,7 @@ func (l *Limiter) warnUnknown(ip IP) {
 	if ip.addr.IsValid() {
 		return
 	}
-	l.unknownWarn.On(l.log()).Warn("access.rate_limit.address_unknown", "detail", "every request without a client address counts on one key; if a proxy forwards your clients, make the app's client resolver trust it")
+	l.unknownWarn.Log(context.Background(), l.log(), slog.LevelWarn, "address", "access.rate_limit.address_unknown", "detail", "every request without a client address counts on one key; if a proxy forwards your clients, make the app's client resolver trust it")
 }
 
 // Shutdown stops the prune goroutine and blocks until it has exited or ctx

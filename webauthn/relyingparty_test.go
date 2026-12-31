@@ -3,7 +3,7 @@ package webauthn
 import (
 	"testing"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // TestRelyingParty_ID pins the accessor a consumer reads to compare a stored
@@ -36,16 +36,16 @@ func TestRelyingParty_ID(t *testing.T) {
 
 // exampleOrigin is the origin every ceremony test begins at: the relying
 // party's own https origin, which both arms of CheckOrigin admit.
-func exampleOrigin(t *testing.T) access.Origin {
+func exampleOrigin(t *testing.T) urlform.Origin {
 	t.Helper()
 	return mustParseOrigin(t, "https://example.com")
 }
 
-func mustParseOrigin(t testing.TB, raw string) access.Origin {
+func mustParseOrigin(t testing.TB, raw string) urlform.Origin {
 	t.Helper()
-	o, err := access.ParseOrigin(raw)
+	o, err := urlform.ParseOrigin(raw)
 	if err != nil {
-		t.Fatalf("access.ParseOrigin(%q): %v", raw, err)
+		t.Fatalf("urlform.ParseOrigin(%q): %v", raw, err)
 	}
 	return o
 }

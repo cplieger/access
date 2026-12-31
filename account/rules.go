@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // BreachMode is what a password set does with the breached-password check.
@@ -328,7 +329,7 @@ func (r *Rules) validateRegistration() error {
 // serialisation (RFC 6454 section 6.2): lowercase, with no default port, path,
 // query or fragment.
 func isHTTPSOrigin(s string) bool {
-	o, err := access.ParseOrigin(s)
+	o, err := urlform.ParseOrigin(s)
 	return err == nil && o.Scheme() == "https" && o.String() == s
 }
 

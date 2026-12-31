@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // ceremonyKind is the begin a ceremony came from, which decides the
@@ -33,7 +34,7 @@ type ceremonyState struct {
 	expires time.Time
 	// origin is the one the ceremony began at, which passed CheckOrigin; the
 	// response's client data must name it.
-	origin access.Origin
+	origin urlform.Origin
 	// rpID is the relying-party ID the begin offered, which the finishing
 	// party must still hold and the authenticator data must hash.
 	rpID      string
