@@ -1,6 +1,7 @@
 package accesswire
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -44,6 +45,7 @@ func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds boo
 	if passiveRead(r) {
 		row.Gate.Passive = true
 	}
+	row.Gate.Name = cmp.Or(name, row.Gate.Name) // for the gate's log lines
 	// A change to the caller can end a hold while it is being opened. A
 	// browser's EventSource never comes back after a refusal, so the guard asks
 	// again itself, a few times.
@@ -95,7 +97,7 @@ func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
 		return httpwire.Refuse(ad.admitted, wireError(&e), ""), false
 	case !mapped || e.Code == access.CodeAccountsUnavailable: // the client asks again
 		if ctx := ad.r.Context(); mapped && ctx.Err() == nil {
-			g.log().WarnContext(ctx, "access.hold.unavailable", "code", e.Code, "error_type", fmt.Sprintf("%T", err))
+			g.log().WarnContext(ctx, "access.hold.unavailable", "route", ad.row.Gate.Name, "code", e.Code, "error_type", fmt.Sprintf("%T", err))
 		}
 		return httpwire.Unknown(), !mapped && errors.Is(err, access.ErrHoldEnded)
 	}
