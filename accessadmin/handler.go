@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/ownersock"
 )
@@ -29,6 +30,16 @@ type Config struct {
 	// text that is no address is an errcode.FieldErrors. Nil is an app whose
 	// address is no setting of its own.
 	SetAddress func(ctx context.Context, address string) (account.RulesImpact, error)
+	// AddProxy trusts one more proxy in front of the app, for set-address with --proxy, and
+	// answers the codes of what it warns of. ResetReach forgets every proxy, the certificate
+	// of another program and the names for monitoring. They are AddProxy and Reset of
+	// storewire's reachapi.Section. Nil is an app without this section.
+	//
+	// An error of these three and of SetAddress that has a method Saved() bool, which answers
+	// true, says that the change is on the disk and the app goes on without it until its next
+	// start.
+	AddProxy   func(ctx context.Context, proxy string) (warns []errcode.Code, err error)
+	ResetReach func(ctx context.Context) error
 	// NewKey makes a new key file in place of one that is missing, for good, and answers
 	// how many stored values no longer open, the accounts' own included. It counts before it
 	// makes one, so data it cannot read is an error and no key. It never replaces a file:
@@ -71,6 +82,8 @@ func (h *handler) log() *slog.Logger {
 type done struct {
 	user   *access.User // as before the command; nil for none
 	say    string
+	kept   string // what stands although the command was refused
+	proxy  bool   // a proxy is trusted
 	secret masked.Secret
 	key    int64
 }
@@ -96,16 +109,22 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if d.key != 0 {
 		attrs = append(attrs, "api_key_id", d.key)
 	}
+	if d.proxy {
+		attrs = append(attrs, "proxy_trusted", true)
+	}
 	if err == nil {
 		h.log().InfoContext(r.Context(), "access.admin.done", attrs...)
 		write(w, http.StatusOK, &answer{Say: d.say, Secret: d.secret.Reveal()})
 		return
 	}
 	code, say := h.words(&req, d.user, err)
-	if code == codeFailed || code == codeUnavailable {
+	if code == codeFailed || code == codeUnavailable || code == codeSaved {
 		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "error_type", errclass.Of(err))...)
 	} else {
 		h.log().InfoContext(r.Context(), "access.admin.refused", append(attrs, "code", code)...)
+	}
+	if d.kept != "" {
+		say = strings.TrimSuffix(say, ".") + "." + d.kept
 	}
 	write(w, http.StatusConflict, &answer{Code: code, Say: say})
 }
@@ -132,6 +151,7 @@ var (
 	errNotOpen    = errors.New("accessadmin: the accounts are not open")
 	errSetUpFirst = errors.New("accessadmin: nobody has set the app up")
 	errNoAddress  = errors.New("accessadmin: Config.SetAddress is nil")
+	errNoReach    = errors.New("accessadmin: Config.AddProxy or Config.ResetReach is nil")
 	errNoKey      = errors.New("accessadmin: Config.NewKey is nil")
 )
 
@@ -139,8 +159,11 @@ var (
 var ErrKeyThere = errors.New("accessadmin: the key file is there")
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
-	if req.Verb == newKey { // the accounts may wait for it
+	switch req.Verb { // the accounts may wait for these two
+	case newKey:
 		return h.key(ctx)
+	case resetReach:
+		return h.forget(ctx)
 	}
 	s := h.cfg.Accounts()
 	if s == nil {
@@ -152,7 +175,7 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 		return done{secret: token, say: "Type this code on the first page of the app. It works for one day, and every earlier code has ended."}, err
 	}
 	if req.Verb == setAddress {
-		return h.move(ctx, req.Address)
+		return h.move(ctx, req.Address, req.Proxy)
 	}
 	u, err := s.FindUser(ctx, host, req.User)
 	if err != nil {
@@ -181,23 +204,58 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	return d, err
 }
 
-// move saves the app's address and says what it took from people.
-func (h *handler) move(ctx context.Context, to string) (done, error) {
+// move saves the app's address, the proxy in front of it first when there is one, and says
+// what it took from people.
+func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	if h.cfg.SetAddress == nil {
 		return done{}, errNoAddress
+	}
+	trusts, err := h.trust(ctx, proxy)
+	if err != nil {
+		return done{kept: trusts}, err
 	}
 	say := "The app's address is " + to + " now. Open it there."
 	if to == noAddress {
 		to, say = "", "The app has no address now. Open it by its number in your network."
 	}
 	takes, err := h.cfg.SetAddress(ctx, to)
+	var took string
 	if takes.Passkeys > 0 {
-		say += fmt.Sprintf(" Passkeys that belong to the old address and do not work any more: %d.", takes.Passkeys)
+		took = fmt.Sprintf(" Passkeys that belong to the old address and do not work any more: %d.", takes.Passkeys)
 	}
 	if takes.LockedOut > 0 {
-		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
+		took += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
 	}
-	return done{say: say + " If it had another address before, the app still answers to that one."}, err
+	return done{say: say + took + " If it had another address before, the app still answers to that one." + trusts, kept: took + trusts, proxy: trusts != ""}, err
+}
+
+// trust adds the proxy and says so, with what the app warns of. No proxy is no word. Beside
+// an error it has the warnings alone: such a proxy may be saved all the same.
+func (h *handler) trust(ctx context.Context, proxy string) (say string, err error) {
+	if proxy == "" {
+		return "", nil
+	}
+	if h.cfg.AddProxy == nil {
+		return "", errNoReach
+	}
+	warns, err := h.cfg.AddProxy(ctx, proxy)
+	says := []string{""}
+	for _, w := range warns {
+		says = append(says, h.warning(w))
+	}
+	if err != nil {
+		return strings.Join(says, " "), &proxyError{err}
+	}
+	says[0] = " The app trusts the proxy " + proxy + " now."
+	return strings.Join(says, " "), nil
+}
+
+// forget empties the section with the proxies, for an app that nobody can open because of it.
+func (h *handler) forget(ctx context.Context) (done, error) {
+	if h.cfg.ResetReach == nil {
+		return done{}, errNoReach
+	}
+	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. It answers by its number, at its HTTPS port: open it there from a device that reaches this port."}, h.cfg.ResetReach(ctx)
 }
 
 // key makes a new key file and says what people have to do after it.
