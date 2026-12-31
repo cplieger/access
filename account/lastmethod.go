@@ -132,7 +132,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st methodState,
 		avail.HasPassword, avail.PasskeyCount = false, 0
 	}
 	if avail.HasPassword {
-		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.rules, u, gone.method); err != nil {
+		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st, u, gone.method); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
@@ -150,12 +150,12 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st methodState,
 // RequireSecondFactor a held recovery code, or with neither the enrolment,
 // which only a browser the account knows opens. A recovery code beside a held
 // app does not count: it works once, and a dead app is removed first.
-func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *access.User, gone access.Method) (bool, error) {
+func (s *Service) passwordWalks(ctx context.Context, tx Tx, st methodState, u *access.User, gone access.Method) (bool, error) {
 	password, err := s.unlockedIn(ctx, tx, u, access.MethodPassword)
 	if err != nil {
 		return false, err
 	}
-	r := opRules{Rules: rules}
+	r := opRules{Rules: st.rules}
 	app, code := false, false
 	if s.totpOn(r) && gone != access.MethodTOTP {
 		if _, app, err = tx.TOTPByUserID(ctx, u.ID); err != nil {
@@ -168,6 +168,9 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *acce
 	if app {
 		in, totpErr := s.totpAnswerable(ctx, tx, u)
 		return password&in != 0, totpErr
+	}
+	if !s.totpNew(r) && !passkeysAllowed(ctx, tx, st.rules, st.rpID, u) {
+		return false, nil // either way ends in setting up a second factor
 	}
 	if gone != access.MethodRecoveryCode {
 		if _, code, err = tx.RecoveryCodeByUserID(ctx, u.ID); err != nil {

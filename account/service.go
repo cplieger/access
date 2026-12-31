@@ -69,7 +69,9 @@ type Service struct {
 	failureKey access.Secret
 	rights     []Right
 	totp       TOTPConfig
-	firstOwner FirstOwner
+	// totpUnwired is a zero Config.TOTP: totp is Away then, and no rule counts on it.
+	totpUnwired bool
+	firstOwner  FirstOwner
 	// applied is the session policy the store records, as the last
 	// committed apply wrote or read it.
 	applied atomic.Pointer[SessionPolicy]
@@ -178,6 +180,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
 		firstOwner:    cfg.FirstOwner,
+	}
+	if s.totpUnwired = s.totp == (TOTPConfig{}); s.totpUnwired {
+		s.totp.Away = true
 	}
 	if s.totp.Away {
 		s.totp.Sealer = access.NewEphemeralSealer() // it opens none of the records
@@ -547,7 +552,7 @@ func (s *Service) checkWiring(r Rules) error {
 		return &RulesError{Field: "Mail", Reason: "it needs Config.Mailer"}
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(r.Passkeys):
+	case r.RequireSecondFactor && s.totpUnwired && !wiring.PasskeysWired(r.Passkeys):
 		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Rules.Passkeys"}
 	case wiring.OIDCWired(r.OIDC) && s.authn.Cookie().SameSite == http.SameSiteStrictMode:
 		return &RulesError{Field: fieldOIDC, Reason: "Config.Authenticator's session cookie is SameSite=Strict, which a single sign-on callback never receives; set SameSite to Lax"}
@@ -559,13 +564,19 @@ func (s *Service) checkWiring(r Rules) error {
 	return s.checkRuleRights(&r)
 }
 
-// totpOn reports whether TOTP is usable under r: wired by Config.TOTP and
-// not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
-// it, so a record reads as absent while it is false.
-func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP }
+// totpOn reports whether a stored TOTP record counts under r, as it does until an
+// owner turns TOTP off (Rules.DisableTOTP). Every reader of one asks it. A record
+// counts in an app that names no key too: "it cannot be checked" is no "there is
+// none", and an app that forgot Config.TOTP would let its person in by the password.
+func (s *Service) totpOn(r opRules) bool { return !r.DisableTOTP }
 
 // totpNew reports whether somebody can set up an authenticator app under r.
 func (s *Service) totpNew(r opRules) bool { return s.totpOn(r) && !s.totp.Away }
+
+// canEnrol reports whether u can set up a second factor on some page under r.
+func (s *Service) canEnrol(ctx context.Context, tx Tx, r opRules, u *access.User) bool {
+	return s.totpNew(r) || passkeysAllowed(ctx, tx, r.Rules, r.rpID(), u)
+}
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

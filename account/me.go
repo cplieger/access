@@ -186,7 +186,7 @@ func (s *Service) totpState(ctx context.Context, tx Tx, r opRules, u *access.Use
 	if err != nil || !found {
 		return TOTPState{}, err
 	}
-	st := TOTPState{Since: rec.CreatedAt, Enrolled: true, Usable: s.totpOn(r)}
+	st := TOTPState{Since: rec.CreatedAt, Enrolled: true, Usable: s.totpNew(r)}
 	st.Removable, err = s.removable(ctx, tx, r, u, credential{method: access.MethodTOTP})
 	return st, err
 }
