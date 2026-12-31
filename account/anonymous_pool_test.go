@@ -1,7 +1,9 @@
 package account_test
 
 import (
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,6 +78,70 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 	}
 	if n := p.counted.anonymous.Load(); n < 2 {
 		t.Errorf("anonymous permits = %d, want carol's and alice's counted attempts in the anonymous share", n)
+	}
+}
+
+// TestOneNameTakesOnePlace: while a new browser's try on a name runs, the next one on that
+// name, spelled another way too, waits and holds nothing: it reads nothing, and is busy
+// when its wait ends. Another name's new browser signs in meanwhile, also with one place
+// of the share left.
+func TestOneNameTakesOnePlace(t *testing.T) {
+	t.Parallel()
+	fs, running, goOn := newFaultStore(), make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	budget, err := access.NewHashBudget(3 * access.HashCost(fastParams)) // two for new browsers
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPW(t, pwOptions{budget: budget, wait: time.Millisecond, options: options{store: fs, hooks: account.Hooks{BeforeVerify: func(context.Context) {
+		if first.CompareAndSwap(false, true) {
+			close(running)
+			<-goOn
+		}
+	}}}})
+	for _, name := range []string{"alice@home", "bob@home"} {
+		passwordUser(t, p.mem, p.hasher, name, goodPassword)
+	}
+	try := func(ctx context.Context, from int, name, password string) <-chan error {
+		ended := make(chan error, 1)
+		go func() {
+			_, err := p.login(ctx, clientAt(from), name, password)
+			ended <- err
+		}()
+		return ended
+	}
+	stuck := try(t.Context(), 1, "alice@home", wrongPassword)
+	<-running
+	before := len(fs.recorded())
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	second, third := try(short, 2, "alice@home", goodPassword), try(short, 3, "ALICE@home", goodPassword)
+	for _, ended := range []<-chan error{second, third} {
+		if err := <-ended; !errors.Is(err, access.ErrHashBusy) {
+			t.Errorf("a try whose wait for the name ended = %v, want access.ErrHashBusy", err)
+		}
+	}
+	if n := len(fs.recorded()) - before; n != 0 {
+		t.Errorf("the waiting tries made %d store calls, want none", n)
+	}
+	next := try(t.Context(), 4, "alice@home", goodPassword)
+	if err := <-try(t.Context(), 5, "bob@home", goodPassword); err != nil {
+		t.Errorf("another name meanwhile = %v, want a sign-in", err)
+	}
+	close(goOn)
+	if err := <-stuck; !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("the first try = %v, want ErrInvalidCredentials", err)
+	}
+	if err := <-next; err != nil {
+		t.Errorf("the try that waited = %v, want a sign-in", err)
+	}
+	release := fillAnonymous(t, p.hasher)
+	if err := <-try(t.Context(), 6, "alice@home", goodPassword); !errors.Is(err, access.ErrHashBusy) {
+		t.Errorf("with the share full = %v, want access.ErrHashBusy", err)
+	}
+	release()
+	if err := <-try(t.Context(), 7, "alice@home", goodPassword); err != nil {
+		t.Errorf("after the share was full = %v, want a sign-in: the busy try kept the name", err)
 	}
 }
 
