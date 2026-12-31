@@ -37,12 +37,16 @@ type host struct {
 	socket   string
 	logs     *logs
 	address  func(ctx context.Context, to string) (account.RulesImpact, error)
-	open     bool // the accounts are open
+	newKey   func(ctx context.Context) (int, error) // Config.NewKey
+	open     bool                                   // the accounts are open
 }
 
-func newHost(t *testing.T) *host {
+func newHost(t *testing.T, edit ...func(*host)) *host {
 	t.Helper()
 	h := &host{store: accesstest.Direct(accesstest.NewMemStore()), logs: &logs{}, open: true}
+	for _, f := range edit {
+		f(h)
+	}
 	logger := slog.New(slog.NewTextHandler(h.logs, nil))
 	var err error
 	if h.authn, err = access.New(h.store, access.Config{Logger: logger, Cookie: access.CookieConfig{Name: "accessadmin_session"}}); err != nil {
@@ -76,7 +80,7 @@ func newHost(t *testing.T) *host {
 			return h.accounts
 		}
 		return nil
-	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }}))
+	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }, NewKey: h.newKey}))
 	h.socket = filepath.Join(t.TempDir(), "admin", "s")
 	ln, err := ownersock.Listen(ownersock.Config{Path: h.socket, Logger: logger})
 	if err != nil {
@@ -363,6 +367,84 @@ func TestAnotherAddress(t *testing.T) {
 	}
 	if want := []string{"https://notes.example.org", ""}; !slices.Equal(saved, want) {
 		t.Errorf("saved %q, want %q", saved, want)
+	}
+}
+
+// TestANewKey says how much no longer opens and how people get in, works while the
+// accounts are not open, and makes nothing while the old key is there.
+func TestANewKey(t *testing.T) {
+	t.Parallel()
+	made := 0
+	h := newHost(t, func(h *host) {
+		h.newKey = func(context.Context) (int, error) {
+			if made++; made > 1 {
+				return 0, accessadmin.ErrKeyThere
+			}
+			return 7, nil
+		}
+	})
+	h.open = false
+	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "no longer open: 7.") || !strings.Contains(say, "app admin reset-second-factor") {
+		t.Errorf("new-key = %d, %q, %q", code, out, say)
+	}
+	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
+		t.Errorf("new-key with a key there = %d, %q", code, say)
+	}
+	if code, _, say := newHost(t).run(t, "new-key"); code != 1 || !strings.Contains(say, "(no_key_file)") {
+		t.Errorf("new-key of an app with none = %d, %q", code, say)
+	}
+	if code, _, _ := h.run(t, "new-key", "alice@home"); code != 2 {
+		t.Errorf("new-key for somebody = %d, want 2", code)
+	}
+}
+
+// TestLogSetup says how the first person gets in, and nothing once somebody has. People
+// who came with a backup are nobody yet, and whoever was one of them is told so.
+func TestLogSetup(t *testing.T) {
+	t.Parallel()
+	const open, back = "msg=access.setup.open", "a backup is back"
+	for name, tc := range map[string]struct {
+		with      func(t *testing.T, h *host)
+		want, not []string
+		shut      bool // the accounts are not open
+	}{
+		"a_new_app": {
+			want: []string{open, "address=https://notes.example.org", `command="docker exec notes /notes admin setup-token"`, "nobody has an account yet"},
+			not:  []string{back},
+		},
+		"a_backup_is_back": {
+			with: func(t *testing.T, h *host) {
+				if err := h.store.CreateUser(t.Context(), &access.User{Username: "alice@home", CreatedAt: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{open, back}, not: []string{"nobody has an account yet"},
+		},
+		"somebody_is_there": {with: func(t *testing.T, h *host) { h.user(t, "alice@home", true) }, not: []string{open}},
+		"not_open":          {shut: true, not: []string{open}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHost(t)
+			accounts := h.accounts
+			if tc.with != nil {
+				tc.with(t, h)
+			}
+			if tc.shut {
+				accounts = nil
+			}
+			accessadmin.LogSetup(t.Context(), slog.New(slog.NewTextHandler(h.logs, nil)), accounts, "docker exec notes /notes", "https://notes.example.org")
+			for _, want := range tc.want {
+				if !h.logs.contains(want) {
+					t.Errorf("the log does not have %q", want)
+				}
+			}
+			for _, not := range tc.not {
+				if h.logs.contains(not) {
+					t.Errorf("the log has %q", not)
+				}
+			}
+		})
 	}
 }
 

@@ -20,6 +20,7 @@ const (
 	relinkOIDC        = "relink-oidc"
 	createKey         = "create-key"
 	setAddress        = "set-address"
+	newKey            = "new-key"
 
 	noAddress = "none" // set-address without a name
 )
@@ -33,6 +34,7 @@ var verbs = []Verb{
 	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys end without --keep-keys."},
 	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
 	{setAddress, "<https://name>|none", "Sets the address people open the app by, for when nobody can open it to change that there."},
+	{newKey, "", "Makes a new key file where the old one is lost for good. The saved secrets have to be entered again."},
 }
 
 // Verbs are the commands, in the order of a help text.
@@ -100,11 +102,11 @@ func (q *request) check() error {
 	switch {
 	case !Has(q.Verb):
 		return errors.New("name one of these commands")
-	case (q.Verb == setupToken || q.Verb == setAddress) && q.User != "" || q.Verb != setAddress && q.Address != "":
+	case (q.Verb == setupToken || q.Verb == setAddress || q.Verb == newKey) && q.User != "" || q.Verb != setAddress && q.Address != "":
 		return errors.New("too many arguments")
 	case q.Verb == setAddress && q.Address == "":
 		return errors.New("name the address, https://notes.example.org, or " + noAddress)
-	case q.User == "" && q.Verb != setupToken && q.Verb != createKey && q.Verb != setAddress:
+	case q.User == "" && q.Verb != setupToken && q.Verb != createKey && q.Verb != setAddress && q.Verb != newKey:
 		return errors.New("name the user")
 	}
 	return nil
