@@ -3,8 +3,8 @@ module github.com/cplieger/access/accesswire
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.96
-	github.com/cplieger/access/accessdb v1.0.0-dev.3
+	github.com/cplieger/access v1.0.0-dev.107
+	github.com/cplieger/access/accessdb v1.0.0-dev.4
 	github.com/cplieger/go/core v1.0.0-dev.23
 	github.com/cplieger/go/health/v2 v2.1.0-dev.26
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.98
@@ -28,6 +28,7 @@ require (
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
