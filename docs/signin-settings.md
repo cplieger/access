@@ -127,7 +127,7 @@ All of these settings belong to the installation. A backup that is restored, or 
 
 Nobody can sign in then, and nobody is signed out: the times that were read last stay in force. The set reads again every second and logs each attempt that fails, with the kind of error alone.
 
-**When one value cannot be read, the others still count.** It takes an edit by hand, or a later version of your app that wrote the file. `invalid` in the answer of the section names the field, and the next save puts it right. Until then your app goes by this:
+**When one value cannot be read, the others still count.** It takes an edit by hand, or a later version of your app that wrote the file. `invalid` in the answer of the section names the field, and a save that changes it puts it right. Until then your app goes by this:
 
 | What cannot be read | What counts |
 | --- | --- |
