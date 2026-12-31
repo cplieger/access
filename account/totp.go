@@ -254,7 +254,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	}); guardErr != nil {
 		return guardErr
 	}
-	usable := s.totpOn(r)
+	usable := totpOn(r)
 	pr, err := s.totpRemovalProof(ctx, r, c, p, u, rm.Proof, usable)
 	if err != nil {
 		return err
@@ -291,7 +291,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.
 	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
 		return guardErr
 	}
-	if !usable && s.totpOn(r) {
+	if !usable && totpOn(r) {
 		return refuse(ErrSecondFactorProofRequired) // usable since the pre-check, which took no proof
 	}
 	if usable {
@@ -411,7 +411,7 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 // (code_invalid) not locked for c's browser (method_locked). It answers a
 // refusal or a store error.
 func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
-	if !s.totpOn(r) {
+	if !totpOn(r) {
 		return refuse(ErrTOTPDisabled)
 	}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
@@ -421,6 +421,8 @@ func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u 
 	switch {
 	case err != nil:
 		return err
+	case !found && s.totpUnwired:
+		return refuse(ErrTOTPDisabled)
 	case !found:
 		return refuse(&CodeError{Reason: ReasonCodeInvalid})
 	}

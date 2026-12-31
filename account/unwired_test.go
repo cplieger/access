@@ -159,8 +159,16 @@ func TestAForgottenKeyLetsNobodyIn(t *testing.T) {
 	if _, err := f.stepUp(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), goodPassword); !errors.Is(err, account.ErrSecondFactorHeld) {
 		t.Errorf("bob's step-up by the password alone = %v, want account.ErrSecondFactorHeld", err)
 	}
-	if _, err := f.login(t.Context(), clientAt(2), "carol@home", goodPassword); err != nil {
-		t.Errorf("carol, who has no second factor = %v, want signed in", err)
+	in, err := f.login(t.Context(), clientAt(2), "carol@home", goodPassword)
+	if err != nil {
+		t.Fatalf("carol, who has no second factor = %v, want signed in", err)
+	}
+	pr, err := f.authenticate(t.Context(), in.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.StepUpCode(t.Context(), clientAt(2), pr, "123456"); !errors.Is(err, account.ErrTOTPDisabled) {
+		t.Errorf("a code of hers = %v, want ErrTOTPDisabled in an app that offers none", err)
 	}
 }
 

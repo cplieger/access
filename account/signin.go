@@ -99,7 +99,7 @@ func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *acc
 
 // usableTOTP reports whether u holds a TOTP record that reads as present.
 func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
-	if !s.totpOn(r) {
+	if !totpOn(r) {
 		return false, nil
 	}
 	_, found, err := tx.TOTPByUserID(ctx, u.ID)

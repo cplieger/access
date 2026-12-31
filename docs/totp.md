@@ -17,7 +17,7 @@ cfg.TOTP = account.TOTPConfig{Sealer: totpSealer, Issuer: "My App"}
 ```
 
 - `Sealer` seals each user's TOTP secret before your store sees it. Keep its key ring for the life of your store, because a secret no key opens cannot check a code.
-- `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set.
+- `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set, unless `Away` takes the place of the sealer.
 - `Rules.DisableTOTP` turns enrolment and the code step off at run time. A stored record is kept and counts as absent until the switch is off again.
 
 The `totp` package does the arithmetic on Go's standard library. A code is six digits from HMAC-SHA-1 over a 30-second step, and a 20-byte secret is drawn for each enrolment. A code from the step before or after the current one is accepted, as RFC 6238 allows for the time a code is on its way ([section 5.2](https://www.rfc-editor.org/rfc/rfc6238#section-5.2)) and for a clock that drifts ([section 6](https://www.rfc-editor.org/rfc/rfc6238#section-6)), so one code works for up to 90 seconds. OWASP ASVS 6.5.5 asks for 30; [rule 1.16](app-security-standard.md#where-this-standard-departs-from-a-published-one) says why access stays with the RFC. Each accepted code moves the record's `LastStep`, so the same code, or an older one, never works twice.
@@ -164,7 +164,7 @@ A disk can be late at one start, so an app makes no new key while something is s
 TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
 ```
 
-Leave neither out. Without `LastingKeys` the API keys of people whom the login service has let go would work again. An empty `Config.TOTP` lets nobody in by the password alone either, but access then takes authenticator apps for something your app does not have. Under `RequireSecondFactor` it refuses to start without passkeys, and says that no owner has a way in.
+Leave neither out. Without `LastingKeys` the API keys of people whom the login service has let go would work again. An empty `Config.TOTP` does not let whoever has an authenticator app in by the password alone either, but access then takes authenticator apps for something your app does not offer. Under `RequireSecondFactor` it refuses to start when passkeys are not wired, and logs that no owner has a way in when they are.
 
 **Until the key is back:**
 
@@ -172,7 +172,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - Whoever has an authenticator app signs in with a passkey. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
 - Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can be set up after it, and that gives the old app up for good. Unless your app requires a second factor, the password alone then opens the account until the person sets up a new app. So wait if the file may come back.
 - An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
-- A temporary password is refused with `ErrSecondFactorUnusable` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
+- A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
 - `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
