@@ -79,7 +79,6 @@ type opened struct{ browser, host string }
 
 func at(origin string) opened { return opened{origin, strings.TrimPrefix(origin, "https://")} }
 
-// newWorld is an app that nobody has set up.
 // newWorld is an app whose owner has turned the second factor for everybody off,
 // and newApp one as it is at first.
 func newWorld(t *testing.T) *world { return buildWorld(t, &signin.Factors{}) }
@@ -217,6 +216,22 @@ func (w *world) saved(t *testing.T) (out account.Rules) {
 		return err
 	})
 	return out
+}
+
+// put writes body into the file as the section, as no page would, and waits until
+// the app goes by it.
+func (w *world) put(t *testing.T, section, body string) {
+	t.Helper()
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		if _, err := tx.ExecContext(ctx, "insert into settings_sections(name, body, tag, was, mark, who, at) values(?1, ?2, ?3, '', '', 'test', 1) on conflict do update set body = ?2, tag = ?3", section, body, strings.Repeat("a", 26)); err != nil {
+			return err
+		}
+		_, err := tx.Changed(ctx, "settings."+section)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.settle(t)
 }
 
 func (w *world) stored(t *testing.T) string { t.Helper(); return w.saved(t).HTTPSOrigin }

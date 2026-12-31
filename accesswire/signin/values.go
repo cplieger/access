@@ -79,7 +79,16 @@ func defaultStay() Stay {
 
 func defaultFactors() Factors { return Factors{SecondFactor: true} }
 
+// timeouts is v as access takes it, with the default for a number out of its
+// range: the largest ones would come out as any other time.
 func (v Stay) timeouts() access.SessionTimeouts {
+	def := defaultStay()
+	if lo, hi := v.TrustedDays.Range(); int64(v.TrustedDays) < lo || int64(v.TrustedDays) > hi {
+		v.TrustedDays = def.TrustedDays
+	}
+	if lo, hi := v.OtherMinutes.Range(); int64(v.OtherMinutes) < lo || int64(v.OtherMinutes) > hi {
+		v.OtherMinutes = def.OtherMinutes
+	}
 	return access.SessionTimeouts{Idle: time.Duration(v.OtherMinutes) * time.Minute, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}
 }
 
@@ -101,6 +110,15 @@ func checkAddress(f settings.Findings, v Address) {
 			f.Refuse(at, errcode.FieldDuplicate, at)
 		}
 	}
+}
+
+// usable is v without what is no name, a value of its own.
+func (v Address) usable() Address {
+	if o, ok := v.Address.parse(); !ok || !isName(o) {
+		v.Address = ""
+	}
+	v.Aliases = slices.DeleteFunc(slices.Clone(v.Aliases), func(a Origin) bool { _, ok := a.parse(); return !ok })
+	return v
 }
 
 // parse is v as an origin; false unless v is https and written as a browser
