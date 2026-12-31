@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Where a request comes from, read by one function
+
+An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.
+
 ## Two commands on the server for the way into the app
 
 Nothing breaks. `accessadmin.Config` has `AddProxy` and `ResetReach`, for `set-address <address> --proxy <proxy>` and the new command `reset-reach`. An app with the section `reachapi` of `storewire` gives `reach.AddProxy` and `reach.Reset` ([Commands on the server](server-commands.md)). Without them both answer `no_reach_settings`.
