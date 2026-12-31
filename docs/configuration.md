@@ -239,7 +239,7 @@ Each outbound breach lookup (`Rules.Breach` other than `BreachOff`) is charged o
 
 ### A second factor that is off
 
-While `Rules.RequireSecondFactor` is off, a password is enough for whoever set up no second factor, so the app belongs into the home network ([security standard](app-security-standard.md), rule 1.4). `Service.SecondFactorOff(ctx)` says since when it is off, when somebody first and last used the app from the internet since then, and who the last was. A sign-in counts, and so does a use of a session whenever its last activity is written. An API key has no second factor, so its use does not count. `accesswire.Conditions` turns that into two conditions for the status every admin sees:
+While `Rules.RequireSecondFactor` is off, a password is enough for whoever set up no second factor, so the app belongs into the home network ([security standard](app-security-standard.md), rule 1.4). `Service.SecondFactorOff(ctx)` says since when it is off, when somebody first and last used the app from the internet, with never 30 days between two uses, and who the last was. A sign-in counts, and so does a use of a session whenever its last activity is written. An API key has no second factor, so its use does not count. `accesswire.Conditions` turns that into two conditions for the status every admin sees:
 
 | Condition | Level | When |
 | --- | --- | --- |
