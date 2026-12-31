@@ -153,6 +153,9 @@ func TestOneNameTakesOnePlace(t *testing.T) {
 				if err := <-try(t.Context(), name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("after that = %v, want ErrInvalidCredentials: the busy try kept the name", err)
 				}
+				if n := account.GuestNames(p.svc); n != 0 {
+					t.Errorf("%d names are kept after their tries, want none", n)
+				}
 			})
 		})
 	}
