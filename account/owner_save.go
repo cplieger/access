@@ -102,7 +102,7 @@ func (s *Service) countImpact(ctx context.Context, tx Tx, out *RulesImpact, u *a
 
 // withProviderOf is st with u's provider in place of one that is set up and off
 // now: it can come back, so a save that puts another in its place takes something.
-func (st methodState) withProviderOf(u *access.User) methodState { //nolint:gocritic // a copy is the point
+func (st methodState) withProviderOf(u *access.User) methodState {
 	if st.issuer == "" && wiring.OIDCWired(st.rules.OIDC) {
 		if st.issuer, _ = wiring.OIDCUnreached(st.rules.OIDC); st.issuer == "" {
 			st.issuer = u.OIDC.Issuer

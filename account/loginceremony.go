@@ -86,7 +86,7 @@ func (l *loginCeremonies) seal(state []byte, now time.Time) string {
 	sealer := l.keys[1].sealer
 	l.mu.Unlock()
 	ends := now.Add(access.PasskeyCeremonyTimeout).UnixNano()
-	id, _ := sealer.SealAtRest(loginSealPurpose, append(binary.BigEndian.AppendUint64(nil, uint64(ends)), state...)) //nolint:gosec // G115: open reads the same bits back. BeginLogin's state has one size, far below what a Sealer takes
+	id, _ := sealer.SealAtRest(loginSealPurpose, append(binary.BigEndian.AppendUint64(nil, uint64(ends)), state...))
 	return id
 }
 

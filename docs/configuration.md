@@ -312,7 +312,7 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | `Scopes` | The requested scopes, which must include `openid` | `openid`, `profile` and `email`, and each scope the provider lists under the name of a claim your `Rules` read, such as `groups` |
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. No call follows a redirect, and `CheckRedirect` is never asked | a client with a 10 s timeout |
 | `FlowSealer` | The `*sealed.Sealer` for the flow cookie ([What access seals](primitives.md#what-access-seals)) | a new ephemeral sealer per provider |
-| `LastingKeys` | The `*sealed.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 24 hours |
+| `LastingKeys` | The `*sealed.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 7 days |
 | `Now` | The clock for the flow cookie, the ID token's time claims and the key set's refresh timing | `time.Now` |
 | `Logger` | The `*slog.Logger` for the key set's warnings. A failed fetch logs its error's Go type as `error_type`, never its text | `slog.Default()` at each call |
 
