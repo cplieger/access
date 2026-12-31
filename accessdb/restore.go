@@ -23,7 +23,7 @@ func ceil(t time.Time) int64 {
 // owned are the tables beside the users, each after the one its rows belong to.
 var owned = []string{
 	"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
-	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures",
+	"access_recovery_codes", "access_temporary_passwords", "access_provider_checks", "access_settings", "access_failures",
 	"access_log", "access_log_head", "access_log_classes",
 }
 

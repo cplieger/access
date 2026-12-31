@@ -23,6 +23,7 @@ create table access_users(
 	enabled             integer not null,
 	owner               integer not null,
 	waiting             integer not null,
+	away                text,
 	created_at          integer,
 	updated_at          integer,
 	unique(issuer, subject),
@@ -36,6 +37,7 @@ create table access_sessions(
 	user_id        integer not null references access_users(id) on delete cascade,
 	method         text not null,
 	multi_factor   integer not null,
+	via_provider   integer not null,
 	trusted_device integer not null,
 	user_agent     text not null,
 	label          text not null,
@@ -149,6 +151,20 @@ create table access_temporary_passwords(
 	expires_at  integer
 ) strict;
 
+create table access_provider_checks(
+	user_id      integer primary key references access_users(id) on delete cascade,
+	sealed       text not null,
+	key_from     integer,
+	key_until    integer,
+	signed_in_at integer,
+	good_at      integer,
+	asked_at     integer,
+	silent_since integer,
+	nameless_since integer,
+	sent         integer not null,
+	tried        integer not null
+) strict;
+
 create table access_settings(
 	id            integer primary key check(id = 1),
 	sso_mode      integer,
@@ -223,20 +239,24 @@ create table access_log_classes(
 // A backup holds who there is: number, address, display name, rights, switched on or
 // off, who made or invited them, the number and the name at the login service, and
 // which accounts they are ([account.LogHead]). It holds no password, second factor, passkey, key,
-// sign-in, known browser or log entry.
+// sign-in, known browser, lasting key of the login service or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
 		Steps: []sqlitestore.Step{{SQL: step1}},
 		NoBackup: []string{
 			"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
-			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_failures",
+			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_provider_checks",
+			"access_failures",
 			"access_log", "access_log_classes",
 		},
 		Secret: []string{
 			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",
-			"access_users.created_at", "access_users.updated_at",
+			"access_users.away", "access_users.created_at", "access_users.updated_at",
 		},
+		// A key given up leaves an authenticator app as it is, so the old key still opens it
+		// beside the new one. A lasting key that does not open goes when access would ask with it.
+		Sealed:   []string{"access_totp.sealed", "access_provider_checks.sealed"},
 		Restored: restored,
 		WentBack: wentBack,
 	}
