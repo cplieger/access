@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
@@ -202,18 +201,6 @@ func (s *Set) Shutdown(ctx context.Context) error {
 	return s.mail.sender.Shutdown(ctx)
 }
 
-// Conditions are what an admin has to know about the mails, to be read each time the
-// app builds its status, beside [accesswire.Conditions].
-func (s *Set) Conditions() []health.Condition {
-	if s.mail == nil {
-		return nil
-	}
-	if f, failing := s.mail.sender.Failing(); failing {
-		return []health.Condition{accesswire.MailCondition(f)}
-	}
-	return nil
-}
-
 // Secrets are the secrets of the settings as the app uses them now, for what keeps them
 // out of its log.
 func (s *Set) Secrets() []masked.Secret {
@@ -236,7 +223,7 @@ func (s *Set) readMail(ctx context.Context, q sqlitestore.Queryer, next *state) 
 	if s.mail == nil {
 		return nil
 	}
-	v, err := s.mail.section.Get(ctx, q)
+	v, err := s.mail.section.Stored(ctx, q)
 	if err != nil {
 		return err
 	}
