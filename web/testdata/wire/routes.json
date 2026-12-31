@@ -3165,6 +3165,7 @@
           "auth_identity_taken",
           "auth_already_linked",
           "auth_oidc_unavailable",
+          "auth_oidc_provider_unavailable",
           "auth_oidc_failed",
           "auth_oidc_state_lost",
           "not_found",
@@ -3264,6 +3265,14 @@
           ""
         ],
         "open": false
+      },
+      {
+        "code": "auth_oidc_provider_unavailable",
+        "reasons": [
+          "",
+          "exchange_failed"
+        ],
+        "open": true
       },
       {
         "code": "auth_oidc_failed",

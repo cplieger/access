@@ -453,7 +453,8 @@ func TestRouteReasons(t *testing.T) {
 				}
 			}
 			want := map[errcode.Code]bool{
-				access.CodeOIDCFailed: s.name == "authOIDCCallback",
+				access.CodeOIDCFailed:              s.name == "authOIDCCallback",
+				access.CodeOIDCProviderUnavailable: s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {
 				if code != access.CodeForbidden && rs.open != want[code] {

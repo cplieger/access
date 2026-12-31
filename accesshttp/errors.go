@@ -91,9 +91,9 @@ var sentinelCodes = []struct {
 	{access.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
 	{access.ErrUnknownCredential, access.CodeUnknownCredential, ""},
 	{account.ErrOIDCUnavailable, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCKeysStale, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCDiscovery, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCProviderInvalid, access.CodeOIDCUnavailable, ""},
+	{access.ErrOIDCKeysStale, access.CodeOIDCProviderUnavailable, ""},
+	{access.ErrOIDCDiscovery, access.CodeOIDCProviderUnavailable, ""},
+	{access.ErrOIDCProviderInvalid, access.CodeOIDCProviderUnavailable, ""},
 	{account.ErrSessionGone, access.CodeSessionExpired, ReasonSessionGone},
 	{account.ErrPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
 	{account.ErrConfirmRequired, access.CodeOIDCFailed, ReasonConfirmRequired},
@@ -235,8 +235,17 @@ func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true
 	}
+	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && ee.Code != "invalid_grant" {
+		// RFC 6749 §5.2: every other answer, and none, is about the app or the
+		// provider, never about the code the person brought.
+		return access.CodeOIDCProviderUnavailable, ReasonExchangeFailed, true
+	}
 	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
-		return access.CodeOIDCFailed, providerErrorPrefix + pe.Code, true
+		code := access.CodeOIDCProviderUnavailable
+		if pe.Code == "access_denied" || pe.Code == "other" { // OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person
+			code = access.CodeOIDCFailed
+		}
+		return code, providerErrorPrefix + pe.Code, true
 	}
 	return "", "", false
 }

@@ -101,6 +101,17 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
+		// RFC 6749 §5.2 and §4.1.2.1: an answer about the app or the provider is
+		// no refusal of the person.
+		{name: "oidc_exchange_no_answer", err: &access.OIDCExchangeError{}, code: "auth_oidc_provider_unavailable", reason: "exchange_failed"},
+		{name: "oidc_exchange_down", err: &access.OIDCExchangeError{Status: 502}, code: "auth_oidc_provider_unavailable", reason: "exchange_failed"},
+		{name: "oidc_exchange_client_refused", err: &access.OIDCExchangeError{Code: "invalid_client", Status: 401}, code: "auth_oidc_provider_unavailable", reason: "exchange_failed"},
+		{name: "oidc_provider_unknown_answer", err: &access.OIDCProviderError{Code: "other"}, code: "auth_oidc_failed", reason: "provider_error:other"},
+		{name: "oidc_provider_down", err: &access.OIDCProviderError{Code: "temporarily_unavailable"}, code: "auth_oidc_provider_unavailable", reason: "provider_error:temporarily_unavailable"},
+		{name: "oidc_provider_refuses_the_app", err: &access.OIDCProviderError{Code: "unauthorized_client"}, code: "auth_oidc_provider_unavailable", reason: "provider_error:unauthorized_client"},
+		{name: "oidc_discovery", err: &access.OIDCDiscoveryError{Status: 503}, code: "auth_oidc_provider_unavailable"},
+		{name: "oidc_keys_stale", err: access.ErrOIDCKeysStale, code: "auth_oidc_provider_unavailable"},
+		{name: "oidc_provider_invalid", err: access.ErrOIDCProviderInvalid, code: "auth_oidc_provider_unavailable"},
 		{name: "session_gone", err: account.ErrSessionGone, code: "auth_session_expired", reason: "session_gone"},
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
 		{name: "confirm_required", err: account.ErrConfirmRequired, code: "auth_oidc_failed", reason: "confirm_required"},

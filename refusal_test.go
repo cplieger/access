@@ -75,6 +75,7 @@ var specCodes = []struct {
 	{"auth_assertion_failed", "The passkey could not be verified.", 403},
 	{"auth_registration_failed", "The passkey could not be registered.", 400},
 	{"auth_oidc_unavailable", "Single sign-on is not available.", 400},
+	{"auth_oidc_provider_unavailable", "The login service does not work right now. Try again later.", 503},
 	{"auth_oidc_failed", "Single sign-on failed.", 403},
 	{"auth_oidc_state_lost", "The sign-in expired or began in another browser. Start it again.", 400},
 	{"auth_sso_only", "Use your organisation's sign-in.", 403},

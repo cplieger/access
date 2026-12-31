@@ -81,25 +81,26 @@ const (
 	CodeIdentityTaken           errcode.Code = "auth_identity_taken"
 	// CodeTreeChanged is a deletion of a whole tree that has grown since the
 	// caller looked at it.
-	CodeTreeChanged         errcode.Code = "auth_tree_changed"
-	CodeAlreadyLinked       errcode.Code = "auth_already_linked"
-	CodeCrossOrigin         errcode.Code = "auth_cross_origin"
-	CodeDuplicateCredential errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeUnknownRight        errcode.Code = "auth_unknown_right"
-	CodePasskeysUnavailable errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
-	CodeOriginRefused       errcode.Code = "auth_origin_refused"
-	CodeCeremonyInvalid     errcode.Code = "auth_ceremony_invalid"
-	CodeNotDiscoverable     errcode.Code = "auth_not_discoverable"
-	CodeUnknownCredential   errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeAssertionFailed     errcode.Code = "auth_assertion_failed"
-	CodeRegistrationFailed  errcode.Code = "auth_registration_failed"
-	CodeOIDCUnavailable     errcode.Code = "auth_oidc_unavailable"
-	CodeOIDCFailed          errcode.Code = "auth_oidc_failed"
-	CodeOIDCStateLost       errcode.Code = "auth_oidc_state_lost"
-	CodeSSOOnly             errcode.Code = "auth_sso_only"
-	CodeNotFound            errcode.Code = "not_found"
-	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
-	CodeInternalError       errcode.Code = "internal_error"
+	CodeTreeChanged             errcode.Code = "auth_tree_changed"
+	CodeAlreadyLinked           errcode.Code = "auth_already_linked"
+	CodeCrossOrigin             errcode.Code = "auth_cross_origin"
+	CodeDuplicateCredential     errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeUnknownRight            errcode.Code = "auth_unknown_right"
+	CodePasskeysUnavailable     errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
+	CodeOriginRefused           errcode.Code = "auth_origin_refused"
+	CodeCeremonyInvalid         errcode.Code = "auth_ceremony_invalid"
+	CodeNotDiscoverable         errcode.Code = "auth_not_discoverable"
+	CodeUnknownCredential       errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeAssertionFailed         errcode.Code = "auth_assertion_failed"
+	CodeRegistrationFailed      errcode.Code = "auth_registration_failed"
+	CodeOIDCUnavailable         errcode.Code = "auth_oidc_unavailable"
+	CodeOIDCProviderUnavailable errcode.Code = "auth_oidc_provider_unavailable"
+	CodeOIDCFailed              errcode.Code = "auth_oidc_failed"
+	CodeOIDCStateLost           errcode.Code = "auth_oidc_state_lost"
+	CodeSSOOnly                 errcode.Code = "auth_sso_only"
+	CodeNotFound                errcode.Code = "not_found"
+	CodeMethodNotAllowed        errcode.Code = "method_not_allowed"
+	CodeInternalError           errcode.Code = "internal_error"
 )
 
 type codeRow struct {
@@ -165,6 +166,7 @@ var codeTable = [...]codeRow{
 	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusForbidden, true},
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
+	{CodeOIDCProviderUnavailable, "The login service does not work right now. Try again later.", http.StatusServiceUnavailable, false},
 	{CodeOIDCFailed, "Single sign-on failed.", http.StatusForbidden, false},
 	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest, false},
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
