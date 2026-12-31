@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"encoding/binary"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +60,33 @@ func FuzzAccountKey(f *testing.F) {
 			if c, err := access.NormalizeUsername(v); err == nil && c == canonical && NameKey(v) != k {
 				t.Errorf("%q and %q normalise equal but key apart", s, v)
 			}
+		}
+	})
+}
+
+// FuzzAccountKeys checks on any text and user ID that no two kinds of key share one, that
+// an identity's key is its issuer and subject and never their concatenation, and that two
+// users share a key only when they are one.
+func FuzzAccountKeys(f *testing.F) {
+	for _, s := range []string{"admin", "a b", "", "\x00", strings.Repeat("a", 257) + " "} {
+		f.Add(s, s, int64(len(s)), int64(1))
+	}
+	f.Add("https://a.example", "bc", int64(0), int64(-1))
+	f.Fuzz(func(t *testing.T, a, b string, u, v int64) {
+		same := func(issuer, subject string) Account {
+			return IdentityKey(access.OIDCIdentity{Issuer: issuer, Subject: subject})
+		}
+		if (u == v) != (UserKey(u) == UserKey(v)) || (u == v) != (StepKey(u) == StepKey(v)) {
+			t.Fatalf("the users %d and %d share a key, or one user has two", u, v)
+		}
+		kinds := []Account{UserKey(u), StepKey(u), NameKey(a), StepNameKey(a), same(a, b)}
+		for i, k := range kinds {
+			if k.isZero() || slices.Contains(kinds[:i], k) {
+				t.Fatalf("for %q, %q and user %d the kinds of key are %+v, want five that differ", a, b, u, kinds)
+			}
+		}
+		if a != "" && same(a, b) == same(a[:len(a)-1], a[len(a)-1:]+b) {
+			t.Fatalf("the identities %q, %q and another split of the same bytes share a key", a, b)
 		}
 	})
 }

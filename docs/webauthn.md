@@ -116,7 +116,7 @@ The record keeps the credential ID, the key's bytes as received, the 16-byte AAG
 A sign-in's and a step-up's finish follow the assertion steps of WebAuthn section 7.2:
 
 - the ceremony was begun as a sign-in or a step-up, under the finishing relying party's ID, and has not expired, and a step-up's ceremony was begun for the signed-in user;
-- a sign-in's `userHandle` is required, names the account, and that account holds the credential `rawId` names; a step-up's credential is one the ceremony allowed and the user still holds. Anything else is `access.ErrUnknownCredential`. A step-up's `userHandle`, when sent, must be the user's;
+- a sign-in's `userHandle` is required, names the account, and that account holds the credential `rawId` names; a step-up's credential is one the ceremony allowed and the user still holds. Anything else is `access.ErrUnknownCredential`, but for a sign-in without a `userHandle`, whose response is incomplete. A step-up's `userHandle`, when sent, must be the user's;
 - the client data has the type `webauthn.get`, the ceremony's challenge and its origin;
 - the authenticator data names the relying-party ID's hash, reports the user present and verified, attests no new credential, and reports the same backup eligibility as the stored flags octet, so a store that dropped the octet fails here;
 - the signature verifies under the stored key, parsed again by the rules above at every sign-in;

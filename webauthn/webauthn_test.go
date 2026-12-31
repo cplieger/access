@@ -129,6 +129,7 @@ func TestPasskeyFriendlyName_numbering_gap_no_collision(t *testing.T) {
 		{"known after non-tail delete", chrome, []string{"Chrome on Mac 2"}, "Chrome on Mac 3"},
 		{"known bare counts as suffix 1", chrome, []string{"Chrome on Mac", "Chrome on Mac 3"}, "Chrome on Mac 4"},
 		{"non-numeric suffix ignored", unknown, []string{"Passkey two"}, "Passkey 1"},
+		{"a number nobody counts to", unknown, []string{"Passkey 9223372036854775807", "Passkey 1"}, "Passkey 2"},
 		// A known base ("YubiKey 5") that is a space-prefix of another known
 		// base ("YubiKey 5 NFC"): an existing "YubiKey 5 NFC" must NOT be
 		// counted as a "YubiKey 5" variant, so the first plain YubiKey 5 stays

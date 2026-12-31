@@ -62,6 +62,10 @@ func authenticatorName(aaguid []byte) (string, bool) {
 	return name, ok
 }
 
+// maxNameSuffix is where a number in a name counts as a word that its person chose, so
+// that no number overflows the next one.
+const maxNameSuffix = 1_000_000
+
 // nameSuffix reports whether name is a label passkeyFriendlyName derives from
 // base -- the bare base (which counts as suffix 1) or "base N" for a positive
 // integer N -- and returns that suffix. ok is false for any other name,
@@ -73,7 +77,7 @@ func nameSuffix(name, base string) (suffix int, ok bool) {
 		return 1, true
 	}
 	if rest, found := strings.CutPrefix(name, base+" "); found {
-		if n, err := strconv.Atoi(rest); err == nil && n >= 1 {
+		if n, err := strconv.Atoi(rest); err == nil && n >= 1 && n < maxNameSuffix {
 			return n, true
 		}
 	}
