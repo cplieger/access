@@ -30,11 +30,11 @@ type Config struct {
 	// address is no setting of its own.
 	SetAddress func(ctx context.Context, address string) (account.RulesImpact, error)
 	// NewKey makes a new key file in place of one that is missing, for good, and answers
-	// how many of the app's saved secrets have to be entered again. It counts before it
+	// how many stored values no longer open, the accounts' own included. It counts before it
 	// makes one, so data it cannot read is an error and no key. It never replaces a file:
 	// where one is there, or another call was faster, it answers [ErrKeyThere]. The app
 	// seals with the new key from its next start. Nil is an app that keeps nothing sealed.
-	NewKey func(ctx context.Context) (again int64, err error)
+	NewKey func(ctx context.Context) (sealed int, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
 	// Program is the program's name in the texts, as [Command.Program].
@@ -205,10 +205,10 @@ func (h *handler) key(ctx context.Context) (done, error) {
 	if h.cfg.NewKey == nil {
 		return done{}, errNoKey
 	}
-	again, err := h.cfg.NewKey(ctx)
+	sealed, err := h.cfg.NewKey(ctx)
 	say := "The app has a new key. Start it again before you do anything else."
-	if again > 0 {
-		say += fmt.Sprintf(" Saved secrets to enter again on its settings page after that: %d.", again)
+	if sealed > 0 {
+		say += fmt.Sprintf(" Stored values that no longer open: %d. After the start, enter the passwords and tokens on its settings page again.", sealed)
 	}
 	return done{say: say + " Whoever has an authenticator app then signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For somebody who has neither, use " + h.cfg.Program + " admin " + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
