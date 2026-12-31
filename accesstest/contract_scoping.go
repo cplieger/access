@@ -454,7 +454,7 @@ func (c *contract) failureUnreported(t *testing.T) {
 	locked := []account.FailureCount{
 		{FailureRef: failureRef("l1", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
 		{FailureRef: failureRef("l2", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
-		{FailureRef: failureRef("tried", access.MethodPassword), Count: 5, Unreported: true}, // no lock: an attack
+		{FailureRef: failureRef("tried", access.MethodPassword), Unreported: true}, // no lock and a count of 0: an attack that a right password ended
 	}
 	for _, f := range append(slices.Clone(locked), account.FailureCount{FailureRef: failureRef("quiet", access.MethodPassword), Count: 1}) {
 		if err := s.PutAuthFailure(ctx, f); err != nil {

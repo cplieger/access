@@ -408,7 +408,7 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // *counted is countUpdate's.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) (lockedBefore, unconfirmed bool, err error) {
 	unconfirmed, err = s.countUpdate(ctx, counted, func(tx Tx) error {
-		a.user, a.lockedAt, a.dormant, a.waiting, lockedBefore = nil, time.Time{}, false, false, false
+		a.user, a.lockedAt, a.dormant, a.waiting, a.began, lockedBefore = nil, time.Time{}, false, false, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := a.userIn(ctx, tx)
 		if readErr != nil {
@@ -445,8 +445,8 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
 	rec.Count++
 	rec.LastAt = s.stamp()
-	if rec.Count == attackFrom && !rec.Locked {
-		rec.Unreported = true
+	if rec.Count == attackFrom && !rec.Locked && !rec.Unreported {
+		rec.Unreported, a.began = true, true
 	}
 	if rec.Count >= FailureCap && !rec.Locked {
 		rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
@@ -558,9 +558,9 @@ func resetFailures(ctx context.Context, tx Tx, t *tally, lockedAt time.Time) (re
 		rec.FailureRef, rec.Count, rec.LastAt = ref, 0, time.Time{}
 		return false, tx.PutAuthFailure(ctx, rec)
 	}
-	if rec.Unreported && !rec.Locked && rec.Count != attackFrom {
-		// Its person has not heard of the attack yet, and the right password may be whoever
-		// tried them all. A tenth one that is right was no attack.
+	if rec.Unreported && !rec.Locked && !t.began {
+		// Its person has not heard of the attack yet, and the right password may be from
+		// whoever tried them all.
 		rec.FailureRef, rec.Count = ref, 0
 		return false, tx.PutAuthFailure(ctx, rec)
 	}

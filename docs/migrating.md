@@ -6,9 +6,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A person hears when somebody tries passwords on their account
 
-1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when ten wrong passwords in a row have come from browsers the account does not know, with the next sweep. Ask the person to look at their sign-ins. Do not say that nobody got in: a later try may have been right. An app with [mail](mail.md) sends the note by itself.
+1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when ten wrong passwords in a row have come from browsers the account does not know, with one of the next two sweeps. Ask the person to look at their sign-ins. Do not say that nobody got in: a later try may have been right. An app with [mail](mail.md) sends the note by itself.
 2. **Word the kind** on your page of the security log and on a person's own.
-3. **Show how many there were** when somebody signs in, if you like: `failed_tries` of `authActivity` has `count` and, new, `last_at`.
+3. **Show how many there were** when somebody signs in, if you like: `failed_tries` of `authActivity` has `count` and, new, `last_at`. A right password on a browser the account does not know ends the count.
 4. **Your sentence under a refused password** can go by `single_user` of `authState`, which is new.
 5. **A store of your own** has `UnreportedFailures` in place of `UnreportedLocks`. It returns every record whose `Unreported` is set, also one that is not `Locked`: the two marks no longer go together.
 

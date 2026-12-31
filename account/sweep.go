@@ -266,6 +266,15 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 	return nil
 }
 
+// heard takes the mark off rec, and rec with it where it stood for the mark alone.
+func heard(ctx context.Context, tx Tx, rec FailureCount) error { //nolint:gocritic // hugeParam: PutAuthFailure's own form
+	if rec.Count == 0 && !rec.Locked {
+		return tx.DeleteAuthFailure(ctx, rec.FailureRef)
+	}
+	rec.Unreported = false
+	return tx.PutAuthFailure(ctx, rec)
+}
+
 // reportFailures clears Unreported on every such record of a user's name and adds one
 // entry for each: EventMethodLocked at the time of the lock, or EventPasswordAttacked at
 // that of the last failure. A tenth try from the last minute may still be compared, and
@@ -278,11 +287,10 @@ func (s *Service) reportFailures(ctx context.Context, tx Tx, j *journal, userOf 
 	for i := range unreported {
 		rec := unreported[i]
 		userID, ok := userOf[rec.Name]
-		if !ok || !rec.Locked && rec.Count == attackFrom && s.now().Sub(rec.LastAt) < time.Minute {
+		if ago := s.now().Sub(rec.LastAt); !ok || !rec.Locked && rec.Count == attackFrom && ago >= 0 && ago < time.Minute {
 			continue
 		}
-		rec.Unreported = false
-		if err := tx.PutAuthFailure(ctx, rec); err != nil {
+		if err := heard(ctx, tx, rec); err != nil {
 			return err
 		}
 		e := Event{Kind: EventMethodLocked, At: rec.LockedAt, UserID: userID, Method: rec.Method}

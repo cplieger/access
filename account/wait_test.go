@@ -326,7 +326,7 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 			t.Fatal(err)
 		}
 		evs := eventsOf(a.events, account.EventPasswordAttacked)[had:]
-		if len(evs) != want || want == 1 && (evs[0].UserID != a.alice.ID || evs[0].Method != access.MethodPassword || !evs[0].At.Before(a.now())) {
+		if len(evs) != want || want == 1 && (evs[0].UserID != a.alice.ID || evs[0].Method != access.MethodPassword) {
 			t.Errorf("%s the events are %+v, want %d of alice from before", when, evs, want)
 		}
 		letters := w.notes(t)[before:]
@@ -353,6 +353,13 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 	told(0, "while the tenth may still be compared")
 	a.pass(time.Minute)
 	told(1, "after ten more, once she has signed in")
+
+	if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	a.fail(t, "alice@home", 10)
+	a.pass(-24 * time.Hour)
+	told(1, "when the clock has been set back since the tenth")
 }
 
 // TestTheNewPasswordDuringAnAttack signs in where it was set: without that a temporary
@@ -400,22 +407,32 @@ func TestTheNewPasswordDuringAnAttack(t *testing.T) {
 func TestAPersonHearsOfTheAttackThatGotIn(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		wrong, again int
+		wrong, again int // wrong ones before the right one, and before one more
+		right        int
 		want         int
 	}{
-		"the_twelfth_is_right":           {wrong: 11, want: 1},
-		"and_the_owner_signs_in_as_well": {wrong: 11, again: 2, want: 1},
-		"the_tenth_is_right":             {wrong: 9, want: 0},
+		"the_twelfth_is_right":           {wrong: 11, right: 1, want: 1},
+		"and_the_owner_signs_in_as_well": {wrong: 11, right: 3, want: 1},
+		"the_tenth_is_right":             {wrong: 9, right: 1, want: 0},
+		"and_then_a_tenth_that_is_right": {wrong: 11, right: 1, again: 9, want: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a := newAttacked(t, pwOptions{})
 			a.fail(t, "alice@home", tc.wrong)
 			a.waited(t, "alice@home")
-			for range 1 + tc.again {
+			signIn := func() {
+				t.Helper()
 				if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
 					t.Fatalf("the right password = %v", err)
 				}
+			}
+			for range tc.right {
+				signIn()
+			}
+			if tc.again > 0 {
+				a.fail(t, "alice@home", tc.again)
+				signIn()
 			}
 			a.pass(time.Hour)
 			if err := account.SweepFailures(t.Context(), a.svc); err != nil {
@@ -423,6 +440,9 @@ func TestAPersonHearsOfTheAttackThatGotIn(t *testing.T) {
 			}
 			if evs := eventsOf(a.events, account.EventPasswordAttacked); len(evs) != tc.want {
 				t.Errorf("the events are %+v, want %d", evs, tc.want)
+			}
+			if rec, found := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword); found {
+				t.Errorf("once told the record is %+v, want none", rec)
 			}
 			if page, err := a.svc.Activity(t.Context(), a.sessionPrincipal(t, a.alice, a.now()), account.ActivityFilter{}); err != nil || len(page.FailedTries) != 0 {
 				t.Errorf("her page counts %+v, %v; want no wrong ones after a right one", page.FailedTries, err)

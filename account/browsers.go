@@ -210,6 +210,9 @@ func newID() string {
 type tally struct {
 	ref     FailureRef
 	browser access.BrowserRef
+	// began is whether this try's own count put Unreported on the record: a tenth one,
+	// which was no attack should it be right.
+	began bool
 }
 
 // tallyOf is m's tally for res's attempt on the user whose ID is userID, or for
