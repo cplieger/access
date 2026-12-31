@@ -47,12 +47,16 @@ func TestReport(t *testing.T) {
 			if len(lines) != 1 || lines[0].Message != tc.want || lines[0].Level != slog.LevelInfo {
 				t.Fatalf("lines = %v, want one %s at INFO", lines, tc.want)
 			}
+			named := ""
 			lines[0].Attrs(func(a slog.Attr) bool {
-				if strings.Contains(a.Value.String(), "alice") {
-					t.Errorf("%s = %q names the person", a.Key, a.Value)
+				if a.Key == "username" {
+					named = a.Value.String()
 				}
 				return true
 			})
+			if named != "alice@home" {
+				t.Errorf("username = %q, want the account's", named)
+			}
 		})
 	}
 }

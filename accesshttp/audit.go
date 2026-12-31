@@ -84,7 +84,8 @@ func (h *Handler) emitSaid(c *call, e access.AuditEvent, logged string) {
 
 // abandoned logs a call whose visitor has gone once a credential may have been read.
 func (h *Handler) abandoned(c *call, err error) {
-	e := access.AuditEvent{UserID: cmp.Or(failreason.User(err), principalUser(c.p)), KeyID: c.p.KeyID}
+	e := access.AuditEvent{KeyID: c.p.KeyID}
+	e.UserID, e.Username = c.whom(err)
 	fill(c, &e)
 	authline.Abandoned(c.r.Context(), h.log(), c.desc.Name, &e)
 }
@@ -147,13 +148,21 @@ func refusalEvent(c *call, kind string, err error, e access.Error) access.AuditE
 	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
 		method, keyID = ice.Method, ice.KeyID
 	}
-	ev := access.AuditEvent{Kind: kind, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID}
-	if id := failreason.User(err); id != 0 {
-		ev.Username, ev.UserID = c.username, id
-	} else {
-		ev.UnknownName = c.username != ""
-	}
+	ev := access.AuditEvent{Kind: kind, Method: method, Reason: reason, SessionID: c.p.SessionID, KeyID: keyID}
+	ev.UserID, ev.Username = c.whom(err)
+	ev.UnknownName = c.username != "" && failreason.User(err) == 0
 	return ev
+}
+
+// whom is the account that err is about: the one whose name was typed, else the caller's.
+func (c *call) whom(err error) (id int64, name string) {
+	if id = failreason.User(err); id != 0 {
+		return id, c.username
+	}
+	if c.p.User == nil {
+		return 0, ""
+	}
+	return c.p.User.ID, c.p.User.Username
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,
@@ -170,11 +179,4 @@ func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) {
 // approval, signed in nowhere.
 func (h *Handler) auditWaiting(c *call, u *access.User) {
 	h.emit(c, access.AuditEvent{Kind: AuditWaiting, Username: u.Username, UserID: u.ID})
-}
-
-func principalUser(p access.Principal) int64 {
-	if p.User == nil {
-		return 0
-	}
-	return p.User.ID
 }

@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The lines in the log name the person
+
+Nothing breaks. `username` stands beside `user_id` in every line about an account that exists, and `by_username` beside `by_user_id` ([The lines in your app's log](log-lines.md)). `AuditEvent.Username` is set wherever `UserID` is. A name that somebody typed and that nobody has still stands nowhere.
+
 ## Two commands on the server for the way into the app
 
 Nothing breaks. `accessadmin.Config` has `AddProxy` and `ResetReach`, for `set-address <address> --proxy <proxy>` and the new command `reset-reach`. An app with the section `reachapi` of `storewire` gives `reach.AddProxy` and `reach.Reset` ([Commands on the server](server-commands.md)). Without them both answer `no_reach_settings`.
