@@ -61,13 +61,14 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	var (
-		open, owed, passkey bool
-		mode                SSOMode
+		open, passkey bool
+		past          setupPast
+		mode          SSOMode
 	)
 	offered := c.Secure && r.passkeyOffered(pageOrigin(c))
 	if err := s.view(ctx, func(tx Tx) error {
 		var needErr, keyErr, modeErr error
-		open, owed, needErr = s.setupNeeds(ctx, tx)
+		open, past, needErr = s.setupNeeds(ctx, tx)
 		mode, modeErr = storedMode(ctx, tx)
 		if offered && !open {
 			passkey, keyErr = tx.AnyPasskey(ctx, r.rpID(), mode)
@@ -76,7 +77,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: open, SetupTokenRequired: open && (owed || tokenAsked(ctx, r, c)), Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly}
+	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
@@ -253,20 +254,20 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 
 // setupChecks runs setup steps 1 to 3, the refusals that need neither a
 // hash nor a ceremony: the user count, the token when the rule asks for
-// one or tokenOwed does, then the username rule. It returns the hash of the token setup must
+// one or the store owes one (pastOf), then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	owed := false
+	var past setupPast
 	openErr := s.view(ctx, func(tx Tx) (err error) {
 		if err = s.requireToSetUp(ctx, tx); err == nil {
-			owed, err = tokenOwed(ctx, tx)
+			past, err = pastOf(ctx, tx)
 		}
 		return err
 	})
 	if openErr != nil {
 		return access.Hash{}, "", openErr
 	}
-	if owed || tokenAsked(ctx, r, c) {
+	if past.owed || tokenAsked(ctx, r, c) {
 		tokErr := s.view(ctx, func(tx Tx) error {
 			// Asked again beside the token: a setup that finished since has spent it.
 			if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
@@ -285,30 +286,37 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 	return spend, username, nil
 }
 
-// setupNeeds reports whether the app waits to be set up, and then whether its
-// store owes everybody the token.
-func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open, owed bool, err error) {
+// setupNeeds reports whether the app waits to be set up, and only then what its store
+// was before.
+func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open bool, past setupPast, err error) {
 	if open, err = s.toSetUp(ctx, tx); err == nil && open {
-		owed, err = tokenOwed(ctx, tx)
+		past, err = pastOf(ctx, tx)
 	}
-	return open, owed, err
+	return open, past, err
 }
 
-// tokenOwed reports whether a store nobody has set up asks everybody for a
-// token: it holds the users of a backup, whose rows the owner may get, or its
-// first log entry says that the accounts were reset on the server or came from a
-// backup, which may have brought no user and other data. A log whose first entry
-// was pruned may have said so.
-func tokenOwed(ctx context.Context, tx Tx) (bool, error) {
+// setupPast is what the store of an app nobody has set up was before: restored
+// from a backup, and whether it asks everybody for a setup token.
+type setupPast struct{ restored, owed bool }
+
+// pastOf reads it. A store asks everybody for a token when it holds the users of a
+// backup, whose rows the owner may get, or when its first log entry says that the
+// accounts were reset on the server or came from a backup, which may have brought
+// no user and other data. A log whose first entry was pruned may have said so.
+func pastOf(ctx context.Context, tx Tx) (setupPast, error) {
 	if users, err := holdsUsers(ctx, tx); err != nil || users {
-		return users, err
+		return setupPast{restored: users, owed: users}, err
 	}
 	first, err := tx.ListLog(ctx, LogRange{BeforeSeq: 2, Limit: 1})
-	if err != nil || len(first) == 1 {
-		return len(first) == 1 && (first[0].Event.Kind == EventAccountsReset || first[0].Event.Kind == EventAccountsRestored), err
+	if err != nil {
+		return setupPast{}, err
+	}
+	if len(first) == 1 {
+		restored := first[0].Event.Kind == EventAccountsRestored
+		return setupPast{restored: restored, owed: restored || first[0].Event.Kind == EventAccountsReset}, nil
 	}
 	head, err := tx.LogHead(ctx)
-	return head.Seq != 0, err
+	return setupPast{owed: head.Seq != 0}, err
 }
 
 // tokenAsked reports whether r's setup rule asks c for a setup token: always
@@ -365,7 +373,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 		return err
 	}
 	if spend.IsZero() {
-		if owed, err := tokenOwed(ctx, tx); err != nil || owed {
+		if past, err := pastOf(ctx, tx); err != nil || past.owed {
 			return cmp.Or(err, refuse(ErrSetupTokenRequired))
 		}
 	}

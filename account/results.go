@@ -83,6 +83,10 @@ type State struct {
 	// registration.
 	Registration  RegistrationMode
 	SetupRequired bool
+	// Restored is, while SetupRequired, whether the accounts came from a backup:
+	// everybody in it is off, and whoever sets the app up under an address of it
+	// gets what belongs to that person.
+	Restored bool
 	// Passkeys is whether they are offered and admitted over the request's
 	// transport, from a page the relying party accepts.
 	Passkeys bool

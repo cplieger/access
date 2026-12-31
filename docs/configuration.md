@@ -384,7 +384,7 @@ A full table, but the one of shown secrets, refuses a newcomer with a `*ratelimi
 
 A step that spends something single-use and then needs a place holds that place first: step 1 with a temporary password holds its ticket's place, and `PasskeyRegisterBegin` holds its ceremony's place and checks the origin before it reads the proof. So a refusal spends nothing: the temporary password stays live, and the same code or step-up ceremony proves again once a place frees. A step that replaces its own ticket (the recovery code's step, and `SetCredentialPassword` under `RequireSecondFactor`) takes that ticket's place, so a full table never refuses it.
 
-Before an app saves `RequireSecondFactor` on, it calls `Service.CheckSecondFactorReady(ctx, c, p)`, which answers `ErrEnableWithoutSecondFactor` (matching `ErrSecondFactorRequired`) unless `p` is a full session on a secure request whose user holds a usable TOTP or a usable passkey; a dormant record counts for nothing. A session without a recent full sign-in, one stepped up by a code alone included, gets `access.ErrRecentAuthRequired` with the reason `full_sign_in` first.
+Before an app saves `RequireSecondFactor` on, it calls `Service.CheckSecondFactorReady(ctx, tx, p)` inside that write, which answers `ErrEnableWithoutSecondFactor` (matching `ErrSecondFactorRequired`) unless `p` is a full session on a secure request whose user holds a usable TOTP or a usable passkey; a dormant record counts for nothing. A session without a recent full sign-in, one stepped up by a code alone included, gets `access.ErrRecentAuthRequired` with the reason `full_sign_in` first.
 
 `Service.SecurityLog` returns `account.DefaultLogPage` (50) entries when `LogFilter.Limit` is zero, and at most `account.MaxLogPage` (500). [The security log](security-log.md) explains the classes, the caps and reading the log.
 
@@ -554,6 +554,8 @@ rules.SetupTokenRequired = locality.TokenRequired
 `TokenRequired` asks for a token unless `Local` holds and the request's `Host`, with its port removed, lower-cased and one trailing dot dropped, is an IP literal with no zone or `localhost`, and `Copy` answers false. The `Host` rule refuses DNS rebinding, where a page rebinds its own name to your server and sends that name from a local peer.
 
 `Copy` is what your app knows of itself: that it holds nothing a person made and has found a copy of an older one, which holds people and their data. What your app writes at its start, such as first settings, does not count. It is asked last, only of a client the rule would let in, and each time. Answer true when you cannot tell, as after a failed read. Leave it nil when your app looks for no copy.
+
+`State`'s `Restored`, `restored` on the wire, says that the accounts came from a backup and nobody has set the app up since. Show it: "The backup is back. Set up your sign-in again, with the address you had." Whoever takes that address gets what belongs to it.
 
 `State`'s `SetupTokenRequired`, `setup_token_required` on the wire, says whether the client that asks will need the token, so the page shows the field only then. The answer can change, as when a copy is found: on `auth_setup_token_required`, read the state again, show the field and the command, and begin the setup anew with the token.
 
