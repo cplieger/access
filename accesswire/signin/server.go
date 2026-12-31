@@ -91,7 +91,7 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	rules, err := s.rulesOf(st.Value, factors.Value, provider)
+	rules, err := s.rulesOf(st.Value, factors.Value, calls{s, accounts}.counting(provider))
 	if err != nil {
 		return account.RulesImpact{}, err
 	}

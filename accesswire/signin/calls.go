@@ -210,7 +210,7 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if provider.Enabled {
 		f.Warn(CodeProviderReturn)
 	}
-	rules, err := c.set.rulesOf(now, factors.Value, provider)
+	rules, err := c.set.rulesOf(now, factors.Value, c.counting(provider))
 	if err != nil {
 		return nil //nolint:nilerr // the section's own check has refused it at the field
 	}
@@ -249,7 +249,7 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if err != nil {
 		return err
 	}
-	rules, err := c.set.rulesOf(address, now, provider)
+	rules, err := c.set.rulesOf(address, now, c.counting(provider))
 	if err != nil {
 		return err
 	}

@@ -133,6 +133,8 @@ func (cfg *Config) checkCallback() error {
 	switch {
 	case !strings.HasPrefix(cfg.Callback, "/"):
 		return errors.New("signin: Config.Callback is no path that begins with /")
+	case cfg.Sealer == nil:
+		return errors.New("signin: Config.Callback needs a Sealer")
 	case !reflect.ValueOf(r.OIDC).IsZero() || r.OIDCAdmission.Claim != "" || r.Provisioning.Enabled || r.Provisioning.SyncRights:
 		return errors.New("signin: Config.Rules has OIDC, OIDCAdmission or Provisioning, which follow from the settings where there is a Config.Callback")
 	}

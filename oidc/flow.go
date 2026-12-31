@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jws"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
 	"golang.org/x/oauth2"
 )
@@ -268,7 +269,7 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if cb.Code == "" {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: no code", access.ErrOIDCExchange)
 	}
-	tok, inBody, err := p.exchange(ctx, st, cb.Code)
+	tok, inBody, err := p.exchange(ctx, st, cb.Code, p.cfg.ClientSecret)
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
@@ -299,9 +300,9 @@ var codeSpent = []string{codeInvalidGrant, codeDenied, codeInvalidScope, codeNot
 // answers an error that may be about that, in the body, as inBody says. x/oauth2
 // tries the second way after any error, which spends the code twice and hides what
 // the first answer said.
-func (p *Provider) exchange(ctx context.Context, st *flowState, code string) (tok *oauth2.Token, inBody bool, err error) {
+func (p *Provider) exchange(ctx context.Context, st *flowState, code string, secret masked.Secret) (tok *oauth2.Token, inBody bool, err error) {
 	oc := p.oauth2Config()
-	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
+	oc.ClientSecret = secret.Reveal()
 	// A 307 or 308 would resend the code, verifier and secret
 	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
 	client := discovery.NoRedirect(p.cfg.HTTPClient)

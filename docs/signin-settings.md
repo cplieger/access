@@ -181,7 +181,7 @@ An app that names `Config.Callback` gets the section `provider`: an owner sets u
 | --- | --- |
 | `works` | It was reached and knows the client and the secret |
 | `client_unclear` | It was reached and does not say. One sign-in will |
-| `client_refused` | It knows no such client, or another secret |
+| `client_refused` | It knows no such client, or another secret, or it is Authentik and the return address is not entered there |
 | `unreachable` | Nothing answers there, or where it takes codes, or with a fault |
 | `secret_lost` | The saved secret does not open any more, and none was typed |
 | `certificate` | Its certificate is not trusted |

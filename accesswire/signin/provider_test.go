@@ -193,6 +193,57 @@ func TestALoginServiceIsAskedAgain(t *testing.T) {
 	w.shows(t, "Authentik", "")
 }
 
+// A save ends the wait too, also one that changes nothing but the time of it.
+func TestASaveAsksTheLoginServiceAgain(t *testing.T) {
+	w, f := setUp(t, at(home), func(s *signin.Set) { s.RetryAfter(time.Hour) }), newFront(t, accesstest.IdPOptions{})
+	f.fault.Store(http.StatusServiceUnavailable)
+	w.saveProvider(t, authentik(f.URL), "")
+	w.set.FailingFor(t, time.Minute)
+	f.fault.Store(0)
+	if got := w.saveProvider(t, authentik(f.URL), ""); got.code != http.StatusOK {
+		t.Fatalf("the same once more = %d %s", got.code, got.raw)
+	}
+	w.shows(t, "Authentik", "")
+}
+
+// An app that stops while it asks says nothing of the login service.
+func TestAnAppThatStopsWhileItAsks(t *testing.T) {
+	w := setUp(t, at(home))
+	asked := make(chan struct{}, 9)
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	if got := w.saveProvider(t, authentik(slow.URL), ""); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %s", got.code, got.raw)
+	}
+	<-asked
+	if w.stop(); w.set.Fails() {
+		t.Error("the login service counts as one that cannot be reached")
+	}
+}
+
+// A right that an update of the app took away gives nobody anything, and keeps no other
+// page from being saved.
+func TestARightTheAppHasNoLonger(t *testing.T) {
+	w := setUp(t, at(home))
+	w.put(t, "provider", `{"enabled":true,"issuer":"https://login.example.org","client_id":"c","name":"Authentik","groups_claim":"groups","new_accounts":true,"rights":["export"],"group_rights":[{"group":"a","rights":["export","settings"]}]}`)
+	if got, _ := w.save(t, at(home), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": true, "refuse_breached": false}); got.code != http.StatusOK {
+		t.Errorf("a save of the factors = %d %s", got.code, got.raw)
+	}
+	if got, _ := w.save(t, at(moved), "/address", names(moved, home)); got.code != http.StatusOK {
+		t.Errorf("a save of the address = %d %s", got.code, got.raw)
+	}
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, home); err != nil {
+		t.Errorf("SetAddress = %v", err)
+	}
+	value := w.send(t, "owner", at(home), http.MethodGet, "/provider", "", nil).body["value"].(map[string]any)
+	if got := w.saveProvider(t, with(value, map[string]any{"rights": []string{"export", "settings"}}), ""); got.says() != "value.rights[0]=enum" {
+		t.Errorf("a save of it with another right = %d %s", got.code, got.says())
+	}
+}
+
 // through is a whole sign-in through idp: the app sends the browser there, it comes back,
 // and during runs in between.
 func (w *world) through(t *testing.T, idp *accesstest.IdP, during func()) (account.OIDCOutcome, error) {
@@ -530,5 +581,8 @@ func TestALoginServiceForOnePerson(t *testing.T) {
 		if _, err := signin.New(cfg); err == nil {
 			t.Errorf("%s was taken", what)
 		}
+	}
+	if _, err := signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Callback: "/callback"}); err == nil {
+		t.Error("an app without a Sealer was taken")
 	}
 }

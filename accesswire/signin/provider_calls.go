@@ -70,9 +70,7 @@ func (c calls) provider(ctx context.Context, q sqlitestore.Queryer, f *settingsa
 			f.Refuse("enabled", CodeProviderNoAddress, "enabled")
 			return nil
 		}
-		if !c.rightsFit(f, now) {
-			return nil
-		}
+		c.rightsFit(f, now)
 	}
 	return c.providerTakes(ctx, tx, f, address, now)
 }
@@ -83,7 +81,7 @@ func (c calls) providerTakes(ctx context.Context, tx *sqlitestore.Tx, f *setting
 	if err != nil {
 		return err
 	}
-	rules, err := c.set.rulesOf(address, factors.Value, now)
+	rules, err := c.set.rulesOf(address, factors.Value, c.counting(now))
 	if err != nil {
 		return err
 	}
@@ -116,25 +114,40 @@ func (r *refusal) RefuseRange(string, errcode.Range, ...string) { *r = true }
 
 // rightsFit refuses a right the app does not have, and accounts that could do
 // nothing.
-func (c calls) rightsFit(f *settingsapi.Findings, v *Provider) bool {
-	fit, has := true, c.accounts.Rights()
-	known := func(list, dependsOn string, all RightNames) {
+func (c calls) rightsFit(f *settingsapi.Findings, v *Provider) {
+	unknown := func(list, dependsOn string, all RightNames) {
 		for i, name := range all {
-			if !slices.ContainsFunc(has, func(r account.Right) bool { return r.Name == string(name) }) {
+			if !c.has(name) {
 				f.Refuse(entry(list, i), errcode.FieldEnum, dependsOn)
-				fit = false
 			}
 		}
 	}
-	known("rights", "rights", v.Rights)
+	unknown("rights", "rights", v.Rights)
 	for i, g := range v.GroupRights {
-		known(entry("group_rights", i)+".rights", "group_rights", g.Rights)
+		unknown(entry("group_rights", i)+".rights", "group_rights", g.Rights)
 	}
-	if v.NewAccounts && len(v.Rights) == 0 && len(has) > 0 {
+	if v.NewAccounts && len(v.Rights) == 0 && len(c.accounts.Rights()) > 0 {
 		f.Refuse("rights", errcode.FieldRequired, "rights", "new_accounts", "enabled")
-		fit = false
 	}
-	return fit
+}
+
+func (c calls) has(name RightName) bool {
+	return slices.ContainsFunc(c.accounts.Rights(), func(r account.Right) bool { return r.Name == string(name) })
+}
+
+// counting is v without the rights that an update of the app took away. They give
+// nobody anything, and a save of the address or the factors is not refused for them.
+func (c calls) counting(v *Provider) *Provider {
+	known := func(all RightNames) RightNames {
+		return slices.DeleteFunc(slices.Clone(all), func(n RightName) bool { return !c.has(n) })
+	}
+	out := *v
+	out.Rights, out.GroupRights = known(v.Rights), slices.Clone(v.GroupRights)
+	for i := range out.GroupRights {
+		out.GroupRights[i].Rights = known(out.GroupRights[i].Rights)
+	}
+	out.NewAccounts = v.NewAccounts && (len(out.Rights) > 0 || len(c.accounts.Rights()) == 0)
+	return &out
 }
 
 // providerRow is the row of the section, for an app of many people or of one.
@@ -226,7 +239,7 @@ func (o ProviderOutcome) help() string {
 	case ProviderUnclear:
 		return "The login service answers, and does not say whether it knows this app. Sign in through it once to be sure."
 	case ProviderClientRefused:
-		return "The login service does not know this client ID, or the secret is another. Copy both from its page for this app once more."
+		return "The login service refuses this app: the client ID or the secret is another, or the return address is not entered there. Compare all three with its page for this app."
 	case ProviderUnreachable:
 		return "Nothing answers at this address, or it answers with a fault. Check the address, and whether the app can reach it from where it runs."
 	case ProviderCertificate:

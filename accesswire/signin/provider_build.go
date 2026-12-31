@@ -194,10 +194,9 @@ func (l *loginService) goBy(w *wantedProvider) {
 	if w == nil {
 		l.built.Store(nil) // switched on again, it is asked anew
 	}
-	if was := l.wanted.Swap(w); w != nil && was != nil && was.key == w.key && was.cannot == w.cannot {
-		return
+	if l.wanted.Swap(w) != w { // a save, also one of the same values
+		l.again()
 	}
-	l.again()
 }
 
 // again ends a wait before the next try.
@@ -256,6 +255,9 @@ func (l *loginService) build(ctx context.Context, s *Set, w *wantedProvider) boo
 				s.log().Info("access.oidc.provider_reached", "issuer", w.key.issuer, "since", f.since)
 			}
 			return true
+		}
+		if ctx.Err() != nil {
+			return false // the app stops
 		}
 		reason = outcomeOf(err)
 	}

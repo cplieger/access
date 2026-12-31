@@ -27,6 +27,9 @@ func (s *Set) Lag(stop func(), db *sqlitestore.DB, do func()) {
 // RetryAfter is the wait after a first try that failed, for a Set that is not open yet.
 func (s *Set) RetryAfter(d time.Duration) { s.login.first = d }
 
+// Fails reports whether a try to reach the login service has failed.
+func (s *Set) Fails() bool { return s.login.failing.Load() != nil }
+
 // FailingFor makes the login service one that has been away for d, once a try has
 // failed.
 func (s *Set) FailingFor(t *testing.T, d time.Duration) {

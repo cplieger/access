@@ -24,6 +24,8 @@ func TestCheckClient(t *testing.T) {
 		"another_secret":             {nil, "wrong", oidc.ClientRefused},
 		"unauthorized_client":        {answers401(`{"error":"unauthorized_client"}`), "x", oidc.ClientRefused},
 		"a_client_without_the_grant": {answersWith(http.StatusBadRequest, `{"error":"unauthorized_client"}`), "x", oidc.ClientUnclear},
+		"the_code_before_the_secret": {answersWith(http.StatusBadRequest, `{"error":"invalid_grant"}`), "x", oidc.ClientUnclear},
+		"no_secret":                  {answersWith(http.StatusBadRequest, `{"error":"invalid_grant"}`), "", oidc.ClientKnown},
 		"only_a_status":              {answers401(`no`), "x", oidc.ClientUnclear},
 		"it_fails":                   {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, "x", oidc.ClientUnreached},
 		"nobody_there":               {nil, "x", oidc.ClientUnreached},
