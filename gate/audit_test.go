@@ -87,6 +87,7 @@ func TestAudit(t *testing.T) {
 		{name: "none_mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}},
 		{name: "none_no_credential", path: "/sess", creds: []cred{noCred}},
 		{name: "none_store_down", path: "/sess", creds: []cred{withAgent("down")}},
+		{name: "none_https_required", path: "/sess", creds: []cred{withAgent("clear")}},
 		{name: "none_unmapped", path: "/sess", creds: []cred{withAgent("boom")}},
 		{name: "none_admitted", path: "/sess", creds: []cred{sessionCred}},
 		{name: "none_public", path: "/pub", creds: []cred{unknownKey}},

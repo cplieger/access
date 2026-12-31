@@ -75,7 +75,7 @@ func checkRoute(authn *access.Authenticator, rt *Route) []error {
 		bad("method %q is not GET, POST, PUT, PATCH or DELETE", rt.Method)
 	}
 	if !validPath(rt.Path) {
-		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
+		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode, holds a space or a letter outside ASCII, or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
 	}
 	switch rt.Class {
 	case Public:

@@ -14,8 +14,8 @@ A 401 now says one thing alone: the session or the API key of this request is mi
 | `auth_ceremony_invalid` | 401 | 400 |
 
 1. **Read the code and not the status** where your page or script tells these answers apart. The codes, their reasons and their sentences are the same.
-2. **A credential that your own `access.Config.Verifier` refuses** gets 401 `auth_required`, where it had `auth_invalid_credentials`. The gate's event has the reason `credential_invalid` as before.
-3. **Count 403 at your reverse proxy** if you have a rule there that blocks an address after failed sign-ins by their status. access has limits of its own ([Rate limits](configuration.md#rate-limiter)), and a line for each failure in its log.
+2. **A credential that your own `access.Config.Verifier` refuses** gets 401 `auth_required`, where it had `auth_invalid_credentials`, and so does the session of a disabled person. A refused API key keeps `auth_key_invalid`. The gate's event has the same reasons as before.
+3. **Change a rule at your reverse proxy** that blocks an address after some 401 answers. Let it count the 403 answers to `POST` under `{Prefix}/login/` alone, because a 403 anywhere else is an ordinary refusal. A rule on the log is better: `auth.sign_in.refused` has the address ([Log lines](log-lines.md)). access also has [limits of its own](configuration.md#rate-limiter).
 
 ## A browser's origin has the shared type
 
@@ -25,9 +25,9 @@ access had a type of its own for an origin, such as `https://notes.example.org`.
 2. **A refused text is a `*urlform.OriginError`,** whose `Reason` is one of `malformed`, `trailing_dot`, `empty_label` and `non_ascii`, as before. `access.OriginError` stays for an origin at which no passkey works, with its five reasons.
 3. **`webauthn.OriginsError.Err` is an `error`,** one of these two.
 
-An IPv6 address in another spelling, such as `[0:0:0:0:0:0:0:1]`, is rewritten where it was refused.
+An IPv6 address in another spelling, such as `[0:0:0:0:0:0:0:1]`, is rewritten where it was refused. A row of `gate` whose path has a letter outside ASCII writes it as `%C3%BC`, and `gate.New` says so.
 
-In the log, a panic that access caught has its stack in `stack`, with files and lines, where it had function names in `frames`. A line that would come with every request is held back for a minute by itself now, and no longer together with others.
+In the log, a panic that access caught has its stack in `stack`, each function with its file and line. It was in `frames`, with the functions alone, so a search of yours for `frames` takes the new name. A line that would come with every request is held back for a minute by itself now, and no longer together with others.
 
 ## Where a request comes from, read by one function
 

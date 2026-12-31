@@ -84,7 +84,13 @@ func Answer(r *http.Request, log *slog.Logger, tree, route string, err error) Re
 	}
 	rf := Refusal{Error: e}
 	ice, refused := errors.AsType[*access.InvalidCredentialError](err)
-	if !refused && e.Code != access.CodeSessionExpired {
+	switch e.Code {
+	case access.CodeSessionExpired, access.CodeKeyInvalid:
+	case access.CodeAuthRequired:
+		if !refused { // no credential
+			return rf
+		}
+	default:
 		return rf
 	}
 	rf.Audit = true
