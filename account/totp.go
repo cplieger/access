@@ -296,7 +296,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.
 		return refuse(ErrSecondFactorProofRequired) // usable since the pre-check, which took no proof
 	}
 	if usable {
-		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
+		if guardErr := guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
 			return guardErr
 		}
 		if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
@@ -332,7 +332,7 @@ func (s *Service) totpRemovalProof(ctx context.Context, r opRules, c Client, p a
 	if !usable {
 		return proven{}, s.recentAuth(r, p)
 	}
-	if err := s.view(ctx, func(tx Tx) error { return s.guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
+	if err := s.view(ctx, func(tx Tx) error { return guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
 		return proven{}, err
 	}
 	return s.verifyProof(ctx, r, c, p, u, proof)

@@ -61,7 +61,7 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, a Actor, userI
 	if delErr := s.deleteSecondFactorIn(ctx, tx, target); delErr != nil {
 		return delErr
 	}
-	if leftErr := s.enrolmentLeftIn(ctx, tx, r, target); leftErr != nil {
+	if leftErr := enrolmentLeftIn(ctx, tx, r, target); leftErr != nil {
 		return leftErr
 	}
 	endRecoveries(target)
@@ -84,12 +84,12 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, a Actor, userI
 // and no second factor left, under breakGlassRuleIn: the next password
 // sign-in would have to bind one. A password the SSO mode rests counts too,
 // since a later change of the mode wakes it.
-func (s *Service) enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+func enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	r, err := breakGlassRuleIn(ctx, tx, r)
 	if err != nil || !r.RequireSecondFactor || u.PasswordHash.IsZero() {
 		return err
 	}
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held {
 		return err
 	}
