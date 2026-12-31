@@ -41,7 +41,9 @@ type Config struct {
 	// access.ErrAuthBackend; no rule is taken as unset for it.
 	Rules func(ctx context.Context, tx Tx) (Rules, error)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
-	// New refuses a half-set value.
+	// New refuses a half-set value. Whoever has an authenticator app stored is asked
+	// for it all the same, and no code passes: an app that takes them out for good
+	// sets Rules.DisableTOTP.
 	TOTP TOTPConfig
 	// FirstOwner, when set, runs inside the write that creates the first
 	// owner. New refuses one whose OwnerCodes holds a code outside errcode's
@@ -96,24 +98,31 @@ type Config struct {
 	LogMaxSessions int
 }
 
-// TOTPConfig wires TOTP. A set value needs both fields.
+// TOTPConfig wires TOTP. A set value needs an Issuer, and a Sealer or Away.
 type TOTPConfig struct {
 	// Sealer seals each TOTP secret at rest; keep its ring for the store's
 	// lifetime, since a record no key opens cannot verify a code.
 	Sealer *access.Sealer
+	// Away says, in place of a Sealer, that its key is missing for this run. The
+	// authenticator apps people have are asked for as ever, and each code is
+	// ErrSecondFactorUnavailable. Nobody can set up another one (ErrTOTPDisabled),
+	// since the next start could not open it.
+	Away bool
 	// Issuer names the app in an authenticator, the otpauth label's
 	// prefix; it holds no colon, the Key Uri Format's label separator.
 	Issuer string
 }
 
-// validate refuses a set value missing a field, a zero Sealer and an
-// Issuer holding a colon.
+// validate refuses a set value missing a field, a zero Sealer, one beside Away and
+// an Issuer holding a colon.
 func (t TOTPConfig) validate() error {
 	switch {
 	case t == TOTPConfig{}:
 		return nil
-	case t.Sealer.IsZero():
-		return errors.New("account: Config.TOTP.Sealer is nil or holds no key; leave Config.TOTP zero to wire no TOTP")
+	case t.Away && t.Sealer != nil:
+		return errors.New("account: Config.TOTP.Away has a Sealer beside it; its key is missing, or it is not")
+	case !t.Away && t.Sealer.IsZero():
+		return errors.New("account: Config.TOTP.Sealer is nil or holds no key; set Away while its key is missing, and leave Config.TOTP zero to wire no TOTP")
 	case t.Issuer == "":
 		return errors.New("account: Config.TOTP.Issuer is empty; leave Config.TOTP zero to wire no TOTP")
 	case strings.Contains(t.Issuer, ":"):

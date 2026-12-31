@@ -201,7 +201,7 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 // session, while u holds a second factor, and answers what it proved for the
 // finish to check again; it is nil and nil otherwise, any proof sent unread.
 func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (*heldProof, error) {
-	held, err := read(ctx, s, func(tx Tx) (bool, error) { return s.secondFactorHeld(ctx, tx, r, u) })
+	held, err := read(ctx, s, func(tx Tx) (bool, error) { return secondFactorHeld(ctx, tx, r, u) })
 	if err != nil {
 		return nil, err
 	}
@@ -292,11 +292,11 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
 		return nil, ownErr
 	}
-	heldNow, err := s.secondFactorHeld(ctx, tx, r, u)
+	heldNow, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !heldNow {
 		return u, err
 	}
-	if standErr := s.proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
+	if standErr := proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
 		return nil, standErr
 	}
 	return u, nil
@@ -309,7 +309,7 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 // TOTP record the code matched, by its CreatedAt, still u's while TOTP is
 // on. A nil proof, or one that no longer stands, is
 // ErrSecondFactorProofRequired.
-func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error {
+func proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error {
 	switch {
 	case proof == nil:
 		return refuse(ErrSecondFactorProofRequired)
@@ -322,7 +322,7 @@ func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access
 			return refuse(ErrSecondFactorProofRequired)
 		}
 		return err
-	case !s.totpOn(r):
+	case !totpOn(r):
 		return refuse(ErrSecondFactorProofRequired)
 	}
 	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
@@ -546,7 +546,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 		if guardErr := s.removalGuards(ctx, tx, r, u, gone); guardErr != nil {
 			return false, guardErr
 		}
-		return s.secondFactorHeld(ctx, tx, r, u)
+		return secondFactorHeld(ctx, tx, r, u)
 	})
 	if err != nil {
 		return err
@@ -581,7 +581,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, p acce
 	if guardErr := s.removalGuards(ctx, tx, r, cur, gone); guardErr != nil {
 		return guardErr
 	}
-	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, cur); heldErr != nil || heldNow && !held {
+	if heldNow, heldErr := secondFactorHeld(ctx, tx, r, cur); heldErr != nil || heldNow && !held {
 		return cmp.Or(heldErr, refuse(ErrSecondFactorProofRequired))
 	}
 	if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
@@ -606,7 +606,7 @@ func (s *Service) removalGuards(ctx context.Context, tx Tx, r opRules, u *access
 	if err := s.guardLastMethod(ctx, tx, r, u, gone); err != nil {
 		return err
 	}
-	return s.guardSecondFactor(ctx, tx, r, u, gone)
+	return guardSecondFactor(ctx, tx, r, u, gone)
 }
 
 // WebAuthnSignals returns the Signal API payloads (WebAuthn L3 §5.1.10)

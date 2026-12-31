@@ -50,7 +50,7 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	case proof.IsZero():
 		return proven{}, ErrSecondFactorProofRequired
 	case proof.code != "":
-		if !s.totpOn(r) {
+		if !totpOn(r) {
 			return proven{}, ErrTOTPDisabled
 		}
 		return s.verifyCode(ctx, c, u, proof.code, fieldCode, ReasonCodeInvalid)
@@ -160,9 +160,9 @@ func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal,
 
 // heldWithout is secondFactorHeld once gone is gone: a TOTP that is no
 // longer read, or one passkey fewer.
-func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
+func heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
 	if gone.method != access.MethodTOTP {
-		if held, err := s.usableTOTP(ctx, tx, r, u); err != nil || held {
+		if held, err := usableTOTP(ctx, tx, r, u); err != nil || held {
 			return held, err
 		}
 	}
@@ -176,15 +176,15 @@ func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.U
 // guardSecondFactor is ErrLastSecondFactor's guard, inside tx: under
 // Rules.RequireSecondFactor, a removal of gone that leaves u, who holds a
 // second factor now, none is refused.
-func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error {
+func guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error {
 	if !r.RequireSecondFactor {
 		return nil
 	}
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !held {
 		return err
 	}
-	if kept, err := s.heldWithout(ctx, tx, r, u, gone); err != nil || kept {
+	if kept, err := heldWithout(ctx, tx, r, u, gone); err != nil || kept {
 		return err
 	}
 	return refuse(ErrLastSecondFactor)
@@ -194,7 +194,7 @@ func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *ac
 // last-method guard for a passkey, the second-factor guard and the
 // break-glass guard; a store error is returned as it is.
 func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
-	err := s.guardSecondFactor(ctx, tx, r, u, gone)
+	err := guardSecondFactor(ctx, tx, r, u, gone)
 	if err == nil {
 		err = s.guardBreakGlass(ctx, tx, r, u, gone.method)
 	}

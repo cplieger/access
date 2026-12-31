@@ -97,7 +97,7 @@ func (s *Service) stepUpPasswordIn(ctx context.Context, tx Tx, j *journal, r opR
 // code committed, or with none a refusal for u who holds one.
 func (s *Service) stepUpFactorIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, u *access.User, pr *proven) error {
 	if !pr.backs() {
-		return s.refuseHeld(ctx, tx, r, u)
+		return refuseHeld(ctx, tx, r, u)
 	}
 	reenabled, err := s.commitCode(ctx, tx, pr.check, pr.match)
 	if err == nil {
@@ -143,7 +143,7 @@ func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client
 	if r.passwordRests(u) {
 		return refuse(ErrPasswordOwnerOnly)
 	}
-	factor := func() error { return s.refuseHeld(ctx, tx, r, u) }
+	factor := func() error { return refuseHeld(ctx, tx, r, u) }
 	if withCode {
 		factor = func() error { return s.totpStepUp(ctx, tx, r, c, u) }
 	}
@@ -174,8 +174,8 @@ func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.U
 
 // refuseHeld is a refused ErrSecondFactorHeld, read through tx, for a user
 // holding a second factor: a password alone never steps them up.
-func (s *Service) refuseHeld(ctx context.Context, tx Tx, r opRules, u *access.User) error {
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+func refuseHeld(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	switch {
 	case err != nil:
 		return err

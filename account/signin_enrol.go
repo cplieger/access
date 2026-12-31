@@ -194,7 +194,7 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 	switch {
 	case err != nil:
 		return opRules{}, pending{}, release, err
-	case !s.totpOn(r):
+	case !s.totpNew(r):
 		return opRules{}, pending{}, release, ErrTOTPDisabled
 	case !awaits(&entry, found, NextEnrol, access.MethodTOTP):
 		return opRules{}, pending{}, release, access.ErrTokenInvalid

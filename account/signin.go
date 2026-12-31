@@ -93,13 +93,13 @@ func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == ni
 // r, holds a second factor: a usable TOTP record, or under
 // Rules.RequireSecondFactor a password and a usable passkey. Held means
 // usable, so a record totpOn turns off reads as absent.
-func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
-	return s.heldWithout(ctx, tx, r, u, credential{})
+func secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+	return heldWithout(ctx, tx, r, u, credential{})
 }
 
 // usableTOTP reports whether u holds a TOTP record that reads as present.
-func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
-	if !s.totpOn(r) {
+func usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+	if !totpOn(r) {
 		return false, nil
 	}
 	_, found, err := tx.TOTPByUserID(ctx, u.ID)
@@ -164,7 +164,7 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 }
 
 // appMethods is next's methods under the app's switches, one per method:
-// totp by totpOn, passkey by passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
+// totp by totpOn, and to enrol by totpNew, passkey by passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
 // usable passkey held; as an owner's set credential never, which would take
 // the break-glass path), and recovery_code when held and the enrolment it
 // leads to is not empty. Under the rule a set password must still enrol, so
@@ -178,7 +178,7 @@ func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.
 	rpID := r.rpID()
 	passkeys := offered && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
-	if s.totpOn(r) {
+	if s.totpNew(r) {
 		enrol = append(enrol, access.MethodTOTP)
 	}
 	if passkeys {
@@ -190,7 +190,7 @@ func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.
 	case NextSetCredential:
 		return settable(r.Rules, u, len(enrol) > 0, passkeys), nil
 	default:
-		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
+		return secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 	}
 }
 
@@ -214,9 +214,9 @@ func settable(r Rules, u *access.User, canEnrol, passkeys bool) []access.Method 
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable
 // passkey while passkeys are allowed, and a recovery code held while the
 // enrolment it leads to is not empty.
-func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) {
+func secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) {
 	var set []access.Method
-	held, err := s.usableTOTP(ctx, tx, r, u)
+	held, err := usableTOTP(ctx, tx, r, u)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 // offers a second step there, a saved recovery code included. It decides
 // the branch only: ticketMethods can still refuse the offer.
 func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) {
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held || !r.RequireSecondFactor {
 		return held, err
 	}

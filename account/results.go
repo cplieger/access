@@ -103,7 +103,8 @@ type State struct {
 	SetupTokenRequired bool
 	// Secure is the request's Client.Secure.
 	Secure bool
-	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.
+	// TOTP is whether somebody can set up an authenticator app: wired, its key not
+	// Away, and Rules.DisableTOTP off.
 	TOTP bool
 }
 
@@ -261,8 +262,8 @@ type Methods struct {
 type TOTPState struct {
 	Since    time.Time // the record's CreatedAt; zero with none
 	Enrolled bool      // a record is stored
-	// Usable is a record that reads as present: TOTP wired and not turned
-	// off by Rules.DisableTOTP.
+	// Usable is whether its codes are taken: TOTP wired, its key not Away, and not
+	// turned off by Rules.DisableTOTP.
 	Usable bool
 	// Removable is whether RemoveTOTP would remove it: false with no
 	// record, and while the second-factor or the break-glass guard would
