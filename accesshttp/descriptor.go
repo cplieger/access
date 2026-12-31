@@ -465,7 +465,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonMethodLocked),
-	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeBreachCheckUnavailable).
+	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodePasswordOwnerOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeBreachCheckUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodePasswordRejected, slices.Concat(passwordReasons, []string{string(access.PasswordIsTemporary)})...),
 	"SetCredentialPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
@@ -482,7 +482,7 @@ var opAnswers = map[string]answers{
 	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly).
 		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
-	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly).
+	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodePasswordOwnerOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly).
 		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
@@ -521,7 +521,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeOriginRefused, originReasons...),
 	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeInvalidCredentials, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
 	"Logout":             none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
-	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
+	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodePasswordOwnerOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodePasswordRejected, passwordReasons...),
 	"AcceptInvitePasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
@@ -569,10 +569,10 @@ var opAnswers = map[string]answers{
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"UnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeLastMethod, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeSSOOnly).
+	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodePasswordOwnerOnly, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeSecondFactorRequired, ReasonSecondFactorHeld),
-	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable).
+	"SetPassword": none(access.CodeHTTPSRequired, access.CodePasswordOwnerOnly, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable).
 		with(access.CodeInvalidBody, ReasonCurrentPasswordRequired).
 		with(access.CodePasswordRejected, slices.Concat(passwordReasons, []string{string(access.PasswordUnchanged)})...).
 		with(access.CodeSessionExpired, ReasonSessionGone),

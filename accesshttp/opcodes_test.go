@@ -524,6 +524,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
+	modulePath + "/account.ErrPasswordOwnerOnly":         account.ErrPasswordOwnerOnly,
 	modulePath + "/account.ErrSSOOnly":                   account.ErrSSOOnly,
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,
 	modulePath + "/account.ErrNotAdmitted":               account.ErrNotAdmitted,

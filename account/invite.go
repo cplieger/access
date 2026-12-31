@@ -252,12 +252,15 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 }
 
 // inviteChecks is the acceptance's refusals before the limiter: liveInvite,
-// the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
+// Rules.OwnerPasswordsOnly, the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
 // mode. It returns the live invite and the draftOf that creates its account.
 func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) {
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
+	}
+	if r.OwnerPasswordsOnly {
+		return access.OneTimeToken{}, draftOf{}, ErrPasswordOwnerOnly
 	}
 	if pwErr := checkPassword(r, invite.Username, in.Password); pwErr != nil {
 		return access.OneTimeToken{}, draftOf{}, pwErr

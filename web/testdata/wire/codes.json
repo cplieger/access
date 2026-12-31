@@ -24,6 +24,7 @@
   "auth_key_label_taken",
   "auth_password_rejected",
   "auth_breach_check_unavailable",
+  "auth_password_owner_only",
   "auth_code_invalid",
   "auth_second_factor_required",
   "auth_second_factor_unavailable",

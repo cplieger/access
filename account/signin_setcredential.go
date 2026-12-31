@@ -12,8 +12,8 @@ import (
 )
 
 // setCredentialTicket is stepTicket for a NextSetCredential step: a live
-// NextSetCredential ticket, else access.ErrTokenInvalid. It always lists the
-// password; the passkey pair checks that a passkey is listed.
+// NextSetCredential ticket, else access.ErrTokenInvalid. Each step checks that
+// its own method is listed.
 func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
@@ -36,6 +36,9 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	defer release()
 	if err != nil {
 		return LoginResult{}, err
+	}
+	if r.passwordRests(&entry.user) || !slices.Contains(entry.ticket.methods, access.MethodPassword) {
+		return LoginResult{}, ErrPasswordOwnerOnly
 	}
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	var (
@@ -96,7 +99,7 @@ func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, e
 // no second factor ends, as access.ErrTokenInvalid, once the rules or the
 // user's credentials would ask for one, since the ticket is older than that.
 func (s *Service) setterIn(ctx context.Context, tx Tx, r opRules, entry *pending) (*access.User, error) {
-	u, err := s.ticketUserIn(ctx, tx, entry)
+	u, err := s.ticketUserIn(ctx, tx, &r.Rules, entry)
 	if err != nil || entry.ticket.proved || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}
@@ -238,7 +241,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	if err != nil {
 		return CredentialSet{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, entry, found, release, err := s.ceremonyTicket(ctx, ceremonyID, purposeSetPasskey)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r.Rules, ceremonyID, purposeSetPasskey)
 	defer release()
 	switch {
 	case err != nil:

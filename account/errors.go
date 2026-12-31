@@ -160,6 +160,9 @@ var (
 	ErrNotSingleUser = errors.New("account: the policy admits more than one account")
 	// ErrUnknownSSOMode is a mode outside the SSOMode constants.
 	ErrUnknownSSOMode = errors.New("account: unknown SSO mode")
+	// ErrPasswordOwnerOnly is a password operation of somebody who is no owner
+	// under Rules.OwnerPasswordsOnly. A sign-in answers ErrInvalidCredentials.
+	ErrPasswordOwnerOnly = errors.New("account: only an owner may use a password")
 	// ErrSSOOnly is a local-method operation the stored SSO mode forbids
 	// for the user.
 	ErrSSOOnly = errors.New("account: the identity provider is this account's only sign-in")

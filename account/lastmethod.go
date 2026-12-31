@@ -215,7 +215,7 @@ func (s *Service) availability(ctx context.Context, tx Tx, st methodState, u *ac
 		avail access.MethodAvailability
 		err   error
 	)
-	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && usable(access.MethodPassword) {
+	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && !st.rules.passwordRests(u) && usable(access.MethodPassword) {
 		var in browsers
 		if in, err = s.unlockedIn(ctx, tx, u, access.MethodPassword); err != nil {
 			return access.MethodAvailability{}, err
