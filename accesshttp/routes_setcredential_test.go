@@ -115,7 +115,9 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 			if c := w.Result().Cookies(); len(c) != 1 || c[0].Name != device {
 				t.Errorf("the replacement set cookies %v, want that of a known browser alone", c)
 			}
-			e.requireKnownBrowser(t, "alice@home", cookieNamed(w, device))
+			if list, err := accesstest.Direct(e.mem).BrowsersByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(list) != 1 {
+				t.Errorf("alice's browsers = %+v, %v; want the one she set it on", list, err)
+			}
 			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(ss) != 0 {
 				t.Errorf("alice holds %d sessions (%v), want none", len(ss), err)
 			}
