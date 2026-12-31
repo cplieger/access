@@ -443,13 +443,13 @@ const (
 // opens is left as is, one no key opens is logged at ERROR and counted in
 // unopenable, and one deleted meanwhile is skipped; none is counted twice.
 // It returns at the first store error with the counts so far, so a nil
-// error means the walk reached the last record. TOTP unwired is
+// error means the walk reached the last record. TOTP unwired, or its key Away, is
 // ErrTOTPDisabled.
 func (s *Service) ResealTOTP(ctx context.Context) (resealed, unopenable int, err error) {
 	if _, err := s.begin(); err != nil {
 		return 0, 0, err
 	}
-	if s.totp.Sealer == nil {
+	if s.totp.Away {
 		return 0, 0, ErrTOTPDisabled
 	}
 	var after int64

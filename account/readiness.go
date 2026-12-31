@@ -112,7 +112,7 @@ func (s *Service) MethodReadiness(_ context.Context) ([]MethodReady, error) {
 func (s *Service) methodStates(r opRules) []MethodReady {
 	causes := [len(readyMethods)]ReadyCause{}
 	switch {
-	case s.totp.Sealer == nil:
+	case s.totpUnwired:
 		causes[1] = CauseUnwired
 	case r.DisableTOTP:
 		causes[1] = CauseOff
