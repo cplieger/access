@@ -71,7 +71,7 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
 
-The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/main/storewire).
+The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/dev/storewire).
 
 ```json
 { "value": { "address": "https://notes.example.org", "aliases": ["https://notes.home.example"] } }
