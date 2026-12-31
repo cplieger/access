@@ -220,6 +220,7 @@ type userUpdate struct {
 	added, removed []string // rights
 	managingMoved  bool     // added or removed holds access.RightUsers
 	enabledMoved   bool
+	formerName     string // with renamed
 	renamed        bool
 	approved       bool // the enable approved a waiting registration
 	temporary      bool // the disable deleted a temporary password an admin gave
@@ -358,6 +359,7 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, erro
 		if !isAddress(*ch.Username) {
 			return false, refuse(&UsernameError{Reason: ReasonNotAnAddress})
 		}
+		res.formerName = target.Username
 		target.Username, target.ConfirmedAt = *ch.Username, time.Time{}
 	}
 	if reranked {
@@ -433,6 +435,7 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	disabled := res.enabledMoved && !res.user.Enabled
 	if res.renamed {
 		j.add(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor})
+		j.entries[len(j.entries)-1].FormerName = res.formerName
 	}
 	if len(res.added)+len(res.removed) != 0 {
 		ev := Event{Kind: EventRightsChanged, At: at, UserID: userID, Added: res.added, Removed: res.removed, Actor: actor}
@@ -589,6 +592,7 @@ func (s *Service) deleteUserIn(ctx context.Context, tx Tx, j *journal, ua *userA
 	if err != nil {
 		return err
 	}
+	j.names[target.ID] = target.Username
 	j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: target.ID, SessionIDs: sessions, Actor: actor})
 	s.addKeysRevoked(j, target.ID, keys, actor)
 	j.add(withdrawn...)

@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The security log says who it was
+
+1. **Show the names in your security log.** `username` in each entry and in its `actor` is what they were called when the entry was written, also for somebody who was renamed or deleted since ([Reading the log](security-log.md#reading-the-log)). In Go they are `LogEntry.Username` and `LogEntry.ActorUsername`. If your page looks the numbers up in the list of users, drop that. An entry about nobody has no name.
+2. **Say what a renamed account was called before.** At `user_renamed` there is `former_name`, in the security log and in a person's own log.
+3. **Your own log keeps the numbers.** No event of `OnEvent` carries a name.
+4. **A store of your own** keeps the three new fields of `LogEntry`: `Username`, `ActorUsername` and `FormerName`. Entries it holds from before have none, so show the number there.
+5. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
+
 ## A person reads what happened on their account
 
 1. **Add it to your account page,** below the browsers: `activity()` in the browser client, `Service.Activity` in Go ([A person's own log](security-log.md#a-persons-own-log)). If your app serves a person's entries itself, drop that. Mount `authActivity`, or leave it out with `Handler.Without`. In `accesswire` put its row, `auth.activity`, into `Mount` or `Skip`, or your app stops at the start.

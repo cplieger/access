@@ -567,12 +567,12 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 	}
 	want := LogActorView{
 		UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
-		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
+		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Username: e.ActorUsername,
 	}
 	if v.Seq != Number(int64(ev.Seq)) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
 		v.UserID != Number(ev.UserID) || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != Number(ev.KeyID) ||
 		v.PasskeyID != Number(ev.PasskeyID) || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) ||
-		v.Detail != e.Detail || v.Actor != want {
+		v.Detail != e.Detail || v.FormerName != e.FormerName || v.Username != e.Username || v.Actor != want {
 		t.Errorf("view %+v, want the entry %+v", v, *e)
 	}
 }

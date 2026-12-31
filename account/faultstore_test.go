@@ -553,7 +553,9 @@ type faultTx struct {
 }
 
 func (t *faultTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
-	t.s.read(ctx, t.update, "UserByID", "")
+	if err := t.s.refusableRead(ctx, t.update, "UserByID"); err != nil {
+		return nil, false, err
+	}
 	return t.inner.UserByID(ctx, id)
 }
 

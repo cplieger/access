@@ -43,6 +43,10 @@
           "optional": true
         },
         {
+          "name": "former_name",
+          "optional": true
+        },
+        {
           "name": "method",
           "values": [
             "password",
@@ -1392,6 +1396,10 @@
               "optional": true
             },
             {
+              "name": "username",
+              "optional": true
+            },
+            {
               "name": "user_id",
               "optional": true
             },
@@ -1400,6 +1408,14 @@
               "optional": true
             }
           ]
+        },
+        {
+          "name": "username",
+          "optional": true
+        },
+        {
+          "name": "former_name",
+          "optional": true
         },
         {
           "name": "seq"

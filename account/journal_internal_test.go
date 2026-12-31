@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/access"
 )
 
-// appendTx is a Tx that serves only AppendLog, numbering the entries, and
-// a PruneLog that removes nothing.
+// appendTx is a Tx that serves only AppendLog, numbering the entries, a
+// PruneLog that removes nothing, and a UserByID that knows nobody.
 type appendTx struct {
 	Tx
 	entries []LogEntry
@@ -21,6 +21,8 @@ func (t *appendTx) AppendLog(_ context.Context, e *LogEntry) error {
 	t.entries = append(t.entries, *e)
 	return nil
 }
+
+func (*appendTx) UserByID(context.Context, int64) (*access.User, bool, error) { return nil, false, nil }
 
 func (*appendTx) PruneLog(context.Context, LogPrune) (int, error) { return 0, nil }
 

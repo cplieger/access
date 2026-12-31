@@ -866,6 +866,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		t.Parallel()
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
+			"account.LogEntry.Username", "account.LogEntry.ActorUsername", "account.LogEntry.FormerName",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
 			"account.Event.Kind", "account.Event.Method", "account.Event.Added", "account.Event.Removed", "account.Event.SessionIDs",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
