@@ -16,13 +16,13 @@ const (
 	// they use the app, and askAgain how soon it is asked again after none.
 	askEvery = time.Hour
 	askAgain = 5 * time.Minute
-	// dayUnasked ends the sign-ins of somebody who cannot be asked about, since
-	// the provider last said that they are there (the standard's rule 2.5).
-	dayUnasked = 24 * time.Hour
-	// weekUnanswered is how long the provider may be away before nobody it sent
-	// stays signed in, and how long the API keys of somebody who cannot be asked
-	// about go on.
-	weekUnanswered = 7 * 24 * time.Hour
+	// weekUnsaid is how long somebody stays signed in about whom the provider says
+	// nothing: it is away, it cannot be asked, or its yes is not about this app (the
+	// standard's rule 2.5). Their API keys go on for as long.
+	weekUnsaid = 7 * 24 * time.Hour
+	// lately is how old a yes is at most that a refused key says something against,
+	// and how long ago somebody used the app whom an admin hears about.
+	lately = 24 * time.Hour
 	// nameless is how long the provider states no name of somebody before that
 	// means that they have gone: one that asks a directory states none while the
 	// directory is down.
@@ -37,7 +37,7 @@ const (
 // standing is what a ProviderCheck says at one moment.
 type standing struct {
 	next         time.Time   // when to look again
-	why          access.Away // of sessionsOver, empty for a day that ran out
+	why          access.Away // of sessionsOver, empty for a week that ran out
 	ask          bool        // the provider is to be asked now
 	sessionsOver bool        // the sign-ins that came through the provider end
 	keysOver     bool        // a managed account's API keys rest
@@ -52,19 +52,19 @@ func standingOf(p *ProviderCheck, now time.Time, asks, groupRule bool) standing 
 	var sessions, keys time.Time // zero for no end
 	switch usable := p.Key != "" && (p.KeyUntil.IsZero() || now.Before(p.KeyUntil)); {
 	case !asks:
-		sessions = p.GoodAt.Add(dayUnasked)
+		sessions = p.GoodAt.Add(weekUnsaid)
 	case !usable:
-		sessions, keys = p.GoodAt.Add(dayUnasked), laterOf(p.GoodAt, p.SilentSince).Add(weekUnanswered)
+		sessions, keys = p.GoodAt.Add(weekUnsaid), laterOf(p.GoodAt, p.SilentSince).Add(weekUnsaid)
 	default:
 		if !p.SilentSince.IsZero() {
-			sessions, keys, st.why = p.SilentSince.Add(weekUnanswered), p.SilentSince.Add(weekUnanswered), access.AwayUnreachable
+			sessions, keys, st.why = p.SilentSince.Add(weekUnsaid), p.SilentSince.Add(weekUnsaid), access.AwayUnreachable
 		}
 		at := p.nextQuestion(now)
 		st.ask = !now.Before(at)
 		st.next = earlierOf(st.next, at)
 	}
-	if day := p.SignedInAt.Add(dayUnasked); !groupRule && (sessions.IsZero() || day.Before(sessions)) {
-		sessions, st.why = day, ""
+	if week := p.SignedInAt.Add(weekUnsaid); !groupRule && (sessions.IsZero() || week.Before(sessions)) {
+		sessions, st.why = week, ""
 	}
 	for _, end := range []struct {
 		at   time.Time
@@ -383,7 +383,7 @@ func (s *Service) heardIn(ctx context.Context, tx Tx, j *journal, r opRules, u *
 		}
 		rec.NamelessSince = named
 	case wiring.OIDCRefused:
-		if q.first && now.Sub(rec.GoodAt) <= dayUnasked {
+		if q.first && now.Sub(rec.GoodAt) <= lately {
 			return rec.no(access.AwayRefused), nil
 		}
 		rec.Key = "" // it may have run out, or been taken for a stolen one
