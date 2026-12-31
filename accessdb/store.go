@@ -50,18 +50,6 @@ func SQL(t account.Tx) (*sqlitestore.Tx, bool) {
 	return own.Tx, true
 }
 
-// Sealed is how many values in the file only the app's key opens: the secrets of the
-// authenticator apps and the lasting keys of the login service. An app whose key file is
-// not there asks before it makes a new key, and makes none while this is not zero: the
-// old one may come back. A new key leaves the secrets as they are, so the old one still
-// opens them, beside the new one in the ring of an [access.Sealer]. A lasting key that
-// does not open goes when access would ask with it.
-func Sealed(ctx context.Context, q sqlitestore.Queryer) (int64, error) {
-	n, _, err := sqlitestore.One(ctx, q, scanInt, `select (select count(*) from access_totp where sealed <> '')
-		+ (select count(*) from access_provider_checks where sealed <> '')`)
-	return n, err
-}
-
 type tx struct{ *sqlitestore.Tx }
 
 var (
