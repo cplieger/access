@@ -92,7 +92,10 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
-	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }, Landed: func(context.Context) error { w.landed = append(w.landed, w.named[len(w.named)-1].Address); return w.stuck }}))
+	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }, Landed: func(context.Context) error {
+		w.landed = append(w.landed, w.named[len(w.named)-1].Address)
+		return w.stuck
+	}}))
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
