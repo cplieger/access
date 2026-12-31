@@ -121,6 +121,20 @@ func TestHowAnInviteIsOnItsWay(t *testing.T) {
 	}
 }
 
+// TestAnInviteThatWasNotMade costs nothing of the hour's share.
+func TestAnInviteThatWasNotMade(t *testing.T) {
+	t.Parallel()
+	w := newLinkWorld(t, linkRules())
+	for range 50 {
+		if _, err := w.invite(t, "alice@home", account.DeliverMail); !errors.Is(err, account.ErrUsernameTaken) {
+			t.Fatalf("an invite for a name that is taken = %v, want ErrUsernameTaken", err)
+		}
+	}
+	if _, err := w.invite(t, "newcomer@home", account.DeliverMail); err != nil {
+		t.Errorf("the invite after them = %v, want it sent", err)
+	}
+}
+
 // TestAnInviteThatCannotGo stores nothing: without mail, with a full queue, and over the
 // fifty an hour of one giver.
 func TestAnInviteThatCannotGo(t *testing.T) {
