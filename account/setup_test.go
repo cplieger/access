@@ -845,15 +845,15 @@ func TestSessionCapEvictsLeastRecent(t *testing.T) {
 	if len(evs) != 1 || evs[0].UserID != u.ID || len(evs[0].SessionIDs) != 1 || evs[0].SessionIDs[0] != ids[1] {
 		t.Errorf("events = %+v, want one EventSessionRevoked for %s", evs, ids[1])
 	}
-	unlimited := newFixture(t, options{})
-	w := mustUser(t, unlimited.mem, "carol@home", userRights)
-	for range 5 {
-		if _, err := account.MintSession(ctx, unlimited.svc, localClient, w.ID); err != nil {
+	unnamed := newFixture(t, options{})
+	w := mustUser(t, unnamed.mem, "carol@home", userRights)
+	for range 52 {
+		if _, err := account.MintSession(ctx, unnamed.svc, localClient, w.ID); err != nil {
 			t.Fatalf("MintSession: %v", err)
 		}
 	}
-	if n := len(sessionIDsOf(t, unlimited, w.ID)); n != 5 {
-		t.Errorf("sessions with MaxSessionsPerUser 0 = %d, want 5", n)
+	if n := len(sessionIDsOf(t, unnamed, w.ID)); n != 50 {
+		t.Errorf("sessions with MaxSessionsPerUser 0 = %d, want the standard's 50", n)
 	}
 }
 
