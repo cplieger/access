@@ -162,15 +162,15 @@ A disk can be late at one start, so an app makes no new key while something is s
 
 **Until the key is back:**
 
-- Passkeys, API keys and passwords without a second factor work as before.
+- Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
 - Whoever has an authenticator app signs in with a passkey, or with the password and their recovery code. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
-- The recovery code gives the old authenticator app up for good. A new one that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
+- A sign-in with the recovery code ends with a new authenticator app or a passkey, and gives the old app up for good. A new app that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
-- `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and every lock is gone for good.
+- `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
-**When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey, or once with their recovery code, and sets up a new one. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys.
+**When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
-**When the old file turns up later,** put its key second in the ring, and every authenticator app that nobody has replaced works again.
+**When the old file turns up later,** put its key second in the ring and start again. Every authenticator app that nobody has replaced works then.
 
 ## Notifications
 

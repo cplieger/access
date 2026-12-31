@@ -209,7 +209,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 	if again > 0 {
 		say += fmt.Sprintf(" Saved secrets to enter again on its settings page after that: %d.", again)
 	}
-	return done{say: say + " Whoever has an authenticator app then signs in with a passkey, or once with their recovery code, and sets up a new one. For somebody who has neither, use " + h.cfg.Program + " admin " + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
+	return done{say: say + " Whoever has an authenticator app then signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For somebody who has neither, use " + h.cfg.Program + " admin " + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
