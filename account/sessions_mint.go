@@ -309,7 +309,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		}
 		return completion{}, refused
 	case entry != nil || op.sessionless(user):
-		return s.heldBack(res, op, slot, user, entry)
+		return s.heldBack(res, op, slot, user, entry, d.browser)
 	}
 	if res != nil {
 		res.Succeed()
@@ -346,7 +346,7 @@ func settleFailed(res *ratelimit.Reservation, err error) {
 // its ticket stored in slot, in op.replaces' place, or minted; or, with
 // entry nil, for user's op.credentialOnly write or user waiting for
 // approval. It cancels res first: the attempt ended with the Update.
-func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
+func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pendingSlot, user *access.User, entry *pending, browser access.Secret) (completion, error) {
 	if res != nil {
 		res.Cancel()
 	}
@@ -356,7 +356,7 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 	)
 	switch {
 	case entry == nil && op.credentialOnly:
-		return completion{CredentialSet: &CredentialSet{User: user.Clone()}}, nil
+		return completion{CredentialSet: &CredentialSet{User: user.Clone(), DeviceCookie: browser}}, nil
 	case entry == nil:
 		return completion{waiting: user.Clone()}, nil
 	case slot != nil:
@@ -416,7 +416,9 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 
 // completeIn is writeSession's part after op.pend let u's sign-in complete:
 // op.bind, then d's session (storeSession), or for a user who waits for
-// approval and an op.credentialOnly write op.announce's entries alone.
+// approval op.announce's entries alone. An op.credentialOnly write has no session
+// either, and makes c's browser a known one: whoever is behind it has just proved
+// what it takes to set the account's credential.
 func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, c Client, op *sessionOp, d *draft, u *access.User) error {
 	sess := &d.session
 	if op.sessionless(u) {
@@ -429,6 +431,14 @@ func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	}
 	if sess != nil {
 		return s.storeSession(ctx, tx, j, r, c, op, d, u)
+	}
+	if op.credentialOnly {
+		browser, err := s.rememberIn(ctx, tx, c, u)
+		if err != nil {
+			return err
+		}
+		d.browser = browser.cookie
+		j.on(u.ID, browser)
 	}
 	if op.announce != nil {
 		op.announce(j, u, nil)

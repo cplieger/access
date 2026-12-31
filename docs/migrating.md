@@ -16,11 +16,13 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 It works by itself ([The wait on a name under attack](configuration.md#the-wait-on-a-name-under-attack)). From the tenth wrong password in a row by browsers an account does not know, no further one is looked at for 30 seconds, then a minute, and so on up to 12 hours.
 
-1. **Show it to your admin:** `password_tries` in the list of people says how many were wrong and until when it waits. Whoever is kept out gets in with a temporary password.
+1. **Show it to your admin:** `password_tries` in the list of people says how many were wrong and until when it waits. Whoever is kept out gets in with a temporary password, and the browser on which they set their new one is known from then on.
 2. **A store of your own** keeps one more field of `account.FailureCount`, `LastAt`. `accessdb` adds its column at the next start, and the accounts stay.
 3. **Your own look at the audit** meets the new reason `account_waiting` at a refused password sign-in.
 
-A temporary password now works while others try passwords on the name. So does the second step of a sign-in, which counts in a window of its own (`ratelimit.StepKey`).
+A temporary password now works while others try passwords on the name. So does the second step of a sign-in, which counts in a window of its own (`ratelimit.StepKey`, and `StepNameKey` for somebody who is setting up an account). The limit of failures per address stays for both.
+
+`credential_set` now comes with the cookie of a known browser (`account.CredentialSet.DeviceCookie`), but for a session still not. `accesshttp` sets it. An app that calls `account` itself sets it as it does after a sign-in.
 
 `wait_until` is new in `failed_tries` of `authActivity`.
 

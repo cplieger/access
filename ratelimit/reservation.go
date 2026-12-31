@@ -51,16 +51,7 @@ func (r *Reservation) Fail() {
 		if r.inAccount() {
 			r.l.account.fail(r.account, r.id)
 		}
-		switch {
-		case r.typed.isZero():
-		case r.proved:
-			e := entry{at: r.l.now(), id: r.id}
-			r.l.typed.push(r.typed, e)
-			r.l.app.push(struct{}{}, e)
-		default:
-			r.l.typed.fail(r.typed, r.id)
-			r.l.app.fail(struct{}{}, r.id)
-		}
+		r.failTyped()
 	})
 }
 
@@ -68,13 +59,26 @@ func (r *Reservation) Fail() {
 // account's window keeps no place for: the account did not look at it. Otherwise whoever
 // tries on while it looks at nothing would keep its person out for as long as the window is.
 func (r *Reservation) FailUncounted() {
-	r.l.mu.Lock()
-	if !r.settled && r.inAccount() {
-		r.l.account.remove(r.account, r.id)
-		r.account = Account{}
+	r.settle(func() {
+		if r.inAccount() {
+			r.l.account.remove(r.account, r.id)
+		}
+		r.failTyped()
+	})
+}
+
+// failTyped counts r's failure on its typed name and in the app.
+func (r *Reservation) failTyped() {
+	switch {
+	case r.typed.isZero():
+	case r.proved:
+		e := entry{at: r.l.now(), id: r.id}
+		r.l.typed.push(r.typed, e)
+		r.l.app.push(struct{}{}, e)
+	default:
+		r.l.typed.fail(r.typed, r.id)
+		r.l.app.fail(struct{}{}, r.id)
 	}
-	r.l.mu.Unlock()
-	r.Fail()
 }
 
 // Cancel removes this reservation's entries without crediting a success, so

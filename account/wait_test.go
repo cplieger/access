@@ -351,3 +351,42 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 	a.fail(t, "alice@home", 10)
 	told(1, "after ten more, once she has signed in")
 }
+
+// TestTheNewPasswordDuringAnAttack signs in where it was set: without that a temporary
+// password would only lead back to a browser nobody knows, and to the same refusal.
+func TestTheNewPasswordDuringAnAttack(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 12, Window: time.Hour} }})
+	temporary := issueTemp(t, a.sfFixture, account.OutOfBand("cli"), a.alice)
+	a.fail(t, "alice@home", 12)
+	c := clientAt(1)
+	out, err := a.step1(t.Context(), c, "alice@home", temporary)
+	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	out, err = a.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword), false)
+	if err != nil || out.CredentialSet == nil {
+		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
+	}
+	if out.SignedIn.User != nil || !out.SignedIn.Token.IsZero() {
+		t.Error("the new password signs somebody in")
+	}
+	browsers, err := a.mem.BrowsersByUserID(t.Context(), a.alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := eventsOf(a.events, account.EventPasswordSet)
+	if len(browsers) != 1 || len(set) != 1 || set[0].BrowserID != browsers[0].ID || !set[0].NewBrowser {
+		t.Errorf("the entry says browser %+v, want the new one of %+v", set, browsers)
+	}
+	for range 3 { // whoever goes on finds the window full
+		if a.looked(t, "alice@home", chosenPassword) {
+			t.Fatal("the fixture lets a new browser try")
+		}
+	}
+	if _, err := a.login(t.Context(), c, "alice@home", chosenPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("without the cookie = %v, want ErrInvalidCredentials", err)
+	}
+	c.Device = out.CredentialSet.DeviceCookie
+	if _, err := a.login(t.Context(), c, "alice@home", chosenPassword); err != nil {
+		t.Errorf("the new password where it was set = %v, want a session", err)
+	}
+}

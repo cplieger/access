@@ -189,7 +189,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	lockedBefore, unconfirmed, err := s.count(ctx, a, &permit.counted)
 	switch {
 	case unconfirmed:
-		a.res.Fail()
+		a.fail()
 		return err
 	case err != nil:
 		permit.refund()

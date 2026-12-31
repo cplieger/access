@@ -7,7 +7,7 @@
 An `account.LogEntry` holds:
 
 - `Event`, the same `account.Event` that `Config.OnEvent` receives: its kind, the account it is about (`UserID`), the actor's IDs, the kind's own fields (method, the rights added and removed, session IDs, key or passkey ID), and `Seq`, the entry's position in the log.
-- `Event.BrowserID` and `Event.NewBrowser`, at `signed_in` and `stepped_up`: which of the [known browsers](configuration.md#known-browsers) it was, and whether the account did not know it before. So a page can say "a new browser", or since when the person has used this one. A `browser_forgotten` about one browser names it too.
+- `Event.BrowserID` and `Event.NewBrowser`, at `signed_in` and `stepped_up`, and at a `password_set` or `passkey_added` in place of a temporary password or by a link: which of the [known browsers](configuration.md#known-browsers) it was, and whether the account did not know it before. So a page can say "a new browser", or since when the person has used this one. A `browser_forgotten` about one browser names it too.
 - `At`, when the entry was appended, from the service clock at millisecond precision. `Event.At` is when the change happened. They come from separate clock reads, so they can differ slightly for any entry. Only for a lock does `Event.At` name an earlier moment, the lock time, as [failed sign-ins](#failed-sign-ins-and-locks) explains.
 - `Class`, `change` or `session`, which retention counts separately.
 - `ActorLabel`, `ActorUserAgent` and `ActorKeySuffix`: the acting session's label and user agent, or the acting key's label and suffix, read from the store in the same transaction. A sign-in's entries take the session it created. Renaming or deleting that session or key later leaves the entry unchanged.

@@ -274,7 +274,8 @@ type Event struct {
 	KeyID     int64
 	PasskeyID int64 // passkey events
 	// BrowserID is the known browser ([access.Browser]) of an EventSignedIn or
-	// EventSteppedUp, and of an EventBrowserForgotten that is about one.
+	// EventSteppedUp, of an EventPasswordSet or EventPasskeyAdded in place of a temporary
+	// password, and of an EventBrowserForgotten that is about one.
 	// NewBrowser is whether the account did not know it before.
 	BrowserID  string
 	NewBrowser bool

@@ -33,6 +33,9 @@ type Waiting struct {
 // session: the person signs in with the new credential next.
 type CredentialSet struct {
 	User *access.User
+	// DeviceCookie makes the browser one the account knows, so the sign-in that
+	// follows is not held back by others who try passwords on the name.
+	DeviceCookie access.Secret
 	// RecoveryCode is the recovery code the replacement's binding issued,
 	// shown only here; zero when it issued none.
 	RecoveryCode access.Secret

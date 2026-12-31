@@ -234,7 +234,9 @@ func TestActivityCountsFailedTries(t *testing.T) {
 	wrongOn(t, w.p, clientAt(1), 3)
 	w.p.failN(t, clientAt(2), "bob@home", 2)
 	want := []account.FailedTries{{Method: access.MethodPassword, Count: 3}}
-	same := func(a, b account.FailedTries) bool { return a.Method == b.Method && a.Count == b.Count && a.Locked == b.Locked }
+	same := func(a, b account.FailedTries) bool {
+		return a.Method == b.Method && a.Count == b.Count && a.Locked == b.Locked
+	}
 	if got := w.read(account.ActivityFilter{}).FailedTries; !slices.EqualFunc(got, want, same) {
 		t.Errorf("FailedTries = %+v, want %+v", got, want)
 	}
