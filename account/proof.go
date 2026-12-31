@@ -162,7 +162,7 @@ func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal,
 // longer read, or one passkey fewer.
 func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
 	if gone.method != access.MethodTOTP {
-		if held, err := s.usableTOTP(ctx, tx, r, u); err != nil || held {
+		if held, err := usableTOTP(ctx, tx, r, u); err != nil || held {
 			return held, err
 		}
 	}

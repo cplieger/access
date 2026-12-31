@@ -48,7 +48,7 @@ func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *acc
 		return false, err
 	}
 	if s.totpNew(r) { // else its codes are taken by nobody now
-		if held, totpErr := s.usableTOTP(ctx, tx, r, u); totpErr != nil || held {
+		if held, totpErr := usableTOTP(ctx, tx, r, u); totpErr != nil || held {
 			return held, totpErr
 		}
 	}

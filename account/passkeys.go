@@ -296,7 +296,7 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if err != nil || !heldNow {
 		return u, err
 	}
-	if standErr := s.proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
+	if standErr := proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
 		return nil, standErr
 	}
 	return u, nil
@@ -309,7 +309,7 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 // TOTP record the code matched, by its CreatedAt, still u's while TOTP is
 // on. A nil proof, or one that no longer stands, is
 // ErrSecondFactorProofRequired.
-func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error {
+func proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error {
 	switch {
 	case proof == nil:
 		return refuse(ErrSecondFactorProofRequired)
