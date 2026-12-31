@@ -200,6 +200,25 @@ func ceremonyCode(cer ceremony) (errcode.Code, bool) {
 	}
 }
 
+// providerCode maps what a login service answered, or did not.
+func providerCode(err error) (code errcode.Code, reason string, ok bool) {
+	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && !ownRefusal(ee) {
+		return access.CodeOIDCProviderUnavailable, ReasonExchangeFailed, true
+	}
+	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
+		code := access.CodeOIDCProviderUnavailable
+		switch pe.Code {
+		// OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person,
+		// and Keycloak says temporarily_unavailable to somebody who signed in
+		// from another tab meanwhile.
+		case "access_denied", "other", "temporarily_unavailable":
+			code = access.CodeOIDCFailed
+		}
+		return code, providerErrorPrefix + pe.Code, true
+	}
+	return "", "", false
+}
+
 // ownRefusal reports whether a token endpoint refused what the person brought:
 // their code (invalid_grant), or by a code RFC 6749 §5.2 does not have, such as
 // Entra's interaction_required. Its other codes, a failure and no answer are
@@ -243,19 +262,5 @@ func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true
 	}
-	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && !ownRefusal(ee) {
-		return access.CodeOIDCProviderUnavailable, ReasonExchangeFailed, true
-	}
-	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
-		code := access.CodeOIDCProviderUnavailable
-		switch pe.Code {
-		// OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person,
-		// and Keycloak says temporarily_unavailable to somebody who signed in
-		// from another tab meanwhile.
-		case "access_denied", "other", "temporarily_unavailable":
-			code = access.CodeOIDCFailed
-		}
-		return code, providerErrorPrefix + pe.Code, true
-	}
-	return "", "", false
+	return providerCode(err)
 }
