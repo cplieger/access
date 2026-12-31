@@ -94,7 +94,8 @@ func TestGenerations(t *testing.T) {
 				a, b := was.user, now.user
 				password := !a.PasswordHash.Equal(b.PasswordHash)
 				back := password && !b.PasswordHash.IsZero() || a.Enabled != b.Enabled || a.Owner != b.Owner || a.May(access.RightUsers) != b.May(access.RightUsers)
-				if (back || was.temporary && !now.temporary) && b.RecoveryGeneration <= a.RecoveryGeneration {
+				used := was.temporary && !now.temporary && op.name != "ApplySSO" // which calls it off
+				if (back || used) && b.RecoveryGeneration <= a.RecoveryGeneration {
 					t.Errorf("user %d got a password, used a temporary one, or is somebody else to the app, and RecoveryGeneration stays at %d", id, b.RecoveryGeneration)
 				}
 				// Whoever signs out takes nothing back from anybody.
