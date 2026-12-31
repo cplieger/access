@@ -10,9 +10,10 @@ import (
 
 // standing is what a person signs in with, and the sessions they have.
 type standing struct {
-	user     *access.User
-	methods  string // beside the password
-	sessions []string
+	user      *access.User
+	methods   string // beside the password
+	sessions  []string
+	temporary bool // a temporary password waits to be used
 }
 
 func standings(t *testing.T, w *opWorld) map[int64]standing {
@@ -41,7 +42,11 @@ func standings(t *testing.T, w *opWorld) map[int64]standing {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out[u.ID] = standing{user: u, methods: fmt.Sprint(ids, phone.CreatedAt, saved.Hash.Key(), u.OIDC), sessions: sessionIDsOf(t, w.fixture, u.ID)}
+		_, temporary, err := w.mem.TemporaryPasswordByUserID(t.Context(), u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[u.ID] = standing{user: u, temporary: temporary, methods: fmt.Sprint(ids, phone.CreatedAt, saved.Hash.Key(), u.OIDC), sessions: sessionIDsOf(t, w.fixture, u.ID)}
 	}
 	return out
 }
@@ -89,8 +94,8 @@ func TestGenerations(t *testing.T) {
 				a, b := was.user, now.user
 				password := !a.PasswordHash.Equal(b.PasswordHash)
 				back := password && !b.PasswordHash.IsZero() || a.Enabled != b.Enabled || a.Owner != b.Owner || a.May(access.RightUsers) != b.May(access.RightUsers)
-				if back && b.RecoveryGeneration <= a.RecoveryGeneration {
-					t.Errorf("user %d got a password, or is somebody else to the app, and RecoveryGeneration stays at %d", id, b.RecoveryGeneration)
+				if (back || was.temporary && !now.temporary) && b.RecoveryGeneration <= a.RecoveryGeneration {
+					t.Errorf("user %d got a password, used a temporary one, or is somebody else to the app, and RecoveryGeneration stays at %d", id, b.RecoveryGeneration)
 				}
 				// Whoever signs out takes nothing back from anybody.
 				ended := op.name != "Logout" && slices.ContainsFunc(was.sessions, func(s string) bool { return !slices.Contains(now.sessions, s) })
