@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"log/slog"
 	"net/netip"
 )
@@ -49,12 +50,28 @@ func (s *Service) logEvent(e *LogEntry) {
 	line(s.logger(), attrs)
 }
 
-// unloggedEntries are events the security log does not hold, as committed takes them.
-func unloggedEntries(events []Event, ip netip.Addr) []LogEntry {
+// unloggedEntries are events the security log does not hold, as committed takes them, with
+// the names their people have now. Where those cannot be read a line goes without.
+func (s *Service) unloggedEntries(ctx context.Context, events []Event, ip netip.Addr) []LogEntry {
+	if len(events) == 0 {
+		return nil
+	}
 	out := make([]LogEntry, len(events))
 	for i := range events {
 		out[i] = LogEntry{IP: ip, Event: events[i]}
 	}
+	_ = s.store.View(ctx, func(tx Tx) error {
+		for i := range out {
+			u, found, err := tx.UserByID(ctx, out[i].Event.UserID)
+			if err != nil {
+				return err
+			}
+			if found {
+				out[i].Username = u.Username
+			}
+		}
+		return nil
+	})
 	return out
 }
 
