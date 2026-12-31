@@ -143,7 +143,7 @@ describe("the account a page writes for", () => {
     await s.client.me();
     await s.client.revokeOtherSessions();
     await s.client.me();
-    await s.client.request("PUT", "/app/x", { headers: { "Account-Expect": '"h-own"' } });
+    await s.client.request("PUT", "/app/x", { expect: "h-own" });
     expect(expected(s)).toEqual([null, null, null, '"h-own"']);
   });
 });

@@ -2,6 +2,7 @@ import { createFetch } from "@cplieger/reactive/fetch";
 import type { FetchInstance } from "@cplieger/reactive/fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
+import { fixture } from "./test-helpers/wire.js";
 import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 
 // A transport on plain fetch with no library: what an app with neither reactive nor httpwire
@@ -13,9 +14,12 @@ function plainTransport(fetchFn: typeof fetch): AuthTransport {
         method,
         ...(o.redirect === "error" ? { redirect: "manual" } : {}),
       };
+      init.headers = {
+        ...(o.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(o.expect === undefined ? {} : { "Account-Expect": JSON.stringify(o.expect) }),
+      };
       if (o.body !== undefined) {
         init.body = JSON.stringify(o.body);
-        init.headers = { "Content-Type": "application/json" };
       }
       const res = await fetchFn(path, init);
       const body: unknown = res.status === 204 ? undefined : await res.json();
@@ -58,6 +62,32 @@ describe("AuthTransport", () => {
     expect(r.ok).toBe(false);
     const err = r as AuthErr;
     expect([err.status, err.code, err.reason]).toEqual([401, "auth_required", "no_session"]);
+  });
+
+  // httpwire, "Account-Expect and Account-Hint": the hint is an RFC 9651 String, so what the client
+  // read out of its quotes goes back into them, escapes included.
+  it.each<[string, (f: typeof fetch) => AuthTransport]>([
+    ["createFetch", (f) => createFetch({ fetchFn: f })],
+    ["a transport on plain fetch", plainTransport],
+  ])("names the page's account in a write through %s", async (_, over) => {
+    const sent: (string | null)[] = [];
+    const network = (_url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      sent.push(new Headers(init?.headers).get("Account-Expect"));
+      const me = JSON.stringify(fixture("MeResponse"));
+      return Promise.resolve(
+        new Response(init?.method === "GET" ? me : null, {
+          status: init?.method === "GET" ? 200 : 204,
+          headers: { "Content-Type": "application/json", "Account-Hint": '"h-\\"al\\\\ice"' },
+        }),
+      );
+    };
+    const c = createAuthClient({
+      fetch: over(network as typeof fetch),
+      prefix: "/api/auth",
+      oidcPrefix: "/api/auth/oidc",
+    });
+    expect([(await c.me()).ok, (await c.revokeOtherSessions()).ok]).toEqual([true, true]);
+    expect(sent).toEqual([null, '"h-\\"al\\\\ice"']);
   });
 
   it("hands the answer's headers to the caller, on a success and a failure", async () => {
