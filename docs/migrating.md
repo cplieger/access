@@ -11,7 +11,7 @@ For an app that wants it, two lines ([An API key at home](plain-http.md#an-api-k
 1. **`access.Config.PlainKeys`** is `account.Locality`'s `Local`, so a script or a widget in the home network may send its key without your certificate.
 2. **`httpserver.GateConfig.HomeKeys`** lets the HTTP port hand such a request on.
 
-A key that may manage people or API keys gets 403 `auth_https_required` with the new reason `key_manages`. Say beside those two rights that such a key needs HTTPS. A call that takes a secret gets the same code with `secret_in_clear`, so take httpwire v1.0.0-dev.133 or later, and set `Access.TakesSecret` on a row whose secret is a plain string. Without the two lines nothing changes.
+A key that may manage people or API keys gets 403 `auth_https_required` with the new reason `key_manages`. Say beside those two rights that such a key needs HTTPS. A call that takes a secret gets the same code with `secret_in_clear`, so take httpwire v1.0.0-dev.133 or later, and set `Access.TakesSecret` on a row whose secret is a plain string. An app that guards its calls with `gate` alone refuses such a call itself ([An API key at home](plain-http.md#an-api-key-at-home)). Without the two lines nothing changes.
 
 ## People get a new password by mail
 

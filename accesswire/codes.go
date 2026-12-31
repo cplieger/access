@@ -41,6 +41,9 @@ func codes(a httpwire.Access) []errcode.Code {
 		return []errcode.Code{access.CodeAccountsUnavailable, CodeSetupRefused}
 	}
 	row, ok := policy.RowOf(a)
+	if !ok && a.TakesSecret { // beside an API key sent in clear
+		return []errcode.Code{access.CodeHTTPSRequired}
+	}
 	if !ok {
 		return nil
 	}

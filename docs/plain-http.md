@@ -1,16 +1,16 @@
 # HTTPS only
 
-People sign in over HTTPS alone: no password, temporary password, setup token, code, passkey assertion or session cookie is read from a request that crossed the network in clear, and no credential is issued in a response to one. An API key works over plain HTTP from your home network, where your app allows it ([An API key at home](#an-api-key-at-home)), and nowhere else. This page says what a plain request still gets, how to keep an admin's way in when your reverse proxy is down, and what a sign-in screen learns. Read it before you put access behind a proxy or serve an app's own port.
+People sign in over HTTPS alone: no password, temporary password, setup token, code, passkey assertion or session cookie is read from a request that crossed the network in clear, and access issues no credential in a response to one. An API key works over plain HTTP from your home network, where your app allows it ([An API key at home](#an-api-key-at-home)), and nowhere else. This page says what a plain request still gets, how to keep an admin's way in when your reverse proxy is down, and what a sign-in screen learns. Read it before you put access behind a proxy or serve an app's own port.
 
 A request is plain when the `ClientAddr.Secure` your resolver answers is false, and secure when TLS ended at your server or at a proxy you trust ([Authenticator configuration](configuration.md#authenticator-configuration)). `account` reads the same fact from `Client.Secure` and `Principal.Secure`, so a `Client` or `Principal` you build without `Secure` is plain and is refused.
 
 ## What a plain request gets
 
-- `Authenticate` refuses every plain request but such an API key's with `access.ErrHTTPSRequired`, 403 `auth_https_required`, before the bypass and before any verifier: it reads no session, writes no activity and revokes nothing ([Session cookie](configuration.md#session-cookie)). Every authenticating row of the gate answers it, and every cookie is `__Host-<Name>` with Secure, so a browser never sends one over plain HTTP.
+- `Authenticate` refuses every plain request but such an API key's with `access.ErrHTTPSRequired`, 403 `auth_https_required`, before the bypass and before any verifier: it reads no session, writes no activity and revokes nothing ([Session cookie](configuration.md#session-cookie)). Every authenticating row of the gate answers it to them, and every cookie is `__Host-<Name>` with Secure, so a browser never sends one over plain HTTP.
 - Every `accesshttp` route but `authState` and `authKeySelf` answers a plain request 403 `auth_https_required` before it reads its body, its session or its key, sets no cookie and calls no identity provider; its `Codes` list the code. `authLogout` is refused too, so a session cookie sent in clear ends nothing. The refusal comes before the origin check an unsafe route and an unsafe gate row run ([The classes](gate.md#the-classes)), so a plain request that does not prove its origin gets `auth_https_required` too. `authState` answers what the sign-in screen needs (below), and no route reads a plain request's session or device cookie, so `State` gets a `Client` with neither.
 - Every `account` operation that takes a `Client`, a `Principal` or an `Actor` refuses a plain one with `access.ErrHTTPSRequired` before any other check, limiter charge or store read, so a refused plain request costs nothing and its answer does not depend on its input. An operation that takes both a `Client` and a `Principal` needs both to be secure. `State` is an exception, `KeySelf` serves an API key, and `Logout` takes only a token hash, so its caller decides the transport. An `OutOfBand` actor has no transport and is never refused; the zero `Actor` and the zero `Principal` read plain.
 
-`accesshttp` and the gate translate `access.ErrHTTPSRequired` into the code and keep no table of their own. A plain request is never counted as a failed sign-in and sends no audit event, so a TLS proxy missing from your trusted proxies does not lock anyone out.
+`accesshttp` and the gate translate `access.ErrHTTPSRequired` into the code and keep no table of their own. A plain request refused before its credential is read is never counted as a failed sign-in and sends no audit event, so a TLS proxy missing from your trusted proxies does not lock anyone out. An API key at home is read, so one that is not valid sends the event it sends over HTTPS.
 
 ## An API key at home
 
@@ -28,14 +28,15 @@ A request is taken then when all of this holds:
 
 - It comes straight from a machine of the home network ([Local clients](configuration.md#local-clients)), not through a proxy and not from the internet.
 - It carries the key as `Authorization: Bearer`, and none of your app's cookies.
-- The key may manage neither people nor API keys. One with `users` or `api_keys` gets 403 `auth_https_required` with the reason `key_manages`. It has crossed the network in clear by then, so tell its owner to make a new one and to delete it.
-- The call takes no secret. On a row of your [httpwire table](accesswire.md) whose request can hold one, such as a provider's password, the key gets 403 `auth_https_required` with the reason `secret_in_clear`. httpwire finds such a row by its types. Set `Access.TakesSecret` by hand where no type shows the secret, as in an upload or a plain string.
+- The key may manage neither people nor API keys. One with `users` or `api_keys` gets 403 `auth_https_required` with the reason `key_manages`. It has crossed the network in clear by then, so its owner deletes it and makes a new one. Only the script sees this answer: the log names the key in a WARN, `access.api_key.sent_in_clear`.
+- The call takes no secret. On a row of your [httpwire table](accesswire.md) whose request can hold one, such as a provider's password, the key gets 403 `auth_https_required` with the reason `secret_in_clear`. httpwire finds such a row by its types. Set `Access.TakesSecret` by hand where no type shows the secret, as in an upload or a plain string, and on a row whose answer shows a new credential, such as a feed's. An app that guards its calls with [`gate`](gate.md) alone answers such a call itself: where `Principal.Secure` is false, pass `access.ErrSecretNeedsHTTPS` through `access.ErrorFor` to `gate.Refuse`.
+- The call asks people for no recent sign-in. Such a row of your httpwire table takes keys over HTTPS alone.
 
 The key can do what it can do over HTTPS on your app's own calls, reading and writing. `Principal.Secure` is false, so nothing about accounts, sign-ins and keys answers it but `authKeySelf`, which says what the key may do.
 
 Whoever listens in on your home network can read such a key and use it until you delete it. Give it the few rights it needs and an end.
 
-A script on the server itself reaches a published port of Docker by the bridge's gateway when it calls the server's address, and is refused, since a gateway can stand for anybody. It uses the container's name, or HTTPS.
+A script on the server itself reaches a published port of Docker by the bridge's gateway when it calls the server's address, and is refused, since a gateway can stand for anybody. It uses HTTPS. A container on the same Docker network calls yours by its name.
 
 ## A page opened without encryption
 

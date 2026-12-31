@@ -1,12 +1,20 @@
 package access
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/sessionrule"
 )
 
 // home is an app that takes API keys in clear from 192.168.1.0/24, with one key of ben's.
@@ -104,6 +112,51 @@ func TestAKeyThatManagesNeedsHTTPS(t *testing.T) {
 	h.store.mu.Unlock()
 	if _, err := h.Recheck(t.Context(), p); !errors.Is(err, ErrKeyNeedsHTTPS) {
 		t.Errorf("once it may manage people Recheck = %v, want ErrKeyNeedsHTTPS", err)
+	}
+}
+
+// TestAKeyInClearOfSomebodyLetGo: whoever the login service lets in no more is refused with
+// their key over plain HTTP as over HTTPS, though the store still has both as they were.
+func TestAKeyInClearOfSomebodyLetGo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.store.mu.Lock()
+	for _, u := range h.store.users {
+		u.OIDC = OIDCIdentity{Issuer: "https://idp.example", Subject: "ben"}
+	}
+	h.store.mu.Unlock()
+	still := func(context.Context, int64, bool) (bool, error) { return false, sessionrule.ErrAway }
+	h.still.Store(&still)
+	r := h.ask(t, bearing(h.key(t, "read")))
+	for _, secure := range []bool{true, false} {
+		h.ca.Secure = secure
+		if p, err := h.Authenticate(r); !errors.Is(err, ErrAccountDisabled) || failreason.Of(err) != failreason.ProviderWithdrew {
+			t.Errorf("over HTTPS %t: Authenticate = %+v, %v; want the key refused as withdrawn", secure, p, err)
+		}
+	}
+}
+
+// TestTheOwnerHearsOfAKeySentInClear: only the script sees the refusal, so the log says
+// which key is to be deleted, and never the key.
+func TestTheOwnerHearsOfAKeySentInClear(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	logger, logs := capture.New()
+	h.cfg.Logger = logger
+	key := h.key(t, RightUsers)
+	_, _ = h.Authenticate(h.ask(t, bearing(h.key(t, "read"))))
+	if n := logs.CountMsg("access.api_key.sent_in_clear"); n != 0 {
+		t.Errorf("a key that may read left %d lines, want none", n)
+	}
+	_, _ = h.Authenticate(h.ask(t, bearing(key)))
+	lines := logs.Records("access.api_key.sent_in_clear")
+	if len(lines) != 1 {
+		t.Fatalf("%d lines, want one", len(lines))
+	}
+	said := map[string]string{}
+	lines[0].Attrs(func(a slog.Attr) bool { said[a.Key] = a.Value.String(); return true })
+	if said["key_id"] == "" || said["key_id"] == "0" || said["peer"] != "192.168.1.30" || strings.Contains(fmt.Sprint(said), key) {
+		t.Errorf("the line says %v, want the key's ID and the peer", said)
 	}
 }
 

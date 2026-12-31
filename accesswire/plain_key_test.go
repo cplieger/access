@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,8 +18,9 @@ import (
 )
 
 // TestAKeyInClearChangesNoSecret: the standard's rule 5.1. A key that the app takes over
-// plain HTTP at home writes there, but on no row whose request can hold a secret: httpwire
-// finds that in the types of the row. Over HTTPS it writes both.
+// plain HTTP at home writes there, but on no row whose request can hold a secret, a public
+// one included: httpwire finds that in the types of the row. Nor does it on a row that asks
+// people for a recent sign-in. Over HTTPS it writes all of them.
 func TestAKeyInClearChangesNoSecret(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, setup{plainKeys: true})
@@ -30,6 +32,8 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 		Token httpwire.Secret `json:"token"`
 	}
 	write := httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightWrite}
+	recent := write
+	recent.RecentAuth = httpwire.RecentStepUp
 	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +41,8 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{
 		{Name: "mark.set", Method: http.MethodPost, Path: "/mark/set", Summary: "Mark", Description: "Marks what was seen.", Request: reflect.TypeFor[mark](), Access: write},
 		{Name: "provider.set", Method: http.MethodPost, Path: "/provider/set", Summary: "Connect", Description: "Connects a provider.", Request: reflect.TypeFor[provider](), Access: write},
+		{Name: "share.open", Method: http.MethodPost, Path: "/share/open", Summary: "Open", Description: "Opens a share by its password.", Request: reflect.TypeFor[provider](), Access: httpwire.Access{Class: httpwire.Public}},
+		{Name: "name.set", Method: http.MethodPost, Path: "/name/set", Summary: "Rename", Description: "Renames the app.", Request: reflect.TypeFor[mark](), Access: recent},
 	}}
 	table.Areas = areas(table.Endpoints)
 	var ran []string
@@ -51,6 +57,14 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 		}),
 		httpwire.Bind("provider.set", func(context.Context, httpwire.Call[httpwire.None, httpwire.None, provider, httpwire.None]) (httpwire.None, error) {
 			ran = append(ran, "provider")
+			return httpwire.None{}, nil
+		}),
+		httpwire.Bind("share.open", func(context.Context, httpwire.Call[httpwire.None, httpwire.None, provider, httpwire.None]) (httpwire.None, error) {
+			ran = append(ran, "share")
+			return httpwire.None{}, nil
+		}),
+		httpwire.Bind("name.set", func(context.Context, httpwire.Call[httpwire.None, httpwire.None, mark, httpwire.None]) (httpwire.None, error) {
+			ran = append(ran, "name")
 			return httpwire.None{}, nil
 		}),
 	}, httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(keyRate),
@@ -69,10 +83,15 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 	for _, tc := range []struct {
 		url, body string
 		status    int
+		reason    string
 	}{
-		{"http://example.com/api/mark/set", `{"seen":true}`, http.StatusNoContent},
-		{"https://example.com/api/provider/set", `{"token":"0123456789abcdef"}`, http.StatusNoContent},
-		{"http://example.com/api/provider/set", `{"token":"0123456789abcdef"}`, http.StatusForbidden},
+		{"http://example.com/api/mark/set", `{"seen":true}`, http.StatusNoContent, ""},
+		{"https://example.com/api/provider/set", `{"token":"0123456789abcdef"}`, http.StatusNoContent, ""},
+		{"http://example.com/api/provider/set", `{"token":"0123456789abcdef"}`, http.StatusForbidden, accesshttp.ReasonSecretInClear},
+		{"https://example.com/api/share/open", `{"token":"0123456789abcdef"}`, http.StatusNoContent, ""},
+		{"http://example.com/api/share/open", `{"token":"0123456789abcdef"}`, http.StatusForbidden, accesshttp.ReasonSecretInClear},
+		{"https://example.com/api/name/set", `{"seen":true}`, http.StatusNoContent, ""},
+		{"http://example.com/api/name/set", `{"seen":true}`, http.StatusForbidden, ""},
 	} {
 		rec := ask(tc.url, tc.body)
 		if rec.Code != tc.status {
@@ -82,11 +101,11 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 			continue
 		}
 		var e struct{ Code, Reason, Message string }
-		if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil || e.Code != string(access.CodeHTTPSRequired) || e.Reason != accesshttp.ReasonSecretInClear || !strings.Contains(e.Message, "change it") {
-			t.Errorf("the refusal is %s, want %s with %s and what to do", rec.Body, access.CodeHTTPSRequired, accesshttp.ReasonSecretInClear)
+		if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil || e.Code != string(access.CodeHTTPSRequired) || e.Reason != tc.reason || strings.Contains(e.Message, "change it") != (tc.reason != "") {
+			t.Errorf("POST %s is refused with %s, want %s, the reason %q and what to do", tc.url, rec.Body, access.CodeHTTPSRequired, tc.reason)
 		}
 	}
-	if len(ran) != 2 {
-		t.Errorf("%q ran, want the mark in clear and the provider over HTTPS", ran)
+	if want := []string{"mark", "provider", "share", "name"}; !slices.Equal(ran, want) {
+		t.Errorf("%q ran, want %q: the mark in clear, and the others over HTTPS alone", ran, want)
 	}
 }

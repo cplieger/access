@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
@@ -35,11 +36,12 @@ type AuthenticatorStore interface {
 // Authenticator resolves an HTTP request to a [Principal].
 // Create with [New].
 type Authenticator struct {
-	// proxyWarn limits the unlisted-proxy WARN Authenticate logs.
-	proxyWarn warnlimit.Limiter
-	sessions  *sessionVerifier
-	keys      *apiKeyVerifier
-	holds     holds.Registry
+	// proxyWarn limits the unlisted-proxy WARN Authenticate logs, and clearWarn the one
+	// about a key that manages, sent in clear.
+	proxyWarn, clearWarn warnlimit.Limiter
+	sessions             *sessionVerifier
+	keys                 *apiKeyVerifier
+	holds                holds.Registry
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
@@ -62,6 +64,13 @@ func init() {
 	}
 	rightlist.Known = func(authn any, right string) bool {
 		return authenticatorOf("rightlist.Known", authn).knowsRight(right)
+	}
+}
+
+func init() {
+	plainkey.Taken = func(authn any, r *http.Request) bool {
+		a := authenticatorOf("plainkey.Taken", authn)
+		return a.takesPlainKey(r, a.ClientAddr(r))
 	}
 }
 
@@ -245,15 +254,29 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 // plainKey authenticates r, a plain request, by its API key where Config.PlainKeys lets
 // ca send one, and refuses every other before it reads anything.
 func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, error) {
-	if _, ok := bearerToken(r); !ok || a.cfg.PlainKeys == nil || a.anyCookie(r) || !a.cfg.PlainKeys(ca) {
+	if !a.takesPlainKey(r, ca) {
 		return Principal{}, ErrHTTPSRequired
 	}
 	p, _, err := a.keys.Verify(r.Context(), r)
+	if err == nil {
+		p, err = a.there(r.Context(), p)
+	}
 	if err != nil {
 		return Principal{}, err
 	}
 	p.IP = ca.IP()
-	return a.grant(p)
+	granted, err := a.grant(p)
+	if errors.Is(err, ErrKeyNeedsHTTPS) { // only the script sees the refusal
+		a.clearWarn.On(a.cfg.log()).Warn("access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people or API keys came over plain HTTP; delete it and make a new one")
+	}
+	return granted, err
+}
+
+// takesPlainKey reports whether r, a plain request of ca's, carries one Bearer credential
+// and no cookie of access, and Config.PlainKeys lets ca send it so.
+func (a *Authenticator) takesPlainKey(r *http.Request, ca ClientAddr) bool {
+	_, ok := bearerToken(r)
+	return ok && a.cfg.PlainKeys != nil && !a.anyCookie(r) && a.cfg.PlainKeys(ca)
 }
 
 // anyCookie reports whether r, which has a Bearer credential, carries a cookie of access

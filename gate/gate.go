@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/crossorigin"
+	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
 )
@@ -51,7 +52,8 @@ type Config struct {
 	// one request, and gate.forbidden for a 403 or a handler's refusal. A
 	// request with no credential, a 503, and the refusals made before any
 	// credential is read (auth_https_required, auth_cross_origin, a 404 and
-	// a 405) send none. Nil is none.
+	// a 405) send none, nor does the auth_https_required of an API key that
+	// manages, which the log has. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Origins answers the origins an unsafe request on a Session or Either
 	// row may name in its Origin header when it sends no Sec-Fetch-Site,
@@ -130,11 +132,11 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 }
 
 // securedOnly keeps a plain request from the origin check next runs, so the
-// transport is decided first (the standard's rule 5.1). admit refuses it but for an API
-// key of the home network (access.Config.PlainKeys), which no browser sends by itself.
+// transport is decided first (the standard's rule 5.1): admit refuses it. An API key of
+// the home network (access.Config.PlainKeys) goes through that check as over HTTPS.
 func (rw *row) securedOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !rw.g.cfg.Authenticator.ClientAddr(r).Secure {
+		if authn := rw.g.cfg.Authenticator; !authn.ClientAddr(r).Secure && !plainkey.Taken(authn, r) {
 			rw.admit(w, r)
 			return
 		}

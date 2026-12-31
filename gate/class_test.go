@@ -355,7 +355,8 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 }
 
 // TestAKeyInClearEveryClass: where the app takes keys of the home network in clear, a row
-// admits one as over HTTPS, a write too, and nothing else.
+// admits one as over HTTPS, a write too, asks where it comes from as there, and admits
+// nothing else.
 func TestAKeyInClearEveryClass(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -370,12 +371,15 @@ func TestAKeyInClearEveryClass(t *testing.T) {
 			continue
 		}
 		for who, tc := range map[string]struct {
-			c    cred
-			same bool // as over HTTPS
-		}{"key": {keyReadCred, true}, "session": {sessionCred, false}, "none": {noCred, false}} {
+			c, from cred
+			same    bool // as over HTTPS
+		}{
+			"key": {keyReadCred, nonBrowser, true}, "key_from_another_website": {keyReadCred, crossSite, true},
+			"session": {sessionCred, nonBrowser, false}, "none": {noCred, nonBrowser, false},
+		} {
 			t.Run(rt.Name+"_"+who, func(t *testing.T) {
 				t.Parallel()
-				a, over := doPlain(t, f, g, rt.Method, rt.Path, tc.c, nonBrowser), do(t, f, g, rt.Method, rt.Path, tc.c, nonBrowser)
+				a, over := doPlain(t, f, g, rt.Method, rt.Path, tc.c, tc.from), do(t, f, g, rt.Method, rt.Path, tc.c, tc.from)
 				if tc.same && (a.status != over.status || a.code != over.code) {
 					t.Errorf("in clear %s %s = %d %q, over HTTPS %d %q; want the same", rt.Method, rt.Path, a.status, a.code, over.status, over.code)
 				}

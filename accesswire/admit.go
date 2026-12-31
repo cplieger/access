@@ -18,7 +18,7 @@ import (
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; the setup code alone on a [SetupAccess] row; else access's gate, whose class follows the kinds the row
 // takes, then auth_key_required for a session the row does not take, auth_https_required for a key sent in clear to a
-// row that takes a secret, and the recent sign-in the row's RecentAuth asks of all but a key. It admits session:<ID> and key:<ID> and refuses any other
+// row that takes a secret or asks people for a recent sign-in, and that sign-in of all but a key. It admits session:<ID> and key:<ID> and refuses any other
 // principal (access.Config.Bypass's included) with the gate's code or else
 // auth_forbidden; a refused session's Account-Hint is named but on Unknown's
 // accounts_unavailable. A later refusal leaves a key's use recorded.
@@ -32,6 +32,11 @@ func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds boo
 		return g.admitSetup(r, name, holds)
 	}
 	row, ok := policy.RowOf(a)
+	if !ok && a.TakesSecret && r.Header.Get("Authorization") != "" && !g.authn.ClientAddr(r).Secure {
+		// The HTTP port hands on what looks like an API key at home, to this row too.
+		e, _ := access.ErrorFor(access.ErrSecretNeedsHTTPS)
+		return httpwire.Refuse(httpwire.Anonymous(), wireError(&e), "")
+	}
 	if !ok {
 		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")
 	}
@@ -221,6 +226,8 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 		return access.NewError(access.CodeKeyRequired, "", nil), true
 	case k == key && ad.secret && !p.Secure:
 		return access.ErrorFor(access.ErrSecretNeedsHTTPS)
+	case k == key && ad.recent != 0 && !p.Secure:
+		return access.ErrorFor(access.ErrHTTPSRequired)
 	case ad.recent == 0 || k == key:
 		return access.Error{}, false
 	}

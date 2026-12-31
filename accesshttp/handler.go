@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
 )
@@ -134,12 +135,12 @@ func (h *Handler) methodChecked(next http.Handler, s *routeSpec, d *Descriptor) 
 	})
 }
 
-// securedOnly answers a plain request before anything else reads it. A route for API keys
-// alone leaves that to its guard, which lets a key of the home network in
-// (access.Config.PlainKeys).
+// securedOnly answers a plain request before anything else reads it, the Admit hook
+// included, but for an API key of the home network (access.Config.PlainKeys) on a route
+// for API keys alone.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.Class == ClassKey && s.serves(r.Method) {
+		if d.Class == ClassKey && s.serves(r.Method) && plainkey.Taken(h.acct.Authenticator(), r) {
 			next.ServeHTTP(w, r)
 			return
 		}
