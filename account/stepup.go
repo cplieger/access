@@ -44,31 +44,9 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	defer pr.cancel()
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
-		u, cleared, commitErr := commitVerified(ctx, tx, a)
-		if commitErr != nil {
-			return commitErr
-		}
-		if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
-			return modeErr
-		}
-		if r.passwordRests(u) {
-			return refuse(ErrPasswordOwnerOnly)
-		}
-		if factorErr := s.stepUpFactorIn(ctx, tx, j, r, p, u, &pr); factorErr != nil {
-			return factorErr
-		}
-		var rotErr error
-		if rot, rotErr = s.rotateOn(ctx, tx, c, p, u, access.MethodPassword); rotErr != nil {
-			return rotErr
-		}
-		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
-		at := s.now()
-		j.addReenabled(cleared, a.ref, at, actor)
-		j.add(Event{
-			Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor,
-			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
-		})
-		return nil
+		var stepErr error
+		rot, stepErr = s.stepUpPasswordIn(ctx, tx, j, r, c, p, a, &pr)
+		return stepErr
 	})
 	pr.settle(err)
 	if err != nil {
@@ -77,6 +55,36 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	}
 	a.res.Succeed()
 	return rot.issued(), nil
+}
+
+// stepUpPasswordIn is StepUpPassword's change: the password that a verified and pr's code
+// committed, what refuses a step-up by them asked again, then the session's rotation.
+func (s *Service) stepUpPasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, c Client, p access.Principal, a *passwordAttempt, pr *proven) (rotated, error) {
+	u, cleared, err := commitVerified(ctx, tx, a)
+	if err != nil {
+		return rotated{}, err
+	}
+	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
+		return rotated{}, modeErr
+	}
+	if r.passwordRests(u) {
+		return rotated{}, refuse(ErrPasswordOwnerOnly)
+	}
+	if factorErr := s.stepUpFactorIn(ctx, tx, j, r, p, u, pr); factorErr != nil {
+		return rotated{}, factorErr
+	}
+	rot, err := s.rotateOn(ctx, tx, c, p, u, access.MethodPassword)
+	if err != nil {
+		return rotated{}, err
+	}
+	actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
+	at := s.now()
+	j.addReenabled(cleared, a.ref, at, actor)
+	j.add(Event{
+		Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor,
+		BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+	})
+	return rot, nil
 }
 
 // stepUpFactorIn is the second factor of a password's step-up inside its change: pr's
