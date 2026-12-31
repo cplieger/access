@@ -8,6 +8,8 @@ github.com/cplieger/go/measure/v3 v3.0.0-dev.8 h1:gnP0LcuozggCzcMtRmR9nJjCB8sqJO
 github.com/cplieger/go/measure/v3 v3.0.0-dev.8/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.44 h1:sGIlTuipHj6ZMc5BCW396O0+yWJwOBrZwXArSxtKObw=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.44/go.mod h1:qc5SjYSAcsvxET8bjTaQ8Zow3X/EPje1MyzMu93HwCY=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.45 h1:yNrtvJnjghI5FyJ6WDbLbqRpuatAdv9opHiXednHOf0=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.45/go.mod h1:qc5SjYSAcsvxET8bjTaQ8Zow3X/EPje1MyzMu93HwCY=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
