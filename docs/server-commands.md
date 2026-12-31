@@ -1,6 +1,6 @@
 # Commands on the server
 
-One day nobody can sign in: the owner lost their password, or the login service is gone. Whoever runs the server then types one command, and it says what to do next. The package `access/accessadmin` brings six such commands to your app, over a Unix socket that only your app's own user can reach.
+One day nobody can sign in: the owner lost their password, or the login service is gone. Whoever runs the server then types one command, and it says what to do next. The package `access/accessadmin` brings seven such commands to your app, over a Unix socket that only your app's own user can reach.
 
 ```
 $ docker exec app app admin temporary-password alice@home
@@ -16,9 +16,10 @@ The secret alone goes to the standard output, and every other word to the error 
 | --- | --- |
 | `setup-token` | The app is new and asks for its code, or a backup was restored into a new app. Every earlier code ends. The code works for one day. |
 | `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins and API keys end. |
-| `reset-second-factor <user>` | Somebody lost their authenticator app or their recovery code, and still has their password. |
+| `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. |
 | `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
+| `new-key` | The app's key file is lost for good, so what it had sealed opens no more. The page of the app has a button for it too, for whoever still gets in. |
 | `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. |
 
 `temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
@@ -26,6 +27,8 @@ The secret alone goes to the standard output, and every other word to the error 
 `create-key` makes a key for an owner. Name the owner when there are several. The key has only the rights you name, and never `users` or `api_keys`. The security log says that the server made it.
 
 `set-address` works where your app keeps its address in the [settings of the sign-in](signin-settings.md). It says how many passkeys stop working and how many people have no way in left. The old address stays among the names the app answers to.
+
+`new-key` works where your app gives `Config.NewKey`. It refuses while the key file is there. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -53,6 +56,8 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	SetAddress: func(ctx context.Context, address string) (account.RulesImpact, error) {
 		return set.SetAddress(ctx, accounts, address)
 	},
+	// So that new-key works: counts with Set.CheckKey what is sealed, makes a key where no file is, and tells the store with Set.NewKey:
+	NewKey: app.newKey,
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
 defer srv.Close()
@@ -63,7 +68,13 @@ go func() {
 }()
 ```
 
-`Accounts` may answer nil while your accounts are not open. The commands then say so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
+`Accounts` may answer nil while your accounts are not open. Every command but `new-key` then says so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
+
+At each start, once the accounts are open, say in the log how the first person gets in. `LogSetup` writes one line with the address and the command that prints the code, and nothing once somebody has set the app up:
+
+```go
+accessadmin.LogSetup(ctx, logger, accounts, "docker exec app app", "https://notes.example.org")
+```
 
 In `main`, everything behind `app admin` is a command. `Run` takes it with its verb, and answers a wrong one with the list of commands and exit code 2:
 

@@ -156,6 +156,22 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 `ResealTOTP` stops at the first store error and returns it with the counts so far. A nil error means the walk reached the last record, and every record that existed then and opens is sealed under the first key. `unopenable` counts the records no key opens, each logged at ERROR with its user ID. A record written during the walk is sealed under the first key already, since every write seals under it. Those users recover with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
 
+## When the key file is gone
+
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. Give `Config.TOTP` and `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer` for that time. Never leave one of the two out. Without `Config.TOTP` a password alone would let people in, and without `LastingKeys` the API keys of people whom the login service has let go would work again.
+
+**Until the key is back:**
+
+- Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
+- Whoever has an authenticator app signs in with a passkey, or with the password and their recovery code. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
+- A sign-in with the recovery code ends with a new authenticator app or a passkey, and gives the old app up for good. A new app that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
+- Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
+- `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
+
+**When the owner gives the old key up,** make a new one, tell the store with `Set.NewKey`, and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
+
+**When the old file turns up later,** put its key second in the ring and start again. Every authenticator app that nobody has replaced works then.
+
 ## Notifications
 
 NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access sends nothing, and the address that is a name is unproven until `User.ConfirmedAt` is set. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
