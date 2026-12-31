@@ -9,7 +9,8 @@ import (
 	"github.com/cplieger/access"
 )
 
-// ListedBrowser is a browser its user's account knows.
+// ListedBrowser is a browser its user's account knows, or in UserBrowsers one that it knows
+// no more and somebody is still signed in on.
 type ListedBrowser struct {
 	access.Browser
 	// SignedIn reports a live session on it, and Current that the asking one
