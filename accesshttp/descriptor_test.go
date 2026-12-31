@@ -41,6 +41,8 @@ var wantClasses = map[string]struct {
 	"authOIDCLinkPending":           {class: ClassRecentAuth},
 	"authOIDCUnlink":                {class: ClassRecentAuth},
 	"authInviteAcceptPassword":      {class: ClassPublic},
+	"authInviteAcceptPasskeyBegin":  {class: ClassPublic},
+	"authInviteAcceptPasskeyFinish": {class: ClassPublic},
 	"authInviteAcceptOIDC":          {class: ClassPublic},
 	"authRegisterPassword":          {class: ClassPublic},
 	"authRegisterPasskeyBegin":      {class: ClassPublic},
@@ -137,7 +139,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 			t.Errorf("%s Query = %v, want %v", d.Name, d.Query, want[d.Name])
 		}
 	}
-	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
+	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
 		if d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}); d.Query != nil {
 			t.Errorf("%s Query = %v, want nil", name, d.Query)
 		}

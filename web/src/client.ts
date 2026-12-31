@@ -255,6 +255,14 @@ export interface AuthClient {
    * one, `auth_token_invalid`.
    */
   inviteAcceptPassword(r: InviteAcceptRequest): Promise<Settled<SignInOutcome>>;
+  /** acceptInviteWithPasskey's begin. */
+  inviteAcceptPasskeyBegin(
+    r: TokenRequest,
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  inviteAcceptPasskeyFinish(
+    ceremony: string,
+    credential: PublicKeyCredentialJSON,
+  ): Promise<Settled<SignedInResponse>>;
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
   registerPassword(r: RegisterPasswordRequest): Promise<Settled<RegistrationOutcome>>;
   /** signUpWithPasskey's begin. */
@@ -734,6 +742,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/invite/password"), parseSignInOutcome, {
         body: r,
       }),
+    inviteAcceptPasskeyBegin: (r) =>
+      json("POST", p("/invite/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
+    inviteAcceptPasskeyFinish: (c, cred) =>
+      signIn(p("/invite/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     registerPassword: (r) =>
       signIn(p("/register/password"), parseRegistrationOutcome, {
         body: r,

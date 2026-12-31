@@ -1083,7 +1083,7 @@ describe("routes.json", () => {
   it("requires X-Auth-Ceremony exactly on the routes whose request is a credential JSON", () => {
     const credentialJSON = ["RegistrationResponseJSON", "AuthenticationResponseJSON"];
     const finishes = routes.filter((r) => credentialJSON.includes(r.request ?? ""));
-    expect(finishes).toHaveLength(7);
+    expect(finishes).toHaveLength(8);
     for (const r of routes) {
       expect(r.request_headers, r.name).toEqual(finishes.includes(r) ? ["X-Auth-Ceremony"] : []);
     }

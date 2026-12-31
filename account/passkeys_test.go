@@ -383,6 +383,14 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			_, err := open.svc.RegisterPasskeyFinish(t.Context(), localClient, "x", body())
 			return err
 		},
+		"invite_begin": func() error {
+			_, err := p.svc.AcceptInvitePasskeyBegin(t.Context(), onPage(localClient, origin), access.NewSecret("x"))
+			return err
+		},
+		"invite_finish": func() error {
+			_, err := p.svc.AcceptInvitePasskeyFinish(t.Context(), localClient, "x", body())
+			return err
+		},
 		"register_begin": func() error {
 			_, err := p.svc.PasskeyRegisterBegin(t.Context(), onPage(localClient, origin), pr, account.SecondFactorProof{})
 			return err

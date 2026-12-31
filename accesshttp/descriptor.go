@@ -300,6 +300,7 @@ const (
 	auditLogin        = "login"
 	auditStepUp       = "stepup"
 	auditRegister     = "register"
+	auditInvite       = "invite.accept"
 	routeOIDCCallback = "authOIDCCallback"
 	opWellKnown       = "WellKnown"      // the passkey document's opAnswers key; no account operation
 	opChangePassword  = "ChangePassword" // the change-password redirect's, which asks account nothing
@@ -338,7 +339,9 @@ var specs = []routeSpec{
 	{name: "authOIDCLinkByAdmin", method: http.MethodPost, path: "/oidc/pending/link-by-admin", doc: "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingLinkByAdminRequest](), response: typeOf[SignedInResponse](), limited: true, setsSession: true, op: "LinkPendingOIDCByAdmin", audit: "oidc.admin_link", serve: serveOIDCLinkByAdmin, resend: ResendSingleUse, trusts: true},
 	{name: "authOIDCLinkPending", method: http.MethodPost, path: "/oidc/link", doc: "Links the waiting identity to the signed-in account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PendingAttemptRequest](), response: typeOf[MeResponse](), setsSession: true, op: "LinkPendingOIDC", serve: serveOIDCLinkPending, resend: ResendSingleUse},
 	{name: "authOIDCUnlink", method: http.MethodDelete, path: "/oidc/link", doc: "Unlinks the signed-in account's single sign-on identity.", success: http.StatusNoContent, class: ClassRecentAuth, op: "UnlinkOIDC", serve: serveOIDCUnlink, resend: ResendConverging},
-	{name: "authInviteAcceptPassword", method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, setsSession: true, op: "AcceptInvitePassword", audit: "invite.accept", serve: serveInviteAcceptPassword, resend: ResendSingleUse, trusts: true},
+	{name: "authInviteAcceptPassword", method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, setsSession: true, op: "AcceptInvitePassword", audit: auditInvite, serve: serveInviteAcceptPassword, resend: ResendSingleUse, trusts: true},
+	{name: "authInviteAcceptPasskeyBegin", method: http.MethodPost, path: "/invite/passkey/begin", doc: "Starts the passkey registration that accepts an invite without a password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TokenRequest](), response: typeOf[CeremonyResponse](), tokenBody: true, op: "AcceptInvitePasskeyBegin", audit: auditInvite, serve: serveInviteAcceptPasskeyBegin, resend: ResendReplacesSecret},
+	{name: "authInviteAcceptPasskeyFinish", method: http.MethodPost, path: "/invite/passkey/finish", doc: "Finishes the passkey registration that accepts an invite and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignedInResponse](), setsSession: true, op: "AcceptInvitePasskeyFinish", audit: auditInvite, serve: serveInviteAcceptPasskeyFinish, resend: ResendSingleUse, trusts: true},
 	{name: "authRegisterPassword", method: http.MethodPost, path: "/register/password", doc: "Creates an account with a password where sign-ups are open and answers a session, a pending sign-in or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasswordRequest](), response: typeOf[RegistrationOutcome](), setsSession: true, op: "RegisterPassword", audit: auditRegister, serve: serveRegisterPassword, resend: ResendConverging, trusts: true},
 	{name: "authRegisterPasskeyBegin", method: http.MethodPost, path: "/register/passkey/begin", doc: "Starts the passkey registration that creates an account where sign-ups are open.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasskeyBeginRequest](), response: typeOf[CeremonyResponse](), op: "RegisterPasskeyBegin", audit: auditRegister, serve: serveRegisterPasskeyBegin, resend: ResendConverging},
 	{name: "authRegisterPasskeyFinish", method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), setsSession: true, op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish, resend: ResendSingleUse, trusts: true},
@@ -521,6 +524,11 @@ var opAnswers = map[string]answers{
 	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodePasswordRejected, passwordReasons...),
+	"AcceptInvitePasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
+		open(access.CodeForbidden, account.ReasonSingleOwner).
+		with(access.CodeOriginRefused, originReasons...),
+	"AcceptInvitePasskeyFinish": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeTokenInvalid, access.CodeSSOOnly).
+		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeInvalidBody, ReasonRedirectTooLong),

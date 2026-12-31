@@ -28,7 +28,8 @@ type SetupPasswordRequest struct {
 	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
-// TokenRequest is authInviteAcceptOIDC's body.
+// TokenRequest is authInviteAcceptOIDC's and authInviteAcceptPasskeyBegin's
+// body.
 type TokenRequest struct {
 	Token string `json:"token" wire:"nonempty"`
 }

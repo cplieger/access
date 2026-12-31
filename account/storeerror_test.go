@@ -368,6 +368,7 @@ var storeRefusals = map[string]map[string]error{
 	"AcceptInvitePassword":       {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPassword":           {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPasskeyFinish":      {"CreateUser": account.ErrUsernameTaken},
+	"AcceptInvitePasskeyFinish":  {"CreateUser": account.ErrUsernameTaken},
 	"CreateUser":                 {"CreateUser": account.ErrUsernameTaken},
 	"UpdateUser":                 {"UpdateUser": account.ErrUsernameTaken},
 	"CreatePendingOIDC":          {"CreateUser": account.ErrUsernameTaken},
@@ -383,7 +384,7 @@ var storeRefusals = map[string]map[string]error{
 // refusalAnswers is the refusal an operation answers in place of the store
 // sentinel storeRefusals declares, where the two differ: an invite whose
 // name was taken answers as a spent one (ASVS 5.0 V6.3.8).
-var refusalAnswers = map[string]error{"AcceptInvitePassword": access.ErrTokenInvalid}
+var refusalAnswers = map[string]error{"AcceptInvitePassword": access.ErrTokenInvalid, "AcceptInvitePasskeyFinish": access.ErrTokenInvalid}
 
 var storeSentinels = []error{account.ErrNotFound, account.ErrUsernameTaken, account.ErrOIDCIdentityTaken, account.ErrDuplicateCredential, account.ErrSetupComplete}
 

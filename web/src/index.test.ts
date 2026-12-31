@@ -242,6 +242,7 @@ const helpers = [
   "pendingLink",
   "readOIDCReturn",
   "refusedFields",
+  "acceptInviteWithPasskey",
   "registerPasskey",
   "sendSignals",
   "signInWithPasskey",

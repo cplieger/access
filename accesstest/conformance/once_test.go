@@ -194,6 +194,20 @@ func proofCases() []proofCase {
 				},
 			}
 		}},
+		{route: "authInviteAcceptPasskeyFinish", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite: %v", err)
+			}
+			pc, err := w.svc.AcceptInvitePasskeyBegin(t.Context(), client(), inv.Plaintext)
+			if err != nil {
+				t.Fatalf("AcceptInvitePasskeyBegin: %v", err)
+			}
+			return ceremonyFinish(t, w, "authInviteAcceptPasskeyFinish", pc, accesstest.NewPasskeyDevice(t).Register(pc.Options), cred{}, func(ctx context.Context, id string, body *bytes.Reader) error {
+				_, err := w.svc.AcceptInvitePasskeyFinish(ctx, client(), id, body)
+				return err
+			})
+		}},
 		{route: "authRegisterPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			w.turnOn(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights })
 			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol@home"})

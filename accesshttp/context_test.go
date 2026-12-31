@@ -136,6 +136,9 @@ func passthroughCases() []passthroughCase {
 			body := inviteBody(t, e.invite(t), testPassword)
 			return serve(t, e, "authInviteAcceptPassword", e.post(t, "authInviteAcceptPassword", body))
 		}},
+		{name: "invite_accept_passkey", route: "authInviteAcceptPasskeyFinish", opts: passkeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			return serve(t, e, "authInviteAcceptPasskeyFinish", e.invitedPasskeyFinish(t, nil, nil))
+		}},
 		{name: "session_renew", route: "authSessionRenew", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)
 			e.age(t, cookie, 2*time.Hour)

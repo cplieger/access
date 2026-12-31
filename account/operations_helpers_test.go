@@ -658,6 +658,37 @@ func publicOperations() []operation {
 				},
 			}
 		}},
+		{name: "AcceptInvitePasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite = %v", err)
+			}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.AcceptInvitePasskeyBegin(ctx, w.client, inv.Plaintext)
+				return err
+			}, want: none}
+		}},
+		{name: "AcceptInvitePasskeyFinish", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite = %v", err)
+			}
+			pc, err := w.svc.AcceptInvitePasskeyBegin(t.Context(), localClient, inv.Plaintext)
+			if err != nil {
+				t.Fatalf("AcceptInvitePasskeyBegin = %v", err)
+			}
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
+			var in account.SignedIn
+			return opCall{
+				run: func(ctx context.Context) (err error) {
+					in, err = w.svc.AcceptInvitePasskeyFinish(ctx, w.client, pc.ID, bytes.NewReader(body))
+					return err
+				},
+				want: func() []account.Event {
+					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: plainRights}, signedIn(in, access.MethodPasskey)}
+				},
+			}
+		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {

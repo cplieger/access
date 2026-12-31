@@ -19,6 +19,8 @@
   {"name":"authBrowsers","class":"session","right":"","resend":"","person_only":true},
   {"name":"authBrowsersForgetOthers","class":"recent_auth","right":"","resend":"converging","person_only":true},
   {"name":"authInviteAcceptOIDC","class":"public","right":"","resend":"replaces_secret","person_only":false},
+  {"name":"authInviteAcceptPasskeyBegin","class":"public","right":"","resend":"replaces_secret","person_only":false},
+  {"name":"authInviteAcceptPasskeyFinish","class":"public","right":"","resend":"single_use","person_only":false},
   {"name":"authInviteAcceptPassword","class":"public","right":"","resend":"single_use","person_only":false},
   {"name":"authKeyCreate","class":"recent_or_key_right","right":"api_keys","resend":"converging","person_only":false},
   {"name":"authKeyPause","class":"session","right":"","resend":"converging","person_only":true},

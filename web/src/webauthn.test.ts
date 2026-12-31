@@ -6,6 +6,7 @@ import type { AuthClient } from "./client.js";
 import type { AuthResult } from "./transport.js";
 import { authCode } from "./wire.js";
 import {
+  acceptInviteWithPasskey,
   passkeySupport,
   registerPasskey,
   sendSignals,
@@ -382,6 +383,37 @@ describe("signUpWithPasskey", () => {
     expect(out.kind === "failed" && typeof out.error !== "string" && authCode(out.error)).toBe(
       "auth_registration_closed",
     );
+  });
+});
+
+// An account an invite creates with a passkey and no password.
+describe("acceptInviteWithPasskey", () => {
+  it("sends the invite's token, then the registration, and answers the session", async () => {
+    bareplatform();
+    credentialsCreate(attests);
+    const s = fakeServer({
+      "POST /api/auth/invite/passkey/begin": creation,
+      "POST /api/auth/invite/passkey/finish": ok("SignedInResponse"),
+    });
+    expect(await acceptInviteWithPasskey(s.client, { token: "t-1" })).toEqual({
+      kind: "signed-in",
+      result: fixture("SignedInResponse"),
+    });
+    expect(s.sent[0]?.body).toEqual({ token: "t-1" });
+    expect(s.sent[1]?.body).toEqual(attestationJSON);
+    expect(s.sent[1]?.headers.get("X-Auth-Ceremony")).toBe("c-create");
+  });
+
+  it("maps a refused registration as registerPasskey does", async () => {
+    bareplatform();
+    credentialsCreate(attests);
+    const s = fakeServer({
+      "POST /api/auth/invite/passkey/begin": creation,
+      "POST /api/auth/invite/passkey/finish": refusal(400, "auth_not_discoverable"),
+    });
+    expect(await acceptInviteWithPasskey(s.client, { token: "t-1" })).toEqual({
+      kind: "not-discoverable",
+    });
   });
 });
 
@@ -790,6 +822,13 @@ describe("every passkey prompt takes a signal", () => {
       "/api/auth/register/passkey/begin",
       "/api/auth/register/passkey/finish",
       (s, o) => signUpWithPasskey(s.client, { username: "carol" }, o),
+    ],
+    [
+      "acceptInviteWithPasskey",
+      "create",
+      "/api/auth/invite/passkey/begin",
+      "/api/auth/invite/passkey/finish",
+      (s, o) => acceptInviteWithPasskey(s.client, { token: "t-1" }, o),
     ],
     [
       "stepUpWithPasskey",
