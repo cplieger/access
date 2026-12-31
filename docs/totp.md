@@ -173,11 +173,19 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, tell the owner its path, and give `Config.TOTP` a sealer of `access.NewEphemeralSealer`. Never switch the second factor off for it.
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, and tell the owner its path. Give `Config.TOTP` and `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer` for that time. Never leave one of the two out. Without `Config.TOTP` a password alone would let people in, and without `LastingKeys` the API keys of people whom the login service has let go would work again.
 
-- **Until the key is back,** passkeys, single sign-on and passwords without a second factor work as before. Whoever has an authenticator app signs in with the password and their recovery code, or with a passkey. A code answers `auth_second_factor_unavailable`, and nothing counts against the person. An app that somebody sets up in that time works until the next start, and after it they need their new recovery code once more.
-- **When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with their recovery code once and sets up a new one, or gets a temporary password with `ResetSecondFactor`.
-- **When the old file turns up later,** put its key second in the ring, and every authenticator app nobody has replaced works again.
+**Until the key is back:**
+
+- Passkeys, API keys and passwords without a second factor work as before.
+- Whoever has an authenticator app signs in with a passkey, or with the password and their recovery code. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
+- The recovery code gives the old authenticator app up for good. A new one that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
+- Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
+- `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and every lock is gone for good.
+
+**When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey, or once with their recovery code, and sets up a new one. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys.
+
+**When the old file turns up later,** put its key second in the ring, and every authenticator app that nobody has replaced works again.
 
 ## Notifications
 

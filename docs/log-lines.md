@@ -215,3 +215,4 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.admin.refused` | INFO | A command was refused. `code` says why |
 | `access.admin.failed` | ERROR | A command failed |
 | `access.admin.unchecked` | WARN | A request came to the commands over a connection that nobody checked |
+| `access.setup.open` | INFO | Nobody has an account yet. `address` says where to open the app, and `command` prints the code for the first one |
