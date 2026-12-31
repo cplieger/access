@@ -262,7 +262,7 @@ func TestDigitsThatRanOut(t *testing.T) {
 func TestNewDigitsDuringAFault(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{options: options{store: fs}})}
+	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{store: fs})}
 	w.p = w.sessionPrincipal(t, w.alice, w.now())
 	old := w.begin(t, "alice@work.example")
 	w.pass(time.Minute)
@@ -298,7 +298,7 @@ func TestAConfirmedAddressAgain(t *testing.T) {
 func TestDigitsAfterAFault(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{options: options{store: fs}})}
+	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{store: fs})}
 	w.p = w.sessionPrincipal(t, w.alice, w.now())
 	code := w.begin(t, "alice@work.example")
 	fs.failCall("UpdateUser")
