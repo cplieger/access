@@ -55,7 +55,7 @@ adapter, err := set.Adapter(accounts, own) // for the Adapters of your table; ow
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. For these take the section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`: `reach.Definition()` in `Sections`, `reach.Row()` in `Rows` and `reach.Apply` as `Landed`. In this file it still counts on the day when the file with your other settings is damaged. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered, and after `SetAddress` too. Without it they take effect a moment later, by the store's `OnSaved`.
 - **`Adapter`** answers for your app's own settings too. Give it your `settingsapi.Set` in place of calling `settingsapi.Adapter` yourself: a table takes one adapter of that package.
-- **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
+- **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`. Put `signin.import` and `signin.import.check` into `Skip`, since a file changes nothing of these settings.
 
 A file that you close and open again needs `stop` in between and `Open` afterwards.
 
