@@ -116,3 +116,23 @@ func TestForgetUserBrowsersIsRefused(t *testing.T) {
 	w.requireLeft(t, w.laptop, w.phone, w.old)
 	w.requireSessions(t, w.here.SessionID, w.phoneSession)
 }
+
+// Whoever holds the stolen laptop may be waiting at the second step: that sign-in ends
+// with the others.
+func TestForgetUserBrowsersEndsASignInUnderWay(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{limiter: manyTries})
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	secret := sealTOTP(t, f.mem, f.sealer, u)
+	now := time.Now()
+	f.at.Store(&now)
+	out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	owner := mustOwner(t, f.mem, "root@home")
+	if err := f.svc.ForgetUserBrowsers(t.Context(), f.sessionPrincipal(t, owner, f.now()), u.ID, ""); err != nil {
+		t.Fatalf("ForgetUserBrowsers = %v", err)
+	}
+	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the second step after it = %v, want ErrTokenInvalid", err)
+	}
+}
