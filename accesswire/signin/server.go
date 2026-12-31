@@ -14,8 +14,8 @@ import (
 )
 
 // FirstOwner is account.Config.FirstOwner: the first setup saves the name it was
-// opened by as the app's address, together with the owner. Opened by a number,
-// or behind a proxy that hides the name, it saves none.
+// opened by as the app's address, together with the owner, unless there is one
+// already. Opened by a number, or behind a proxy that hides the name, it saves none.
 func (s *Set) FirstOwner() account.FirstOwner { return firstOwner{s} }
 
 type firstOwner struct{ s *Set }
@@ -42,7 +42,7 @@ func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.First
 // changeAddress is Change of the address, and begins anew with one that nobody can read any
 // of. Change refuses that, and then neither the server nor the first setup could repair it.
 func (s *Set) changeAddress(ctx context.Context, tx *sqlitestore.Tx, who string, do func(*Address)) (settings.Stored[Address], error) {
-	st, err := s.address.Change(ctx, tx, who, func(v *Address) error { do(v); return nil })
+	st, err := s.address.Change(ctx, tx, who, func(v *Address) error { do(v); return nil }, "address")
 	if !errors.Is(err, settings.ErrInvalid) {
 		return st, err
 	}
@@ -72,6 +72,9 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 	db, err := s.file()
 	if err != nil {
 		return account.RulesImpact{}, err
+	}
+	if to != "" && !Origin(to).isAddress() { // Change says nothing of one that is stored already
+		return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
 	}
 	var takes account.RulesImpact
 	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
