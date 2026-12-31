@@ -131,6 +131,7 @@ export type {
   ActivityBy,
   ActivityEntryView,
   ActivityView,
+  BrowserForgetRequest,
   BrowserView,
   FailedTriesView,
   CeremonyResponse,

@@ -301,6 +301,8 @@ var routeFailureKinds = map[string]string{
 	"authAdminTemporaryPassword":    "authAdminTemporaryPassword.failure",
 	"authAdminUserFactors":          "authAdminUserFactors.failure",
 	"authAdminFactorsRemove":        "authAdminFactorsRemove.failure",
+	"authAdminUserBrowsers":         "authAdminUserBrowsers.failure",
+	"authAdminUserBrowsersForget":   "authAdminUserBrowsersForget.failure",
 	"authAdminSSOReadiness":         "authAdminSSOReadiness.failure",
 	"authAdminSSOApply":             "authAdminSSOApply.failure",
 	"authAdminUsersDelete":          "authAdminUsersDelete.failure",

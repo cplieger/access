@@ -121,6 +121,23 @@ func serveAdminFactorsRemove(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAdminUserBrowsers(h *Handler, c *call) error {
+	list, err := h.acct.UserBrowsers(c.r.Context(), c.p, c.id)
+	return answerBrowsers(c, list, err)
+}
+
+func serveAdminUserBrowsersForget(h *Handler, c *call) error {
+	req, err := decodeJSON[BrowserForgetRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	if err := h.acct.ForgetUserBrowsers(c.r.Context(), c.p, c.id, req.ID); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
 // serveAdminSSOReadiness reads what a change of the SSO mode would do; a
 // state refusal is the body's, as authAdminSSOApply would answer it.
 func serveAdminSSOReadiness(h *Handler, c *call) error {

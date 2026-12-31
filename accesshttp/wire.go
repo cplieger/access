@@ -921,6 +921,12 @@ type BrowserView struct {
 	Current  bool   `json:"current"`
 }
 
+// BrowserForgetRequest names the browser an admin ends somebody's sign-ins on, by its
+// BrowserView.ID; without one it is every browser.
+type BrowserForgetRequest struct {
+	ID string `json:"id,omitempty"`
+}
+
 // KeyView is one API key, never its secret or hash.
 type KeyView struct {
 	CreatedAt  time.Time `json:"created_at"`

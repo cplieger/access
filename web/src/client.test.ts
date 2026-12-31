@@ -194,8 +194,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(94);
-    expect(jsonRoutes).toHaveLength(94);
+    expect(methods).toHaveLength(96);
+    expect(jsonRoutes).toHaveLength(96);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)

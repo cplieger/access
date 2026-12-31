@@ -447,6 +447,11 @@ export const parseFactorsView: Validator<FactorsView> = object({
   ),
 });
 
+/** The browser an admin ends somebody's sign-ins on, by its `BrowserView.id`; without one it is every browser. */
+export interface BrowserForgetRequest {
+  readonly id?: string;
+}
+
 /**
  * What the person has lost. With nothing in it the way back is opened once more for somebody with
  * no_way_in, such as when a mail never came.
@@ -1668,6 +1673,8 @@ export const AUDIT_KINDS = [
   "authAdminTemporaryPassword.failure",
   "authAdminUserFactors.failure",
   "authAdminFactorsRemove.failure",
+  "authAdminUserBrowsers.failure",
+  "authAdminUserBrowsersForget.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUsersDelete.failure",

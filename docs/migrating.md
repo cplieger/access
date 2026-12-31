@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An admin ends a sign-in on a stolen laptop
+
+1. **Offer it in your list of people,** for an app with several: `adminUserBrowsers(id)` shows where somebody is signed in, and `adminForgetBrowsers(id, { id: browser })` ends it, or `{}` for all of them. Everything else of the account stays ([Known browsers](configuration.md#known-browsers)).
+2. **Mount the two routes** `authAdminUserBrowsers` and `authAdminUserBrowsersForget`, or leave them out with `Handler.Without`. With `accesswire` name both rows in `Mount` or `Skip`.
+3. **A `Policy` of your own** is asked `OpForgetBrowsers`. `RightsPolicy` allows it to whoever manages people.
+
 ## The login service is set up on the page "Sign-in"
 
 An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer builds its provider by itself.

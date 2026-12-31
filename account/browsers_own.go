@@ -28,13 +28,18 @@ func (s *Service) Browsers(ctx context.Context, p access.Principal) ([]ListedBro
 	if _, err := requireSession(p); err != nil {
 		return nil, err
 	}
+	return s.browsersOf(ctx, p, p.User.ID)
+}
+
+// browsersOf is the browsers userID's account knows, as p sees them.
+func (s *Service) browsersOf(ctx context.Context, p access.Principal, userID int64) ([]ListedBrowser, error) {
 	type own struct {
 		browsers []access.Browser
 		sessions []access.Session
 	}
 	all, err := read(ctx, s, func(tx Tx) (o own, err error) {
-		if o.browsers, err = tx.BrowsersByUserID(ctx, p.User.ID); err == nil {
-			o.sessions, err = tx.SessionsByUserID(ctx, p.User.ID)
+		if o.browsers, err = tx.BrowsersByUserID(ctx, userID); err == nil {
+			o.sessions, err = tx.SessionsByUserID(ctx, userID)
 		}
 		return o, err
 	})

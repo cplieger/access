@@ -29,8 +29,10 @@ const (
 	// OpGiveTemporaryPassword is an admin's session issuing Target one
 	// (Service.GiveTemporaryPassword).
 	OpGiveTemporaryPassword Operation = "give_temporary_password"
-	OpResetSecondFactor     Operation = "reset_second_factor" // delete Target's TOTP and recovery code, out of band only
-	OpUnlinkOIDC            Operation = "unlink_oidc"         // remove Target's identity-provider link for them
+	// OpForgetBrowsers ends where Target is signed in (Service.ForgetUserBrowsers).
+	OpForgetBrowsers    Operation = "forget_browsers"
+	OpResetSecondFactor Operation = "reset_second_factor" // delete Target's TOTP and recovery code, out of band only
+	OpUnlinkOIDC        Operation = "unlink_oidc"         // remove Target's identity-provider link for them
 	// OpApplySSO is a change of the stored SSO mode. account decides it
 	// itself, owners and out-of-band actors only, and asks no Policy; it
 	// names the operation of its PolicyErrors.
@@ -128,7 +130,7 @@ func (p RightsPolicy) Authorize(_ context.Context, d Decision) error {
 		return &PolicyError{Op: d.Op, Reason: ReasonNotOwner}
 	case OpDeleteUser, OpSetRights, OpSetEnabled, OpRename:
 		return changeUser(d, actor)
-	case OpInvite, OpListUsers, OpGiveTemporaryPassword:
+	case OpInvite, OpListUsers, OpGiveTemporaryPassword, OpForgetBrowsers:
 		return requireRight(d, access.RightUsers)
 	default:
 		return &PolicyError{Op: d.Op, Reason: ReasonUnknownOperation}

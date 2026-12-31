@@ -51,6 +51,7 @@ import type {
   ActivityView,
   AssertionJSON,
   AttestationJSON,
+  BrowserForgetRequest,
   BrowserView,
   CeremonyResponse,
   InviteAcceptRequest,
@@ -445,6 +446,14 @@ export interface AuthClient {
     id: number,
     r?: TemporaryPasswordRequest,
   ): Promise<Settled<TemporaryPasswordResponse>>;
+  /** Where somebody is signed in and which browsers their account knows, as `browsers()` says it of one's own. */
+  adminUserBrowsers(id: number): Promise<Settled<readonly BrowserView[]>>;
+  /**
+   * Ends somebody's sign-ins on one browser, or on all of them with `{}`, and forgets it: for a
+   * stolen laptop. Their password, passkeys and API keys stay. It needs a recent sign-in, and of
+   * somebody who manages users only an owner does it.
+   */
+  adminForgetBrowsers(id: number, r: BrowserForgetRequest): Promise<Settled<void>>;
   /** What somebody has beside a password: ask them which of it is lost. */
   adminUserFactors(id: number): Promise<Settled<FactorsView>>;
   /**
@@ -988,6 +997,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
         body: r,
       }),
+    adminUserBrowsers: (id) => json("GET", p(`/users/${String(id)}/browsers`), browserList),
+    adminForgetBrowsers: (id, r) => empty("POST", p(`/users/${String(id)}/browsers/forget`), r),
     adminUserFactors: (id) => json("GET", p(`/users/${String(id)}/factors`), parseFactorsView),
     adminRemoveFactors: (id, r) =>
       json("POST", p(`/users/${String(id)}/factors/remove`), parseWayBackResponse, { body: r }),

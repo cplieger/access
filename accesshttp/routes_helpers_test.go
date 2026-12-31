@@ -234,6 +234,11 @@ func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in acco
 	return v.accountAPI.CreateInvite(ctx, p, in, ttl, how)
 }
 
+func (v vanishing) ForgetUserBrowsers(ctx context.Context, p access.Principal, userID int64, id string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.ForgetUserBrowsers(ctx, p, userID, id)
+}
+
 func (v vanishing) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.RemoveFactors(ctx, p, userID, lost)

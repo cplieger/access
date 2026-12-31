@@ -73,6 +73,7 @@ import type {
   PendingLinkByAdminRequest,
   AddressCodeRequest,
   AddressRequest,
+  BrowserForgetRequest,
   LostRequest,
   ProfileRequest,
   RedirectRequest,
@@ -129,6 +130,7 @@ const numberList: Validator<readonly number[]> = (v) =>
   Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
     ? [...(v as number[])]
     : undefined;
+const parseBrowserForgetRequest: Validator<BrowserForgetRequest> = object({ id: opt(str) });
 const parseLostRequest: Validator<LostRequest> = object({
   totp: opt(bool),
   recovery_code: opt(bool),
@@ -353,6 +355,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PendingLinkResponse: parsePendingLinkResponse,
   AddressRequest: parseAddressRequest,
   LostRequest: parseLostRequest,
+  BrowserForgetRequest: parseBrowserForgetRequest,
   FactorsView: parseFactorsView,
   WayBackResponse: parseWayBackResponse,
   AddressCodeRequest: parseAddressCodeRequest,

@@ -4742,6 +4742,66 @@
     },
     {
       "policy": "multi_user",
+      "route": "authAdminUserBrowsers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsers",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsers",
+      "presented": "other_right_key",
+      "code": "auth_right_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsers",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsersForget",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsersForget",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsersForget",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsersForget",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserBrowsersForget",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
       "route": "authAdminSSOReadiness",
       "presented": "anonymous",
       "code": "auth_required"

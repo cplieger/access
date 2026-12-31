@@ -253,6 +253,10 @@ func serveSessionsRevokeOthers(h *Handler, c *call) error {
 
 func serveBrowsers(h *Handler, c *call) error {
 	list, err := h.acct.Browsers(c.r.Context(), c.p)
+	return answerBrowsers(c, list, err)
+}
+
+func answerBrowsers(c *call, list []account.ListedBrowser, err error) error {
 	if err != nil {
 		return err
 	}

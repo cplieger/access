@@ -165,6 +165,7 @@ func fixtures() []fixture {
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "FactorsView", value: FactorsView{TOTP: true, RecoveryCode: true, Passkeys: []HeldPasskeyView{{ID: 3, Name: "phone", CreatedAt: goldenTime, LastUsedAt: goldenLater}}}},
+		{name: "BrowserForgetRequest", request: true, value: BrowserForgetRequest{ID: "0123456789abcdef0123456789abcdef"}},
 		{name: "LostRequest", request: true, value: LostRequest{Passkeys: []Number{3}, TOTP: true, RecoveryCode: true, KeepKeys: true}},
 		{name: "WayBackResponse", value: WayBackResponse{Mail: account.InviteMailWaiting, TemporaryPassword: &TemporaryPasswordResponse{ExpiresAt: goldenLater, TemporaryPassword: "fixture-temporary-password"}}},
 		{name: "TemporaryPasswordRequest", value: TemporaryPasswordRequest{KeepKeys: true}},

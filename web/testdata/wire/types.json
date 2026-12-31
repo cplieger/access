@@ -172,6 +172,12 @@
       "name": "clientExtensionResults"
     }
   ],
+  "BrowserForgetRequest": [
+    {
+      "name": "id",
+      "optional": true
+    }
+  ],
   "BrowserView": [
     {
       "name": "first_used"

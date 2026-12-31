@@ -114,6 +114,8 @@
   "authAdminTemporaryPassword.failure",
   "authAdminUserFactors.failure",
   "authAdminFactorsRemove.failure",
+  "authAdminUserBrowsers.failure",
+  "authAdminUserBrowsersForget.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUsersDelete.failure",

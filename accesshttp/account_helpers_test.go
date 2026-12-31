@@ -450,6 +450,14 @@ func (s stubAccount) Factors(ctx context.Context, p access.Principal, userID int
 	return stubbed(s, "Factors", func() (account.Factors, error) { return s.accountAPI.Factors(ctx, p, userID) })
 }
 
+func (s stubAccount) UserBrowsers(ctx context.Context, p access.Principal, userID int64) ([]account.ListedBrowser, error) {
+	return stubbed(s, "UserBrowsers", func() ([]account.ListedBrowser, error) { return s.accountAPI.UserBrowsers(ctx, p, userID) })
+}
+
+func (s stubAccount) ForgetUserBrowsers(ctx context.Context, p access.Principal, userID int64, id string) error {
+	return stubbedErr(s, "ForgetUserBrowsers", func() error { return s.accountAPI.ForgetUserBrowsers(ctx, p, userID, id) })
+}
+
 func (s stubAccount) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error) {
 	return stubbed(s, "RemoveFactors", func() (account.WayBack, error) { return s.accountAPI.RemoveFactors(ctx, p, userID, lost) })
 }

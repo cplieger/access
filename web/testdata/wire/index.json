@@ -3,6 +3,7 @@
   "AddressCodeRequest",
   "AddressRequest",
   "AuthenticationResponseJSON",
+  "BrowserForgetRequest",
   "BrowserView",
   "CeremonyResponse",
   "CodeRequest",

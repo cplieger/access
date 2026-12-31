@@ -132,6 +132,18 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{factors, access.CodeRightRequired}] = byAlice(factors, "")
 	out[scenarioKey{factors, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(factors, aliceID, ""))
 	out[scenarioKey{factors, access.CodeNotFound}] = scenario{arrange: byRoot(factors, missing, "")}
+
+	const browsers, forget = "authAdminUserBrowsers", "authAdminUserBrowsersForget"
+	out[scenarioKey{browsers, access.CodeForbidden}] = policy(account.OpListUsers, byRoot(browsers, aliceID, ""))
+	out[scenarioKey{browsers, access.CodeRightRequired}] = byAlice(browsers, "")
+	out[scenarioKey{browsers, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(browsers, aliceID, ""))
+	out[scenarioKey{browsers, access.CodeNotFound}] = scenario{arrange: byRoot(browsers, missing, "")}
+	out[scenarioKey{forget, access.CodeForbidden}] = policy(account.OpForgetBrowsers, byRoot(forget, aliceID, `{}`))
+	out[scenarioKey{forget, access.CodeRightRequired}] = byAlice(forget, `{}`)
+	out[scenarioKey{forget, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(forget, aliceID, `{}`))
+	out[scenarioKey{forget, access.CodeNotFound}] = scenario{arrange: byRoot(forget, aliceID, `{"id":"0123456789abcdef0123456789abcdef"}`)}
+	out[scenarioKey{forget, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(forget, aliceID, `{}`)}
+
 	// bare is alice with nothing to sign in with, for whom the way back is opened again.
 	bare := func(t *testing.T, e *env) string {
 		alice := e.user(t, "alice@home")

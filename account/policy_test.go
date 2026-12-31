@@ -88,6 +88,7 @@ func TestRightsPolicyTable(t *testing.T) {
 		{op: account.OpSetEnabled, target: new(userV), enabled: true, allowed: adminOnly},
 		{op: account.OpInvite, rights: userRights, allowed: adminOnly},
 		{op: account.OpListUsers, allowed: adminOnly},
+		{op: account.OpForgetBrowsers, target: new(userU), allowed: adminOnly},
 		{op: account.OpManageAllKeys, allowed: adminOrOOB},
 		{op: account.OpCreateKeyFor, target: new(userU), allowed: map[string]bool{"out_of_band": true}},
 		{op: account.OpCreateKeyFor, target: new(userV)},

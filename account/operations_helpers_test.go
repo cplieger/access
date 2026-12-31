@@ -1277,6 +1277,23 @@ func adminOperations() []operation {
 			target := w.user(t)
 			return opCall{actor: actorOf(p), run: func(ctx context.Context) error { _, err := w.svc.Factors(ctx, p, target.ID); return err }, want: none}
 		}},
+		{name: "UserBrowsers", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{actor: actorOf(p), run: func(ctx context.Context) error { _, err := w.svc.UserBrowsers(ctx, p, target.ID); return err }, want: none}
+		}},
+		{name: "ForgetUserBrowsers", class: classRecentAuth, transport: plainRefused, manages: true, asks: []account.Operation{account.OpForgetBrowsers}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			knownCookie(t, w.mem, target)
+			on := putSession(t, w.mem, liveSession(t, target))
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error { return w.svc.ForgetUserBrowsers(ctx, p, target.ID, "") },
+				want: events(
+					account.Event{Kind: account.EventUserSessionsRevoked, UserID: target.ID, SessionIDs: []string{on.ID}, Actor: actorOf(p)},
+					account.Event{Kind: account.EventBrowserForgotten, UserID: target.ID, Actor: actorOf(p)},
+				),
+			}
+		}},
 		{name: "RemoveFactors", class: classRecentAuth, transport: plainRefused, manages: true, asks: []account.Operation{account.OpGiveTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			storeTOTP(t, w.mem, target)

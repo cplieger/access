@@ -109,6 +109,8 @@ var wantClasses = map[string]struct {
 	"authAdminTemporaryPassword":    {class: ClassRecentAuth},
 	"authAdminUserFactors":          {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminFactorsRemove":        {class: ClassRecentAuth},
+	"authAdminUserBrowsers":         {class: ClassKeyRight, right: access.RightUsers},
+	"authAdminUserBrowsersForget":   {class: ClassRecentAuth},
 	"authAdminSSOReadiness":         {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminSSOApply":             {class: ClassRecentAuth},
 	"authAdminInvite":               {class: ClassRecentOrKeyRight, right: access.RightUsers},
