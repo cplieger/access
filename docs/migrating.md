@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The page's account goes to your transport as an option
+
+In v1.0.0-dev.95 and v1.0.0-dev.96 no write of the browser client left the page where `createFetch` of `@cplieger/reactive` 3.0.0-dev.17 or later was its transport: the client set the header `Account-Expect`, which `createFetch` sets itself and refuses from anybody else. The client hands over `expect` now.
+
+1. **Take this version of `@cplieger/access`** with `@cplieger/reactive` 3.0.0-dev.14 or later. Nothing else changes for you.
+2. **A transport of your own** reads `options.expect` and sends it: `headers["Account-Expect"] = JSON.stringify(options.expect)`. Without it a page writes for whoever signed in from another tab.
+3. **A call of your own through `client.request`** that named another account by the header names it by `expect`, without the outer quotes.
+
 ## Settings for the address, for what people need to sign in, and for how long they stay
 
 Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for your settings: it keeps the app's address, whether everybody needs a second factor, whether passwords are left to the owners, and the times of a stay, answers the page's calls for an owner alone, and gives `account` and `access` what follows. [The settings of the sign-in](signin-settings.md) shows how to add it.
