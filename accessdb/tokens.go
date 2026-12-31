@@ -10,10 +10,10 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const oneTimeColumns = "hash, id, purpose, rights, username, issued_by_key, created_at, expires_at"
+const oneTimeColumns = "hash, id, purpose, rights, username, issued_by_key, issued_by_user, created_at, expires_at"
 
 func scanToken(r *sql.Rows) (k access.OneTimeToken, err error) {
-	err = r.Scan(hashOf{&k.Hash}, &k.ID, &k.Purpose, listOf{&k.Rights}, &k.Username, &k.IssuedByKey, timeOf{&k.CreatedAt}, timeOf{&k.ExpiresAt})
+	err = r.Scan(hashOf{&k.Hash}, &k.ID, &k.Purpose, listOf{&k.Rights}, &k.Username, &k.IssuedByKey, &k.IssuedByUser, timeOf{&k.CreatedAt}, timeOf{&k.ExpiresAt})
 	return k, err
 }
 
@@ -21,8 +21,8 @@ func (t *tx) CreateOneTimeToken(ctx context.Context, k access.OneTimeToken) erro
 	if k.Hash.IsZero() || k.ID == "" {
 		return errEmpty
 	}
-	n, err := t.write(ctx, "insert into access_tokens("+oneTimeColumns+") values(?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing",
-		hash(k.Hash), k.ID, k.Purpose, asJSON(k.Rights), k.Username, k.IssuedByKey, ms(k.CreatedAt), ms(k.ExpiresAt))
+	n, err := t.write(ctx, "insert into access_tokens("+oneTimeColumns+") values(?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing",
+		hash(k.Hash), k.ID, k.Purpose, asJSON(k.Rights), k.Username, k.IssuedByKey, k.IssuedByUser, ms(k.CreatedAt), ms(k.ExpiresAt))
 	if err == nil && n == 0 {
 		err = errTaken
 	}

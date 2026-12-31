@@ -11,12 +11,12 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const userColumns = `id, username, confirmed_at, display_name, rights, coalesce(issuer, ''), coalesce(subject, ''), oidc_name, password,
+const userColumns = `id, username, confirmed_at, display_name, rights, made_by, coalesce(issuer, ''), coalesce(subject, ''), oidc_name, password,
 	passkey_handle, coalesce(recovery_generation, 0), coalesce(grant_generation, 0), enabled, owner, waiting, created_at, updated_at`
 
 func scanUser(r *sql.Rows) (u access.User, err error) {
 	var recovery, grant int64
-	err = r.Scan(&u.ID, &u.Username, timeOf{&u.ConfirmedAt}, &u.DisplayName, listOf{&u.Rights}, &u.OIDC.Issuer, &u.OIDC.Subject, &u.OIDCName, hashOf{&u.PasswordHash},
+	err = r.Scan(&u.ID, &u.Username, timeOf{&u.ConfirmedAt}, &u.DisplayName, listOf{&u.Rights}, listOf{&u.MadeBy}, &u.OIDC.Issuer, &u.OIDC.Subject, &u.OIDCName, hashOf{&u.PasswordHash},
 		&u.WebAuthnHandle, &recovery, &grant, &u.Enabled, &u.Owner, &u.WaitingApproval, timeOf{&u.CreatedAt}, timeOf{&u.UpdatedAt})
 	u.RecoveryGeneration, u.GrantGeneration = uint64(recovery), uint64(grant) //nolint:gosec // G115: the same 64 bits both ways
 	return u, err
@@ -89,10 +89,10 @@ func (t *tx) CreateUser(ctx context.Context, u *access.User) error {
 		return err
 	}
 	issuer, subject := identity(u.OIDC)
-	id, err := t.insert(ctx, `insert into access_users(id, username, confirmed_at, display_name, rights, issuer, subject, oidc_name, password,
+	id, err := t.insert(ctx, `insert into access_users(id, username, confirmed_at, display_name, rights, made_by, issuer, subject, oidc_name, password,
 		passkey_handle, recovery_generation, grant_generation, enabled, owner, waiting, created_at, updated_at)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict(id) do nothing`,
-		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), issuer, subject, u.OIDCName, hash(u.PasswordHash), blob(u.WebAuthnHandle),
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict(id) do nothing`,
+		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), asJSON(u.MadeBy), issuer, subject, u.OIDCName, hash(u.PasswordHash), blob(u.WebAuthnHandle),
 		int64(u.RecoveryGeneration), int64(u.GrantGeneration), u.Enabled, u.Owner, u.WaitingApproval, ms(u.CreatedAt), ms(u.UpdatedAt)) //nolint:gosec // G115: the same 64 bits both ways
 	if err == nil {
 		u.ID = id
@@ -144,10 +144,10 @@ func (t *tx) UpdateUser(ctx context.Context, u *access.User) error {
 		return err
 	}
 	issuer, subject := identity(u.OIDC)
-	return t.writeOne(ctx, `update access_users set username = ?, confirmed_at = ?, display_name = ?, rights = ?, issuer = ?, subject = ?, oidc_name = ?,
+	return t.writeOne(ctx, `update access_users set username = ?, confirmed_at = ?, display_name = ?, rights = ?, made_by = ?, issuer = ?, subject = ?, oidc_name = ?,
 		password = ?, passkey_handle = ?, recovery_generation = ?, grant_generation = ?, enabled = ?, owner = ?, waiting = ?, created_at = ?, updated_at = ?
 		where id = ?`,
-		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), issuer, subject, u.OIDCName, hash(u.PasswordHash), blob(u.WebAuthnHandle),
+		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), asJSON(u.MadeBy), issuer, subject, u.OIDCName, hash(u.PasswordHash), blob(u.WebAuthnHandle),
 		int64(u.RecoveryGeneration), int64(u.GrantGeneration), u.Enabled, u.Owner, u.WaitingApproval, ms(u.CreatedAt), ms(u.UpdatedAt), u.ID) //nolint:gosec // G115: the same 64 bits both ways
 }
 

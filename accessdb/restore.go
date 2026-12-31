@@ -22,8 +22,8 @@ func ceil(t time.Time) int64 {
 
 // owned are the tables beside the users, each after the one its rows belong to.
 var owned = []string{
-	"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
-	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures", "access_attributions",
+	"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
+	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures",
 	"access_log", "access_log_head", "access_log_classes",
 }
 
@@ -32,24 +32,43 @@ var owned = []string{
 // or with one nobody has set up yet, nobody gets in by themselves: everybody is
 // off, and nobody has a right. Nobody waits for approval, or the sweep would
 // delete them with the app's rows. Each gets a new passkey handle, without which
-// no browser makes a passkey. The store has emptied what Part leaves out
+// no browser makes a passkey. The mode of single sign-on does not come along: it
+// would send everybody through a login service that this installation does not
+// have, and the app would not start. The store has emptied what Part leaves out
 // of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	if today != nil {
-		_, setUp, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users where enabled limit 1")
-		if err != nil {
-			return err
-		}
-		if setUp {
-			return takeOver(ctx, today, tx)
-		}
+	if setUp, err := isSetUp(ctx, today); err != nil {
+		return err
+	} else if setUp {
+		return takeOver(ctx, today, tx)
+	}
+	// A way that cannot be read would keep the app from reading anybody.
+	if _, err := tx.ExecContext(ctx, `update access_users set made_by = '[]' where case
+		when not json_valid(made_by) or json_type(made_by) <> 'array' then true
+		else exists(select 1 from json_each(made_by) where type <> 'object'
+			or coalesce(json_type(value, '$.user'), 'integer') <> 'integer' or coalesce(json_type(value, '$.key'), 'integer') <> 'integer'
+			or coalesce(json_type(value, '$.name'), 'text') <> 'text') end`); err != nil {
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',
 		passkey_handle = randomblob(64), created_at = ?1, updated_at = ?1`, time.Now().UnixMilli())
 	if err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, "delete from access_settings"); err != nil {
+		return err
+	}
 	return logRestored(ctx, tx)
+}
+
+// isSetUp reports whether today is a file whose accounts somebody uses. One that was
+// just made has nobody, and taking that over would delete everybody.
+func isSetUp(ctx context.Context, today *sqlitestore.Tx) (bool, error) {
+	if today == nil {
+		return false, nil
+	}
+	_, is, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users where enabled limit 1")
+	return is, err
 }
 
 // completed gives tx the rows of which there is one each, where a damaged or a
@@ -85,14 +104,17 @@ func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
 	}})
 }
 
-// wentBack keeps the accounts of today as well. After an update of access's
-// own tables, or where the file of today is damaged, it cannot read them, and whatever signs in without a
-// password, a passkey or a key ends.
+// wentBack keeps the accounts of today as well. After an update of access's own
+// tables, or where the file of today is damaged, it cannot read them, and after a
+// reset there are none. Whatever signs in without a password, a passkey or a key
+// ends then.
 func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	if today != nil {
+	if setUp, err := isSetUp(ctx, today); err != nil {
+		return err
+	} else if setUp {
 		return takeOver(ctx, today, tx)
 	}
-	for _, q := range []string{"delete from access_sessions", "delete from access_tokens", "delete from access_temporary_passwords"} {
+	for _, q := range []string{"delete from access_sessions", "delete from access_browsers", "delete from access_tokens", "delete from access_temporary_passwords"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}

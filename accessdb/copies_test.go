@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 		TokenHash: access.NewHash("session of " + name), ID: "session-" + name, UserID: u.ID, AuthMethod: access.MethodPassword,
 		CreatedAt: at, LastActivity: at, AuthTime: at, StepUpTime: at,
 	}))
+	check(t, d.CreateBrowser(ctx, access.Browser{ID: "browser-" + name, TokenHash: access.NewHash("browser of " + name), UserID: u.ID, FirstUsed: at, LastUsed: at}))
 	check(t, d.CreatePasskey(ctx, &access.PasskeyCredential{
 		CredentialID: []byte("credential of " + name), PublicKey: []byte{1}, AAGUID: []byte{2}, UserID: u.ID, CreatedAt: at, LastUsedAt: at, Discoverable: new(true),
 	}))
@@ -55,7 +57,6 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 	check(t, d.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: at}))
 	check(t, d.SetRecoveryCode(ctx, access.RecoveryCode{UserID: u.ID, Hash: access.NewHash("code of " + name), CreatedAt: at}))
 	check(t, d.SetTemporaryPassword(ctx, access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temporary of " + name), CreatedAt: at, ExpiresAt: at}))
-	check(t, d.CreateKeyAttribution(ctx, &access.KeyAttribution{UserID: u.ID, Action: access.AttributionCreated, KeyLineage: []int64{1}, At: at}))
 	check(t, d.PutAuthFailure(ctx, account.FailureCount{Name: "name of " + name, Method: access.MethodPassword, LockedAt: at, Count: 1}))
 	check(t, d.AppendLog(ctx, &account.LogEntry{
 		At: at, IP: netip.MustParseAddr("192.0.2.1"), Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventUserCreated, UserID: u.ID},
@@ -133,6 +134,9 @@ func TestRestoreLeavesTheAccountsOfToday(t *testing.T) {
 		if _, found, err := s.SessionByHash(ctx, access.NewHash("session of "+name)); err != nil || !found {
 			t.Errorf("the session of %s = (%t, %v), want it kept", name, found, err)
 		}
+		if _, found, err := s.BrowserByHash(ctx, access.NewHash("browser of "+name)); err != nil || !found {
+			t.Errorf("the browser of %s = (%t, %v), want it kept", name, found, err)
+		}
 		if _, found, err := s.APIKeyByHash(ctx, access.NewHash("old key of "+name)); err != nil || !found {
 			t.Errorf("the key of %s = (%t, %v), want it kept", name, found, err)
 		}
@@ -156,13 +160,26 @@ func TestRestoreIntoANewApp(t *testing.T) {
 	person(t, old, "alice", nil, true)
 	person(t, old, "bob", []string{"write", "read"}, false)
 	d, _ := db(t, old)
+	// alice came by somebody, and bob's way cannot be read.
+	for name, way := range map[string]string{"alice": `[{"user":7,"name":"root@home"},{"key":8}]`, "bob": `[{"user":7,"name":5}]`} {
+		check(t, d.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+			_, err := tx.ExecContext(ctx, "update access_users set made_by = ? where username = ?", way, name)
+			return err
+		}))
+	}
 	file := filepath.Join(t.TempDir(), "backup.db")
 	check(t, d.Backup(ctx, file))
 	fresh := newStore(t)
 	_, p := db(t, fresh)
 	check(t, p.set.Close(ctx))
 	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
-	wantNobodyIn(t, accesstest.Direct(open(t, p.cfg, sqlitestore.Open)))
+	back := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	wantNobodyIn(t, back)
+	for name, want := range map[string][]access.Maker{"alice": {{UserID: 7, Name: "root@home"}, {KeyID: 8}}, "bob": nil} {
+		if u, found, err := back.UserByUsername(ctx, name); err != nil || !found || !slices.Equal(u.MadeBy, want) {
+			t.Errorf("%s came back as %+v, %v; want them to have come by %v", name, u, err, want)
+		}
+	}
 }
 
 // wantNobodyIn checks that s holds alice and bob of a backup, both off.
@@ -172,6 +189,12 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 	users, err := s.ListUsers(ctx)
 	if err != nil || len(users) != 2 {
 		t.Fatalf("users = (%d, %v), want the two of the backup", len(users), err)
+	}
+	if mode, set, err := s.SSOMode(ctx); err != nil || set {
+		t.Errorf("the mode of single sign-on came back as %v, %v; want none", mode, err)
+	}
+	if err := s.SetSSOMode(ctx, account.SSOAlongside); err != nil {
+		t.Errorf("SetSSOMode after it = %v", err)
 	}
 	for i := range users {
 		u := &users[i]
@@ -189,6 +212,9 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 		}
 		if rows, err := s.SessionsByUserID(ctx, u.ID); err != nil || len(rows) != 0 {
 			t.Errorf("sessions of %s = (%d, %v), want none", u.Username, len(rows), err)
+		}
+		if rows, err := s.BrowsersByUserID(ctx, u.ID); err != nil || len(rows) != 0 {
+			t.Errorf("browsers of %s = (%d, %v), want none", u.Username, len(rows), err)
 		}
 	}
 }
@@ -213,7 +239,14 @@ func updatedAndBack(t *testing.T, more ...sqlitestore.Step) (accesstest.DirectSt
 	check(t, accesstest.Direct(newer).UpdateUser(ctx, &off))
 	_, q := db(t, newer)
 	check(t, q.set.Close(ctx))
-	check(t, sqlitestore.Back(ctx, p.cfg, ""))
+	err := sqlitestore.Back(ctx, p.cfg, "")
+	if more != nil { // today's accounts would be lost, and a person agrees to that
+		if !errors.Is(err, sqlitestore.ErrToday) {
+			t.Fatalf("Back past an update of the accounts = %v, want ErrToday", err)
+		}
+		err = sqlitestore.Back(ctx, p.cfg, "", "app")
+	}
+	check(t, err)
 	return accesstest.Direct(open(t, p.cfg, sqlitestore.Open)), bob
 }
 
@@ -240,6 +273,9 @@ func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
 	if rows, err := before.SessionsByUserID(ctx, bob.ID); err != nil || len(rows) != 0 {
 		t.Errorf("sessions = (%d, %v), want none", len(rows), err)
 	}
+	if rows, err := before.BrowsersByUserID(ctx, bob.ID); err != nil || len(rows) != 0 {
+		t.Errorf("browsers = (%d, %v), want none: one forgotten since would be known again", len(rows), err)
+	}
 	if _, found, err := before.TemporaryPasswordByUserID(ctx, bob.ID); err != nil || found {
 		t.Errorf("temporary password found = (%t, %v), want it gone", found, err)
 	}
@@ -250,6 +286,41 @@ func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
 		t.Errorf("key found = (%t, %v), want it kept", found, err)
 	}
 	last, err := before.ListLog(ctx, account.LogRange{Limit: 1, Descending: true})
+	if err != nil || len(last) != 1 || last[0].Event.Kind != account.EventAccountsRestored {
+		t.Errorf("the newest entry = (%+v, %v), want the one of the older accounts", last, err)
+	}
+}
+
+// TestBackFromAResetBringsTheAccounts: an owner who has emptied the accounts by
+// mistake goes back to them, with what the app keeps for each user.
+func TestBackFromAResetBringsTheAccounts(t *testing.T) {
+	s, cfg := withNotes(t)
+	ctx := t.Context()
+	alice := person(t, s, "alice", nil, true)
+	note(t, s, alice.ID)
+	_, p := db(t, s)
+	check(t, p.set.Close(ctx))
+	check(t, sqlitestore.Reset(ctx, cfg, "app"))
+	empty := open(t, cfg, sqlitestore.Open)
+	if n, err := accesstest.Direct(empty).UserCount(ctx); err != nil || n != 0 {
+		t.Fatalf("users after the reset = (%d, %v), want none", n, err)
+	}
+	_, p = db(t, empty)
+	check(t, p.set.Close(ctx))
+
+	check(t, sqlitestore.Back(ctx, cfg, ""))
+	back := open(t, cfg, sqlitestore.Open)
+	d := accesstest.Direct(back)
+	if u, found, err := d.UserByID(ctx, alice.ID); err != nil || !found || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
+		t.Errorf("alice after going back = (%+v, %t, %v), want her as before the reset", u, found, err)
+	}
+	if n := notesOf(t, back, alice.ID); n != 1 {
+		t.Errorf("notes of alice = %d, want the one from before", n)
+	}
+	if rows, err := d.SessionsByUserID(ctx, alice.ID); err != nil || len(rows) != 0 {
+		t.Errorf("sessions = (%d, %v), want none", len(rows), err)
+	}
+	last, err := d.ListLog(ctx, account.LogRange{Limit: 1, Descending: true})
 	if err != nil || len(last) != 1 || last[0].Event.Kind != account.EventAccountsRestored {
 		t.Errorf("the newest entry = (%+v, %v), want the one of the older accounts", last, err)
 	}
@@ -351,7 +422,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		"insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, paused_above, lineage) select 1, id, '', '', '', '[]', 0, 0, '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
 		"update access_log_head set seq = 9223372036854775807",
-		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",
+		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, actor_username, username, former_name, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, browser_id, new_browser) values('change', '', '', '', '', '', '', '', 'planted', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, '', 0)",
 	} {
 		_, err = made.ExecContext(ctx, q)
 		check(t, err)
@@ -570,9 +641,10 @@ func TestEachRequestFindsItsRowByAnIndex(t *testing.T) {
 	d := storetest.DB(t, accessdb.Part())
 	for table, query := range map[string]string{
 		"access_sessions":    "select id from access_sessions where hash = ?",
+		"access_browsers":    "select id from access_browsers where hash = ?",
 		"access_users":       "select id from access_users where id = ?",
 		"access_key_secrets": "select key_id from access_key_secrets where hash = ?",
-		"access_failures":    "select count from access_failures where name = ? and method = ? and trusted = ?",
+		"access_failures":    "select count from access_failures where name = ? and method = ?",
 		"access_log":         "select seq from access_log where seq > ? and seq < ? order by seq desc limit ?",
 	} {
 		args := map[string][]any{"access_log": {0, 10, 1}}[table]
