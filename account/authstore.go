@@ -9,7 +9,8 @@ import (
 )
 
 // AuthStore returns the [access.AuthenticatorStore] that [access.New] takes,
-// over s: each read runs in its own View and each write in its own Update.
+// over s: each read runs in its own View and each write in its own Update. A session's
+// use from outside the home network counts for [Service.SecondFactorOff].
 // It returns nil for a nil s, which access.New refuses.
 func AuthStore(s Store) access.AuthenticatorStore {
 	if nilcheck.Is(s) {
@@ -29,7 +30,12 @@ func (a authStore) SessionByHash(ctx context.Context, tokenHash access.Hash) (se
 }
 
 func (a authStore) UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error {
-	return a.s.Update(ctx, func(tx Tx) error { return tx.UpdateSessionActivity(ctx, tokenHash, act) })
+	return a.s.Update(ctx, func(tx Tx) error {
+		if err := tx.UpdateSessionActivity(ctx, tokenHash, act); err != nil {
+			return err
+		}
+		return usedFromOutside(ctx, tx, tokenHash, act)
+	})
 }
 
 func (a authStore) SettleSession(ctx context.Context, tokenHash, renewal access.Hash, until time.Time) error {
