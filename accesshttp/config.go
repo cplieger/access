@@ -155,10 +155,11 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
-		AdmitCodes: h.hookCodes, AdmitCallerCodes: h.callCodes, OwnerCodes: acct.OwnerCodes(),
+		AdmitCodes: h.hookCodes, AdmitCallerCodes: h.callCodes, OwnerCodes: acct.OwnerCodes(), OnePerson: acct.OnePerson(),
 	}
-	for i := range specs {
-		s := &specs[i]
+	rows := specsFor(dc.OnePerson)
+	for i := range rows {
+		s := &rows[i]
 		d := s.descriptor(&dc)
 		h.routes = append(h.routes, Route{Descriptor: d, Handler: h.mount(s, &d)})
 	}

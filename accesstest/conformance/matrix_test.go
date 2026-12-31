@@ -20,9 +20,11 @@ type expectation struct {
 	Name       string `json:"name"`
 	Class      string `json:"class"`
 	PersonOnly bool   `json:"person_only"`
+	Others     bool   `json:"others"` // left out of an app of one person
 }
 
-func expectations(t testing.TB) map[string]expectation {
+// expectations are the rows of the app that pol makes.
+func expectations(t testing.TB, pol policy) map[string]expectation {
 	t.Helper()
 	b, err := os.ReadFile("../../accesshttp/testdata/route-expectations.json")
 	if err != nil {
@@ -34,7 +36,9 @@ func expectations(t testing.TB) map[string]expectation {
 	}
 	out := make(map[string]expectation, len(rows))
 	for _, r := range rows {
-		out[r.Name] = r
+		if !r.Others || !pol.make.SingleUser() {
+			out[r.Name] = r
+		}
 	}
 	return out
 }
@@ -168,10 +172,10 @@ func reached(rt *accesshttp.Route, a answer) bool {
 // the hand-reviewed expectation file admits.
 func TestPersonOnlyMatrix(t *testing.T) {
 	t.Parallel()
-	rows := expectations(t)
 	for _, pol := range policies {
 		t.Run(pol.name, func(t *testing.T) {
 			t.Parallel()
+			rows := expectations(t, pol)
 			for p := range bypass + 1 {
 				t.Run(p.String(), func(t *testing.T) {
 					t.Parallel()

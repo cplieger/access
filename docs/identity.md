@@ -94,7 +94,7 @@ Use it for nothing but showing it. A person can often choose their `preferred_us
 
 ### Linking with an admin's consent
 
-Under `SSOOnly` an unlinked account other than an owner's has no local session to link from.
+Under `SSOOnly` an unlinked account other than an owner's has no local session to link from. An owner signs in with the temporary password as always, and links the new identity from their account. In an app of one person that is the only way.
 
 1. An admin issues the account a temporary password with `SetTemporaryPassword` on the admin channel, or replaces a lost link with `AdminRelinkOIDC` there.
 2. The person starts single sign-on from the recovery screen (`authOIDCStartRecover`), and the provider signs them in again. Its callback holds the identity as the pending one and lands on the pending screen. It never creates an account, even with `Rules.Provisioning` on, and never signs anyone in, so an identity a sign-in would turn into a new account still reaches the account the admin chose. An identity already linked to an account is refused with `auth_identity_taken`.

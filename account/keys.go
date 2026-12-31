@@ -558,13 +558,12 @@ func (s *Service) addKeysRevoked(j *journal, userID int64, ids []int64, actor Ev
 }
 
 // admitReader is an operation's first check: beginOver, which reads Rules()
-// once and refuses a plain principal, then RequireKeyRight under
-// access.RightUsers.
-func (s *Service) admitReader(p access.Principal) error {
+// once and refuses a plain principal, then RequireKeyRight under right.
+func (s *Service) admitReader(p access.Principal, right string) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	return admitKey(p, access.RightUsers, func() error { return nil })
+	return admitKey(p, right, func() error { return nil })
 }
 
 // byID sorts keys by ascending ID.

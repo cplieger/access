@@ -38,6 +38,7 @@ var notOperations = map[string]string{
 	"CheckSetupTokenTx":       "verifies the setup token through the caller's Tx, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"Rights":                  "accessor of Config.Rights, filled in",
 	"OwnerCodes":              "accessor of Config.FirstOwner's codes",
+	"OnePerson":               "accessor of the Policy's SingleUser as New read it",
 	"KeyLive":                 "reads one key and its user through the caller's Tx, taking no Actor and asking no Policy, whose store errors are the app's (TestKeyLive)",
 	"AdmitsSecurityLog":       "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",
 	"EndPendingOIDC":          "clears the pending and flow cookies on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
