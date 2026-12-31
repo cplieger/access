@@ -20,6 +20,13 @@ A temporary password asks for a recovery code its person still has, also while n
 
 `address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
 
+## The sign-in settings are on the new store
+
+`accesswire/signin` needs `sqlitestore` v1.0.0-dev.42, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
+
+1. **`Set.Conditions(ctx)`** is new. It has each section with a stored value that this version does not take. Add it to your status, and `settings.ConditionCodes()` to your list of codes ([The settings of the sign-in](signin-settings.md)).
+2. **When `accesswire.Conditions` answers an error,** give `health.LastKnown` the names of `accesswire.ConditionCodes()` as unknown, so that each stays as it was.
+
 ## A page keeps the account it was made for
 
 A later `me()` of the browser client no longer changes the account that the page writes for. When somebody signed in from another tab and the page read who is there once more, a form that still showed the person before saved into the new account.

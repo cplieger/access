@@ -156,7 +156,7 @@ For your pages:
 
 - `away` of a listed user (`UserMethodsView`, `account.ListedUser.Away`) is why their API keys rest: `refused`, `not_admitted` or `unreachable`.
 - The [security log](security-log.md#what-is-logged) has a `provider_withdrew` entry, with the same three words as its `Detail`. The audit reason of a refused API key is `provider_withdrew`.
-- `accesswire.Conditions` answers two conditions for the status an admin sees. `login_service_silent` begins once somebody who uses the app has not been heard of for three days, and says when the first of them are signed out. `login_service_not_asked` means that the provider does not let the app ask ([What the provider needs](oidc.md#what-the-provider-needs-to-be-asked)). Outside httpwire, `Service.ProviderSilence` has the same facts.
+- `accesswire.Conditions` answers two conditions for the status an admin sees. `login_service_silent` begins once somebody who uses the app has not been heard of for three days, and says when the first of them are signed out. `login_service_not_asked` means that the provider does not let the app ask ([What the provider needs](oidc.md#what-the-provider-needs-to-be-asked)). When it answers an error, nobody can tell now: name both as unknown to `health.LastKnown`, and each stays as it was. Outside httpwire, `Service.ProviderSilence` has the same facts.
 
 ## Invites
 
