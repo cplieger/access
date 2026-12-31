@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // loginStateVersion is the first byte of an encoded sign-in ceremony: a
@@ -42,7 +43,7 @@ func encodeLogin(st *ceremonyState, issued time.Time) []byte {
 // rp at origin, and its issue time: errLoginState for any other bytes,
 // errCeremonyRP for one begun under another relying-party ID (WebAuthn §7.2
 // step 15) and errLoginOrigin for one begun at another origin.
-func decodeLogin(b []byte, rp *RelyingParty, origin access.Origin) (*ceremonyState, time.Time, error) {
+func decodeLogin(b []byte, rp *RelyingParty, origin urlform.Origin) (*ceremonyState, time.Time, error) {
 	if len(b) != loginStateLen || b[0] != loginStateVersion {
 		return nil, time.Time{}, errLoginState
 	}

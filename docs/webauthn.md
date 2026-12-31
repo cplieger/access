@@ -17,13 +17,13 @@ An `xn--` label is accepted as written and not decoded, the one place access adm
 
 ## The origin a ceremony expects
 
-A ceremony expects the origin it was begun at: the request's page origin, `account.Client.Origin`, which the `account` begin operation reads from the `Client` you pass, the same origin a passkey offer reads. `accesshttp` builds it from the request's Host and transport: `https://` and the Host, or `http://` for a loopback page served over plain HTTP that your resolver marks secure. The `origin` member of the response's client data must then equal that origin's serialization, `access.Origin.String()`, byte for byte, so you never list the expected origins in advance. A response made at another origin is refused, even one your origin policy also admits.
+A ceremony expects the origin it was begun at: the request's page origin, `account.Client.Origin`, which the `account` begin operation reads from the `Client` you pass, the same origin a passkey offer reads. `accesshttp` builds it from the request's Host and transport: `https://` and the Host, or `http://` for a loopback page served over plain HTTP that your resolver marks secure. The `origin` member of the response's client data must then equal that origin's serialization, `String()` of its `urlform.Origin`, byte for byte, so you never list the expected origins in advance. A response made at another origin is refused, even one your origin policy also admits.
 
 A reverse proxy must therefore pass the browser's Host unchanged, its port included. A proxy that rewrites the Host or drops a non-default port gives the request another page origin than the browser's: no passkey is offered there, and `accesshttp`'s passkey begins refuse the browser's request with 403 `auth_cross_origin`, since a begin whose `Origin` header names another page than the request's page origin is refused before `account` runs. A client that sends no `Origin` header begins at the page origin, and its finish fails when its client data names another origin. A begin needs no `Origin` header.
 
-`access.ParseOrigin` refuses rather than repairs. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `access.OriginRejection`.
+`urlform.ParseOrigin` folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `urlform.OriginReason`.
 
-It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is spelled as a browser serializes it, so `[::ffff:102:304]` is accepted and `[::ffff:1.2.3.4]` is refused. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is an `*access.OriginError`.
+It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, each of at most 63 characters and 253 in all, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is rewritten as a browser serializes it, so `[::ffff:1.2.3.4]` becomes `[::ffff:102:304]`. No passkey works at an IP address in any spelling. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is a `*urlform.OriginError`.
 
 ## The origin policy
 
@@ -142,7 +142,7 @@ Each response is read so that it has one meaning:
 - `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
 - `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user, on another session or under another relying-party ID, and a step-up or second-factor proof whose challenge was issued outside `Rules.RecentAuth`.
 - `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.
-- `*access.OriginError` reports a refused origin, and its `Reason` field names why.
+- `*access.OriginError` reports an origin at which the relying party runs no ceremony, and its `Reason` field names why. An entry of `RPConfig.Origins` that is no origin at all is a `*urlform.OriginError` inside the `*webauthn.OriginsError`.
 - A store failure in the lookup or the custody write matches `access.ErrAuthBackend`.
 
 ## Keeping the credential manager in step

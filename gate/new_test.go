@@ -40,6 +40,7 @@ func TestNewRefuses(t *testing.T) {
 		{name: "path_end_anchor_below_root", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/x/{$}", Class: gate.Session}), want: "path"},
 		{name: "path_not_clean_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/./b", Class: gate.Session}), want: "path"},
 		{name: "path_not_clean_double_slash", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a//b", Class: gate.Session}), want: "path"},
+		{name: "path_letter_outside_ascii", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/\u00fcber", Class: gate.Session}), want: "path"},
 		{name: "path_not_clean_dot_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/../b", Class: gate.Session}), want: "path"},
 		// RFC 3986 section 5.2.4 and ServeMux's decoded wildcard values: a
 		// segment escaping a dot segment or a separator matches only paths

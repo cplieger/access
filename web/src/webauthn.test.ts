@@ -206,7 +206,7 @@ describe("signInWithPasskey", () => {
 
   const refused: readonly (readonly [string, number, unknown])[] = [
     ["auth_ceremony_invalid", 400, { kind: "ceremony-expired" }],
-    ["auth_assertion_failed", 401, { kind: "verification-failed" }],
+    ["auth_assertion_failed", 403, { kind: "verification-failed" }],
   ];
   for (const [code, status, want] of refused) {
     it(`maps a finish ${code} for sign-in and step-up`, async () => {
@@ -242,7 +242,7 @@ describe("signInWithPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/passkey/begin": request,
-      "POST /api/auth/login/passkey/finish": refusal(401, "auth_unknown_credential"),
+      "POST /api/auth/login/passkey/finish": refusal(403, "auth_unknown_credential"),
     });
     expect(await signInWithPasskey(s.client)).toEqual({ kind: "unknown-credential" });
     expect(signalUnknownCredential).toHaveBeenCalledExactlyOnceWith({
@@ -260,7 +260,7 @@ describe("signInWithPasskey", () => {
         status: 200,
         body: { ceremony: "c1", public_key: { challenge: "Y2hhbGxlbmdl" } },
       },
-      "POST /api/auth/stepup/passkey/finish": refusal(401, "auth_unknown_credential"),
+      "POST /api/auth/stepup/passkey/finish": refusal(403, "auth_unknown_credential"),
     });
     expect(await stepUpWithPasskey(s.client)).toEqual({ kind: "unknown-credential" });
     expect(signalUnknownCredential).toHaveBeenCalledExactlyOnceWith({
@@ -274,7 +274,7 @@ describe("signInWithPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/passkey/begin": request,
-      "POST /api/auth/login/passkey/finish": refusal(401, "auth_unknown_credential"),
+      "POST /api/auth/login/passkey/finish": refusal(403, "auth_unknown_credential"),
     });
     expect(await signInWithPasskey(s.client)).toEqual({ kind: "unknown-credential" });
   });
@@ -286,7 +286,7 @@ describe("signInWithPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/passkey/begin": request,
-      "POST /api/auth/login/passkey/finish": refusal(401, "auth_unknown_credential"),
+      "POST /api/auth/login/passkey/finish": refusal(403, "auth_unknown_credential"),
     });
     let out: unknown;
     const run = signInWithPasskey(s.client).then((o) => (out = o));
@@ -343,7 +343,7 @@ describe("loginSecondPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/second-passkey/begin": request,
-      "POST /api/auth/login/second-passkey/finish": refusal(401, "auth_assertion_failed"),
+      "POST /api/auth/login/second-passkey/finish": refusal(403, "auth_assertion_failed"),
     });
     expect(await loginSecondPasskey(s.client, "t-1")).toEqual({ kind: "verification-failed" });
   });

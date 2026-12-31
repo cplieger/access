@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/internal/warnlimit"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // apiKeyVerifier authenticates a request by its Authorization: Bearer key.
@@ -20,7 +21,7 @@ type apiKeyVerifier struct {
 	cfg   *Config
 	// now is the verifier's only clock.
 	now  func() time.Time
-	warn warnlimit.Limiter
+	warn *slogx.Limited
 }
 
 // Verify grants the key in r's one Authorization: Bearer header. Another
@@ -32,7 +33,7 @@ type apiKeyVerifier struct {
 // URL query parameter, which leaks into access logs, browser history and
 // the Referer header (CWE-598).
 func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal, bool, error) {
-	key, ok := bearerToken(r)
+	key, ok := textsafe.BearerCredential(r.Header)
 	if !ok {
 		return Principal{}, false, nil
 	}
@@ -77,7 +78,7 @@ func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error {
 	case endsOverlap:
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.On(v.cfg.log()).Warn("access.api_key.touch_failed", "api_key_id", p.KeyID, "error_type", errclass.Of(err))
+		a.keys.warn.Log(ctx, v.cfg.log(), slog.LevelWarn, "touch", "access.api_key.touch_failed", "api_key_id", p.KeyID, "error_type", errclass.Of(err))
 		return nil
 	}
 }
@@ -187,39 +188,4 @@ func findAPIKey(ctx context.Context, store APIKeyReader, hash Hash) (key *Key, p
 // keyExpired reports a key whose ExpiresAt is set and not after now.
 func keyExpired(key *Key, now time.Time) bool {
 	return !key.ExpiresAt.IsZero() && !now.Before(key.ExpiresAt)
-}
-
-// bearerToken returns the credential of r's one Authorization header when
-// its scheme is Bearer, compared case-insensitively (RFC 9110 §11.1), and
-// its value a token68 (RFC 6750 §2.1).
-func bearerToken(r *http.Request) (string, bool) {
-	values := r.Header.Values("Authorization")
-	if len(values) != 1 {
-		return "", false
-	}
-	scheme, token, ok := strings.Cut(values[0], " ")
-	token = strings.TrimLeft(token, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || !token68(token) {
-		return "", false
-	}
-	return token, true
-}
-
-// token68 reports whether v is RFC 9110 sec. 11.2's token68, the value RFC
-// 6750 sec. 2.1 gives a Bearer credential: 1*( ALPHA / DIGIT / "-" / "." /
-// "_" / "~" / "+" / "/" ) *"=". Any other value is no credential.
-func token68(v string) bool {
-	body := strings.TrimRight(v, "=")
-	if body == "" {
-		return false
-	}
-	for _, c := range []byte(body) {
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
-		case c == '-', c == '.', c == '_', c == '~', c == '+', c == '/':
-		default:
-			return false
-		}
-	}
-	return true
 }

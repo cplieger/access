@@ -558,7 +558,7 @@ func TestAuthenticatorPrinting(t *testing.T) {
 		"access.CookieConfig.Name",
 		// A session ID or key ID, which Principal.LogValue prints too.
 		"holds.Entry.Credential", "holds.Registry.perCred",
-	}, Types: []string{"time.Time"}}, reflect.TypeFor[*Authenticator]())
+	}, Types: []string{"slogx.Limited"}}, reflect.TypeFor[*Authenticator]())
 }
 
 func TestAuthenticateSetsPrincipalIP(t *testing.T) {

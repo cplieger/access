@@ -181,7 +181,7 @@ func TestAccountsUnavailableNeverCounted(t *testing.T) {
 	}
 	down.Store(false)
 	w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "wrong-horse-battery-staple-9"}))) // gitleaks:allow (test fixture password)
-	if got := e.errs.all(); w.Code != http.StatusUnauthorized || got[len(got)-1].Code != access.CodeInvalidCredentials {
+	if got := e.errs.all(); w.Code != http.StatusForbidden || got[len(got)-1].Code != access.CodeInvalidCredentials {
 		t.Errorf("the next sign-in = %d %+v, want auth_invalid_credentials: the outage spent the IP's one attempt", w.Code, got[len(got)-1])
 	}
 }

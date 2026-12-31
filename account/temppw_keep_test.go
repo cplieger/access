@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // keepOpts is an ordinary issue, which keeps the second factor.
@@ -334,7 +335,7 @@ func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
 	f.set(r)
 	temp := unlock(t, f, alice)
 	c := clientAt(1)
-	c.Host, c.Origin = "192.0.2.10", access.Origin{}
+	c.Host, c.Origin = "192.0.2.10", urlform.Origin{}
 	if _, err := f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice@home", Password: masked.NewSecret(temp)}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Fatalf("the temporary password at an IP address = %v, want ErrNoUsableMethod", err)
 	}

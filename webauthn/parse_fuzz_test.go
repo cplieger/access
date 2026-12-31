@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // FuzzParseRegistrationResponse runs untrusted response bodies through both
@@ -20,7 +21,7 @@ func FuzzParseRegistrationResponse(f *testing.F) {
 	response(unfit)["transports"] = []string{"", "a,b", strings.Repeat("u", 33), "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 	f.Add(marshal(f, unfit))
 	challenge := s16Section(f, "16.2").Registration.bytes(f, "challenge")
-	origin, err := access.ParseOrigin(vectorOrigin)
+	origin, err := urlform.ParseOrigin(vectorOrigin)
 	if err != nil {
 		f.Fatal(err)
 	}

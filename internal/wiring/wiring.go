@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Passkeys carries the passkey operation set. The zero value wires nothing.
@@ -99,19 +100,19 @@ func OpenCeremony[S any](c Ceremony) (S, bool) {
 type PasskeyOps struct {
 	// BeginRegistration answers the PublicKeyCredentialCreationOptionsJSON
 	// dictionary (WebAuthn L3 §5.1) for u, excluding creds.
-	BeginRegistration func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	BeginRegistration func(u *access.User, creds []access.PasskeyCredential, origin urlform.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
 	// BeginReauthentication answers the PublicKeyCredentialRequestOptionsJSON
 	// dictionary allowing creds.
-	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin urlform.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
 	// BeginLogin answers a PublicKeyCredentialRequestOptionsJSON dictionary
 	// for a discoverable credential and the ceremony as versioned bytes of
 	// one fixed size, far below access.MaxSealPayload, which the caller holds
 	// sealed, so no server-side entry stands for it.
-	BeginLogin func(origin access.Origin, now time.Time) (options json.RawMessage, state []byte, err error)
+	BeginLogin func(origin urlform.Origin, now time.Time) (options json.RawMessage, state []byte, err error)
 	// OpenLogin answers the ceremony BeginLogin encoded as state, to finish
 	// at origin: access.ErrCeremonyInvalid for any other bytes, and for one
 	// begun under another relying-party ID or at another origin.
-	OpenLogin func(state []byte, origin access.Origin) (Ceremony, error)
+	OpenLogin func(state []byte, origin urlform.Origin) (Ceremony, error)
 	// FinishRegistration answers the new credential, its Name empty.
 	FinishRegistration func(u *access.User, c Ceremony, response io.Reader, now time.Time) (access.PasskeyCredential, error)
 	// FinishAssertion verifies a login or a reauthentication, reaching the
@@ -124,7 +125,7 @@ type PasskeyOps struct {
 	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
 	// CheckOrigin is the relying party's origin rule, which every ceremony
 	// start applies: account offers a passkey only where it passes.
-	CheckOrigin func(access.Origin) error
+	CheckOrigin func(urlform.Origin) error
 	// ID is the relying party's ID.
 	ID string
 	// Algorithms are the COSE algorithm identifiers BeginRegistration

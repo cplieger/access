@@ -60,7 +60,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLoginPassword")
 		body := jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword + "-wrong"})
-		challenge(t, rt, request(rt, body), http.StatusUnauthorized, bare)
+		challenge(t, rt, request(rt, body), http.StatusForbidden, "")
 	})
 	t.Run("scope_missing", func(t *testing.T) {
 		e := newEnv(t, envOptions{})

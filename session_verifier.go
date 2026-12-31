@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -14,7 +15,7 @@ import (
 	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/sessioncookie"
 	"github.com/cplieger/access/internal/sessionrule"
-	"github.com/cplieger/access/internal/warnlimit"
+	"github.com/cplieger/go/core/slogx"
 )
 
 func init() {
@@ -63,7 +64,7 @@ type sessionVerifier struct {
 	// oldCookie ends a session, installed through sessionrule.OldCookie.
 	oldCookie atomic.Pointer[func(ctx context.Context, cookie string) (bool, error)]
 	copied    copiedSessions
-	warn      warnlimit.Limiter
+	warn      *slogx.Limited
 }
 
 // policySource is the pair sessionrule.Install installs.
@@ -94,7 +95,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	if !IsPassive(ctx) && activityDue(sess, ts, now, v.cfg.ActivityThrottle) {
 		act := SessionActivity{At: now, IP: activityIP(ca.IP())}
 		if err := v.store.UpdateSessionActivity(ctx, hash, act); err != nil {
-			v.warn.On(v.cfg.log()).Warn("access.session.touch_failed", "session_id", sess.ID, "error_type", errclass.Of(err))
+			v.warn.Log(r.Context(), v.cfg.log(), slog.LevelWarn, "touch", "access.session.touch_failed", "session_id", sess.ID, "error_type", errclass.Of(err))
 		} else {
 			sess.LastActivity = now
 		}

@@ -248,17 +248,35 @@ func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnam
 		if _, hooked := errors.AsType[*account.OwnerError](joined); hooked {
 			continue // refusal answers it by hookRefusal, against the codes ownerAnswers lists
 		}
-		e, ok := classify(joined, cer)
-		if !ok {
-			unnamed(c)
-			continue
+		for _, err := range append([]error{joined}, otherCodes(vals)...) {
+			e, ok := classify(err, cer)
+			if !ok {
+				unnamed(c)
+				continue
+			}
+			r, known := producedReason(e.Code, e.Reason)
+			if !known {
+				t.Errorf("%s can answer %s with reason %q from %s, which access neither fixes nor leaves open there", fn.Name.Name, e.Code, e.Reason, chainString(c))
+				continue
+			}
+			addProduced(out, e.Code, r, chainString(c))
 		}
-		r, known := producedReason(e.Code, e.Reason)
-		if !known {
-			t.Errorf("%s can answer %s with reason %q from %s, which access neither fixes nor leaves open there", fn.Name.Name, e.Code, e.Reason, chainString(c))
-			continue
+	}
+	return out
+}
+
+// otherCodes is, for each of vals whose code rests on a field's value, the
+// same type with a value that answers the other code.
+func otherCodes(vals []error) []error {
+	var out []error
+	for _, v := range vals {
+		switch v.(type) {
+		case *access.OIDCExchangeError:
+			out = append(out, &access.OIDCExchangeError{})
+		case *access.OIDCProviderError:
+			out = append(out, &access.OIDCProviderError{Code: "access_denied"})
+		default:
 		}
-		addProduced(out, e.Code, r, chainString(c))
 	}
 	return out
 }
@@ -294,7 +312,7 @@ func producedReason(code errcode.Code, r string) (string, bool) {
 	switch {
 	case r == policyReason:
 		return familyPolicy, code == access.CodeForbidden
-	case code == access.CodeOIDCFailed && strings.HasPrefix(r, providerErrorPrefix):
+	case (code == access.CodeOIDCFailed || code == access.CodeOIDCProviderUnavailable) && strings.HasPrefix(r, providerErrorPrefix):
 		return familyProvider, true
 	case strings.Contains(r, unresolved) || !fixedReasons[r]:
 		return r, false
@@ -304,7 +322,7 @@ func producedReason(code errcode.Code, r string) (string, bool) {
 
 // familyCode is the codes each open family reaches.
 var familyCode = map[string][]errcode.Code{
-	familyProvider: {access.CodeOIDCFailed},
+	familyProvider: {access.CodeOIDCFailed, access.CodeOIDCProviderUnavailable},
 	familyPolicy:   {access.CodeForbidden},
 }
 
@@ -332,7 +350,7 @@ func (rs reasonSet) admits(code errcode.Code, r string) bool {
 	switch code {
 	case access.CodeForbidden:
 		return true
-	case access.CodeOIDCFailed:
+	case access.CodeOIDCFailed, access.CodeOIDCProviderUnavailable:
 		return strings.HasPrefix(r, providerErrorPrefix)
 	case access.CodeInvalidBody, access.CodeBadQuery:
 		return !fixedReasons[r]

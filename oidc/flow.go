@@ -331,7 +331,7 @@ func (p *Provider) exchange(ctx context.Context, st *flowState, code string, sec
 func (p *Provider) verifiedPayload(ctx context.Context, tok *oauth2.Token) ([]byte, error) {
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return nil, fmt.Errorf("%w: no id_token in the token response", access.ErrOIDCTokenInvalid)
+		return nil, fmt.Errorf("%w: no id_token in the token response", &access.OIDCExchangeError{})
 	}
 	idt, err := jws.Parse(rawIDToken, p.algs)
 	if err != nil {

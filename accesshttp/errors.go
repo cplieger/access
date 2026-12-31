@@ -92,9 +92,9 @@ var sentinelCodes = []struct {
 	{access.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
 	{access.ErrUnknownCredential, access.CodeUnknownCredential, ""},
 	{account.ErrOIDCUnavailable, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCKeysStale, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCDiscovery, access.CodeOIDCUnavailable, ""},
-	{access.ErrOIDCProviderInvalid, access.CodeOIDCUnavailable, ""},
+	{access.ErrOIDCKeysStale, access.CodeOIDCProviderUnavailable, ""},
+	{access.ErrOIDCDiscovery, access.CodeOIDCProviderUnavailable, ""},
+	{access.ErrOIDCProviderInvalid, access.CodeOIDCProviderUnavailable, ""},
 	{account.ErrSessionGone, access.CodeSessionExpired, ReasonSessionGone},
 	{account.ErrPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
 	{account.ErrConfirmRequired, access.CodeOIDCFailed, ReasonConfirmRequired},
@@ -201,6 +201,33 @@ func ceremonyCode(cer ceremony) (errcode.Code, bool) {
 	}
 }
 
+// providerCode maps what a login service answered, or did not.
+func providerCode(err error) (code errcode.Code, reason string, ok bool) {
+	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && !ownRefusal(ee) {
+		return access.CodeOIDCProviderUnavailable, ReasonExchangeFailed, true
+	}
+	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
+		code := access.CodeOIDCProviderUnavailable
+		switch pe.Code {
+		// OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person,
+		// and Keycloak says temporarily_unavailable to somebody who signed in
+		// from another tab meanwhile.
+		case "access_denied", "other", "temporarily_unavailable":
+			code = access.CodeOIDCFailed
+		}
+		return code, providerErrorPrefix + pe.Code, true
+	}
+	return "", "", false
+}
+
+// ownRefusal reports whether a token endpoint refused what the person brought:
+// their code (invalid_grant), or by a code RFC 6749 §5.2 does not have, such as
+// Entra's interaction_required. Its other codes, a failure and no answer are
+// about the app or the provider.
+func ownRefusal(e *access.OIDCExchangeError) bool {
+	return e.Code == "invalid_grant" || e.Code == "other" && e.Status < http.StatusInternalServerError
+}
+
 // typedCode maps the error types whose fields carry the Reason.
 func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if re, is := errors.AsType[*requestError](err); is {
@@ -236,8 +263,5 @@ func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true
 	}
-	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
-		return access.CodeOIDCFailed, providerErrorPrefix + pe.Code, true
-	}
-	return "", "", false
+	return providerCode(err)
 }

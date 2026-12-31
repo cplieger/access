@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -75,7 +76,7 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	origin, err := access.ParseOrigin("https://example.com")
+	origin, err := urlform.ParseOrigin("https://example.com")
 	if err != nil {
 		f.Fatal(err)
 	}

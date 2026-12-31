@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -41,7 +42,7 @@ func setupToken(t testing.TB, svc *account.Service) masked.Secret {
 }
 
 // onPage is c on a page at origin.
-func onPage(c account.Client, origin access.Origin) account.Client {
+func onPage(c account.Client, origin urlform.Origin) account.Client {
 	c.Origin = origin
 	return c
 }

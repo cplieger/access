@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // clientDataCase is WebAuthn §16.2's registration challenge, the origin it
 // was made at, and a clientDataJSON written by the test.
-func clientDataCase(t *testing.T) (challenge []byte, origin access.Origin) {
+func clientDataCase(t *testing.T) (challenge []byte, origin urlform.Origin) {
 	t.Helper()
 	return s16Section(t, "16.2").Registration.bytes(t, "challenge"), mustParseOrigin(t, vectorOrigin)
 }
@@ -64,7 +64,7 @@ func clientDataJSON(typ, challenge, origin, extra string) []byte {
 
 // TestVerifyClientData_WebAuthn5_8_1_refusals checks each member against the
 // ceremony: type, the challenge as the strict unpadded base64url of its bytes,
-// the origin byte for byte as the ceremony's access.Origin serializes it, and
+// the origin byte for byte as the ceremony's urlform.Origin serializes it, and
 // no frame.
 func TestVerifyClientData_WebAuthn5_8_1_refusals(t *testing.T) {
 	t.Parallel()

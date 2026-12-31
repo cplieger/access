@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // parseAAGUID parses a UUID string into 16 bytes.
@@ -186,15 +187,15 @@ func TestPasskeyFriendlyName_single_numbered_entry(t *testing.T) {
 
 // beginFunc begins one kind of ceremony at o through the operation set and
 // returns the challenge its options carry and the ceremony it sealed.
-type beginFunc func(t *testing.T, o access.Origin) (challenge []byte, c wiring.Ceremony, err error)
+type beginFunc func(t *testing.T, o urlform.Origin) (challenge []byte, c wiring.Ceremony, err error)
 
 // begins is every begin of rp's operation set at now, for u and creds (which
 // must hold a passkey for the reauthentication).
 func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.PasskeyCredential, now time.Time) map[string]beginFunc {
 	t.Helper()
 	set := testSet(t, rp)
-	read := func(begin func(access.Origin) (json.RawMessage, wiring.Ceremony, error)) beginFunc {
-		return func(t *testing.T, o access.Origin) ([]byte, wiring.Ceremony, error) {
+	read := func(begin func(urlform.Origin) (json.RawMessage, wiring.Ceremony, error)) beginFunc {
+		return func(t *testing.T, o urlform.Origin) ([]byte, wiring.Ceremony, error) {
 			t.Helper()
 			options, c, err := begin(o)
 			if err != nil {
@@ -214,11 +215,11 @@ func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.Passk
 		}
 	}
 	return map[string]beginFunc{
-		"registration": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
+		"registration": read(func(o urlform.Origin) (json.RawMessage, wiring.Ceremony, error) {
 			return set.BeginRegistration(u, creds, o, now)
 		}),
-		"login": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, o, now) }),
-		"reauthentication": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
+		"login": read(func(o urlform.Origin) (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, o, now) }),
+		"reauthentication": read(func(o urlform.Origin) (json.RawMessage, wiring.Ceremony, error) {
 			return set.BeginReauthentication(u, creds, o, now)
 		}),
 	}

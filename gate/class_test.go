@@ -146,7 +146,7 @@ func TestRefusedCredentials(t *testing.T) {
 			{"session_expired", expiredCred, access.CodeSessionExpired, 401, `Bearer realm="access"`},
 			{"session_gone", goneCred, access.CodeSessionExpired, 401, `Bearer realm="access"`},
 			{"key_unknown", unknownKey, access.CodeKeyInvalid, 401, `Bearer realm="access", error="invalid_token"`},
-			{"custom_refusal", withAgent("bad"), access.CodeInvalidCredentials, 401, `Bearer realm="access"`},
+			{"custom_refusal", withAgent("bad"), access.CodeAuthRequired, 401, `Bearer realm="access"`},
 			{"unmapped_error", withAgent("boom"), access.CodeAccountsUnavailable, 503, ""},
 		} {
 			t.Run(strings.TrimPrefix(strings.ReplaceAll(path, "/", "_"), "_")+"_"+tc.name, func(t *testing.T) {

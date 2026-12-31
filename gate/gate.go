@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Class is what a row admits.
@@ -59,7 +60,7 @@ type Config struct {
 	// row may name in its Origin header when it sends no Sec-Fetch-Site,
 	// asked per such request; account's Service.Origins makes the rows admit
 	// what the auth routes admit. Nil is none.
-	Origins func() []access.Origin
+	Origins func() []urlform.Origin
 	// Logger receives the gate's log lines; nil is slog.Default() at each
 	// call.
 	Logger *slog.Logger
@@ -106,7 +107,7 @@ func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, e
 		return nil, err
 	}
 	if cfg.Origins == nil {
-		cfg.Origins = func() []access.Origin { return nil }
+		cfg.Origins = func() []urlform.Origin { return nil }
 	}
 	g := &Gate{cfg: cfg, mux: http.NewServeMux(), methods: tableMethods(routes)}
 	for i := range routes {

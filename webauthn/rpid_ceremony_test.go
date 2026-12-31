@@ -10,12 +10,13 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // switchedParties are two relying parties that both accept the origin
 // https://login.example.com: example.com listing it, and login.example.com
 // by default, so an app switching between them keeps serving that origin.
-func switchedParties(t *testing.T) (before, after wiring.PasskeyOps, origin access.Origin) {
+func switchedParties(t *testing.T) (before, after wiring.PasskeyOps, origin urlform.Origin) {
 	t.Helper()
 	for i, cfg := range []webauthn.RPConfig{
 		{ID: "example.com", Origins: []string{"https://login.example.com"}},
@@ -35,7 +36,7 @@ func switchedParties(t *testing.T) (before, after wiring.PasskeyOps, origin acce
 			after = set
 		}
 	}
-	origin, err := access.ParseOrigin("https://login.example.com")
+	origin, err := urlform.ParseOrigin("https://login.example.com")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -124,7 +125,7 @@ func TestCeremonyKeepsRPID(t *testing.T) {
 }
 
 // device is a passkey device whose client data names origin.
-func device(t *testing.T, origin access.Origin) *accesstest.PasskeyDevice {
+func device(t *testing.T, origin urlform.Origin) *accesstest.PasskeyDevice {
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	dev.Origin = origin.String()
@@ -132,7 +133,7 @@ func device(t *testing.T, origin access.Origin) *accesstest.PasskeyDevice {
 }
 
 // enrolUnder registers dev for r.alice through set at origin.
-func enrolUnder(t *testing.T, set wiring.PasskeyOps, r *methodRig, origin access.Origin, dev *accesstest.PasskeyDevice) access.PasskeyCredential {
+func enrolUnder(t *testing.T, set wiring.PasskeyOps, r *methodRig, origin urlform.Origin, dev *accesstest.PasskeyDevice) access.PasskeyCredential {
 	t.Helper()
 	options, c, err := set.BeginRegistration(r.alice, nil, origin, r.begun)
 	if err != nil {
