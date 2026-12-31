@@ -5,13 +5,13 @@ go 1.27.5
 require (
 	github.com/cplieger/access v1.0.0-dev.96
 	github.com/cplieger/access/accessdb v1.0.0-dev.1
-	github.com/cplieger/go/core v1.0.0-dev.9
-	github.com/cplieger/go/health/v2 v2.1.0-dev.19
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.92
-	github.com/cplieger/go/httpwire v1.0.0-dev.133
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.23
-	github.com/cplieger/go/storewire v1.0.0-dev.14
-	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.107
+	github.com/cplieger/go/core v1.0.0-dev.18
+	github.com/cplieger/go/health/v2 v2.1.0-dev.21
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.96
+	github.com/cplieger/go/httpwire v1.0.0-dev.136
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.37
+	github.com/cplieger/go/storewire v1.0.0-dev.27
+	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.109
 )
 
 require (
