@@ -125,6 +125,9 @@ func TestAddress(t *testing.T) {
 		"a_name_left_out_from_another":   {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(home), to: names(home)},
 		"no_https":                       {from: at(home), to: names(home, "http://notes.example.org"), want: "value.aliases[0]=pattern"},
 		"not_as_a_browser_writes_it":     {from: at(home), to: names(home, "https://Pages.example.net/"), want: "value.aliases[0]=pattern"},
+		"a_slash_behind_the_address":     {from: at(home), to: names(moved+"/", home), want: "value.address=pattern"},
+		"an_address_without_https":       {from: at(home), to: names("http://notes.example.org", home), want: "value.address=pattern"},
+		"a_word_as_the_address":          {from: at(home), to: names("notes", home), want: "value.address=pattern"},
 		"a_number_as_the_address":        {from: at(number), to: names(number, home), want: "value.address=pattern"},
 		"the_machine_as_the_address":     {from: at("https://localhost"), to: names("https://localhost", home), want: "value.address=pattern"},
 		"twice":                          {from: at(home), to: names(home, moved, moved), want: "value.aliases[1]=duplicate"},
@@ -644,6 +647,14 @@ func TestSetAddress(t *testing.T) {
 	}
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
+	}
+	w.stuck = errors.New("the ports are busy")
+	_, err = w.set.SetAddress(t.Context(), w.accounts, home)
+	if e, ok := errors.AsType[interface {
+		error
+		Saved() bool
+	}](err); !ok || !e.Saved() || !errors.Is(err, w.stuck) || w.stored(t) != home {
+		t.Errorf("an address that the app does not go by yet = %v, stored %q; want it to say that it is saved", err, w.stored(t))
 	}
 }
 

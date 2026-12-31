@@ -34,6 +34,10 @@ type Config struct {
 	// answers the codes of what it warns of. ResetReach forgets every proxy, the certificate
 	// of another program and the names for monitoring. They are AddProxy and Reset of
 	// storewire's reachapi.Section. Nil is an app without this section.
+	//
+	// An error of these three and of SetAddress that has a method Saved() bool, which answers
+	// true, says that the change is on the disk and the app goes on without it until its next
+	// start.
 	AddProxy   func(ctx context.Context, proxy string) (warns []errcode.Code, err error)
 	ResetReach func(ctx context.Context) error
 	// NewKey makes a new key file in place of one that is missing, for good, and answers
@@ -114,12 +118,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, say := h.words(&req, d.user, err)
-	if code == codeFailed || code == codeUnavailable {
+	if code == codeFailed || code == codeUnavailable || code == codeSaved {
 		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "error_type", errclass.Of(err))...)
 	} else {
 		h.log().InfoContext(r.Context(), "access.admin.refused", append(attrs, "code", code)...)
 	}
-	write(w, http.StatusConflict, &answer{Code: code, Say: say + d.kept})
+	if d.kept != "" {
+		say = strings.TrimSuffix(say, ".") + "." + d.kept
+	}
+	write(w, http.StatusConflict, &answer{Code: code, Say: say})
 }
 
 // read reads one command into req, and reports whether it is one.
@@ -212,17 +219,14 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 		to, say = "", "The app has no address now. Open it by its number in your network."
 	}
 	takes, err := h.cfg.SetAddress(ctx, to)
+	var took string
 	if takes.Passkeys > 0 {
-		say += fmt.Sprintf(" Passkeys that belong to the old address and do not work any more: %d.", takes.Passkeys)
+		took = fmt.Sprintf(" Passkeys that belong to the old address and do not work any more: %d.", takes.Passkeys)
 	}
 	if takes.LockedOut > 0 {
-		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
+		took += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
 	}
-	d := done{say: say + " If it had another address before, the app still answers to that one." + trusts, proxy: trusts != ""}
-	if d.proxy {
-		d.kept = "." + trusts
-	}
-	return d, err
+	return done{say: say + took + " If it had another address before, the app still answers to that one." + trusts, kept: took + trusts, proxy: trusts != ""}, err
 }
 
 // trust adds the proxy and says so, with what the app warns of. No proxy is no word. Beside

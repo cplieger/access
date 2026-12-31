@@ -116,7 +116,7 @@ func perhaps(req *request) string {
 	if req.Verb == createKey {
 		return fmt.Sprintf("the key may have been made all the same: look for %q in the app and revoke it before you run the command again", req.Label)
 	}
-	return "the command may have done its work all the same; running it again does no harm"
+	return "the command may have done its work all the same, so look in the app before you run it again"
 }
 
 // unanswered says why no answer came.

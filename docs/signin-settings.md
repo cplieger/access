@@ -90,11 +90,14 @@ An address is saved only from the page it names. The browser of an owner has jus
 
 | Code at the field | When | What helps |
 | --- | --- | --- |
+| `pattern` | The text is no address: a slash or a path stands behind it, or `https://` is missing | `https://notes.example.org`, with nothing behind it |
 | `address_opened_elsewhere` | The page was opened by another name | Open the app by the new one and save there |
 | `address_hidden_by_proxy` | The browser has the name, and the app was called by another | The proxy has to pass on the `Host` header, with its port. nginx does not do that by itself |
 | `address_needs_number` | The address is taken away on a page that was opened by a name | Open the app by its number at home |
 | `address_old_name_missing` | The old address is not among the other names | Keep it there, and remove it with a later save |
 | `address_shuts_this_page` | The app would no longer answer to the name this page was opened by | Keep that name, or remove it from another one |
+
+Whoever opens the app by another of its names is offered "Make it the app's address" by the page of `@cplieger/ui`. That fills in the form and saves nothing yet.
 
 A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in. The `count` of each says how many.
 
