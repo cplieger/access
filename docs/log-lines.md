@@ -212,7 +212,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 
 | Line | Level | When |
 | --- | --- | --- |
-| `access.admin.done` | INFO | A command did its work. `command` says which |
+| `access.admin.done` | INFO | A command did its work. `command` says which, and `proxy_trusted` that a proxy was added |
 | `access.admin.refused` | INFO | A command was refused. `code` says why |
 | `access.admin.failed` | ERROR | A command failed |
 | `access.admin.unchecked` | WARN | A request came to the commands over a connection that nobody checked |
