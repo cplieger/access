@@ -6,9 +6,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A page keeps the account it was made for
 
-A later `me()` of the browser client no longer changes the account that the page writes for. Somebody signs in from another tab, the page reads who is there once more, and a form that still showed the person before saved into the new account.
+A later `me()` of the browser client no longer changes the account that the page writes for. When somebody signed in from another tab and the page read who is there once more, a form that still showed the person before saved into the new account.
 
-1. **A page that goes on as somebody else** loads anew. Each write answers 409 `account_mismatch` until then. A sign-in and a sign-out through the client change the account as before.
+1. **Take the code `account_mismatch` from `me()` too,** as you do from a write: load the page again. It comes with no data, and `status` is that of the answer, 200. A sign-in and a sign-out through the client change the account as before, and after a sign-out the next `me()` names one again.
 2. **A detour of your own** that reads past `me()` for this reason can go.
 
 ## The password and a code confirm somebody in full

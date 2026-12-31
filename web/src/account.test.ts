@@ -43,7 +43,7 @@ describe("the account a page writes for", () => {
     });
     await s.client.me();
     await s.client.sessions();
-    await s.client.me();
+    expect(await s.client.me()).toMatchObject({ ok: false, code: "account_mismatch" });
     await s.client.revokeOtherSessions();
     await s.client.revokeOtherSessions();
     expect(expected(s)).toEqual([null, null, null, '"h-alice"', '"h-alice"']);
@@ -118,6 +118,29 @@ describe("the account a page writes for", () => {
     await saving;
     await s.client.revokeOtherSessions();
     expect(expected(s)).toEqual([null, '"h-alice"', '"h-alice"', '"h-bob"']);
+  });
+
+  it.each<[string, (s: FakeServer) => Promise<unknown>, string]>([
+    ["another me() was answered first", (s) => s.client.me(), '"h-bob"'],
+    ["the page signed out meanwhile", (s) => s.client.logout(), '""'],
+  ])("is not the one of a me() that is answered late, when %s", async (_, first, want) => {
+    const late = Promise.withResolvers<undefined>();
+    let asked = 0;
+    const s = fakeServer(
+      {
+        [ME]: [me('"h-bob"'), me('"h-alice"')], // in the order in which they go out
+        "POST /api/auth/logout": { status: 204, hint: '""' },
+        [OTHERS]: { status: 204 },
+      },
+      undefined,
+      { answer: (route) => (route === ME && asked++ === 0 ? late.promise : undefined) },
+    );
+    const old = s.client.me();
+    await first(s);
+    late.resolve(undefined);
+    expect(await old).toMatchObject({ ok: false, code: "account_mismatch" });
+    await s.client.revokeOtherSessions();
+    expect(expected(s).at(-1)).toBe(want);
   });
 
   it("is the next one's a me() names once nobody is signed in on the page", async () => {

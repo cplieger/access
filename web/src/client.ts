@@ -274,6 +274,10 @@ export interface AuthClient {
     ceremony: string,
     credential: PublicKeyCredentialJSON,
   ): Promise<Settled<EnrolmentOutcome>>;
+  /**
+   * Who is signed in. Once the page has an account, somebody else, whom another tab signed in, is
+   * the error `account_mismatch` and no data: load the page again then.
+   */
   me(): Promise<Settled<MeResponse>>;
   updateProfile(r: ProfileRequest): Promise<Settled<MeResponse>>;
   stepUpPassword(r: PasswordRequest): Promise<Settled<void>>;
@@ -586,11 +590,12 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   root.username = "";
   root.password = "";
 
-  // The account this page writes for, as the server named it in Account-Hint with the first me(),
-  // or with the last sign-in or sign-out of this page: undefined until then, and from a server that
-  // names none. Any other answer leaves it, a later me() and a sign-in's that has signed nobody in
-  // yet too: it names whom another tab may have signed in, and a write of this page is refused then.
+  // The account this page writes for, as the server named it in Account-Hint with the last sign-in
+  // or sign-out of this page, else with a me(): undefined until then, and from a server that names
+  // none. Any other answer leaves it, a sign-in's that has signed nobody in yet too: it names whom
+  // another tab may have signed in, and a write of this page is refused then.
   let account: string | undefined;
+  let changes = 0;
   async function shows<T>(
     call: Promise<Settled<T>>,
     changed: (data: unknown) => boolean = () => true,
@@ -598,7 +603,25 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     const res = await call;
     if (res.ok && changed(res.data)) {
       account = hintOf(res.headers);
+      changes++;
     }
+    return res;
+  }
+  // A me() names the account while the page has none. Somebody else's data never reaches the page:
+  // a form made of it would show one person and write for the other.
+  async function reads<T>(call: Promise<Settled<T>>): Promise<Settled<T>> {
+    const asked = changes;
+    const res = await call;
+    if (!res.ok) {
+      return res;
+    }
+    const { status, headers } = res;
+    const named = hintOf(headers);
+    if (named !== account && ((account ?? "") !== "" || asked !== changes)) {
+      const error = "Somebody else is signed in now.";
+      return { ok: false, status, code: "account_mismatch", error, headers } as Settled<never>;
+    }
+    account = named;
     return res;
   }
   // An option and no header: createFetch sets the header itself and refuses one from outside.
@@ -717,8 +740,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   ): Promise<Settled<MeResponse>> => {
     const call = json(method, path, parseMeResponse, body === undefined ? {} : { body });
     // A write is made for the account the page shows already, and its answer may come late.
-    // A read names it only while the page has nobody: a form of the one before may still stand there.
-    const res = await (method === "GET" ? shows(call, () => (account ?? "") === "") : call);
+    const res = await (method === "GET" ? reads(call) : call);
     if (res.ok) {
       renewal.start();
       presence.start();
