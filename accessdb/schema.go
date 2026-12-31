@@ -262,6 +262,9 @@ func Part() sqlitestore.Part {
 			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",
 			"access_users.away", "access_users.created_at", "access_users.updated_at",
 		},
+		// A key given up leaves an authenticator app as it is, so the old key still opens it
+		// beside the new one. A lasting key that does not open goes when access would ask with it.
+		Sealed:   []string{"access_totp.sealed", "access_provider_checks.sealed"},
 		Restored: restored,
 		WentBack: wentBack,
 	}
