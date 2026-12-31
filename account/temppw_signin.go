@@ -167,7 +167,7 @@ func (s *Service) temporaryWalks(ctx context.Context, tx Tx, r opRules, u *acces
 func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (browsers, error) {
 	asked := false
 	if !slices.Contains(gone, access.MethodTOTP) {
-		held, err := s.usableTOTP(ctx, tx, r, u)
+		held, err := usableTOTP(ctx, tx, r, u)
 		if err != nil {
 			return 0, err
 		}
