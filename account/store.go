@@ -251,10 +251,10 @@ type SessionPolicyStore interface {
 }
 
 // FactorOff is since when nobody has to have a second factor, zero while everybody has
-// to, and the sign-ins from outside the home network since then. access writes it.
+// to, and the uses from outside the home network since then. access writes it.
 type FactorOff struct {
 	Since time.Time
-	// First and Last are the first and the last sign-in from outside, zero for none, and
+	// First and Last are the first and the last use from outside, zero for none, and
 	// UserID is whose the last was.
 	First, Last time.Time
 	UserID      int64

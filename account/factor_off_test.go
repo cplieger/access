@@ -1,6 +1,9 @@
 package account_test
 
 import (
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"testing"
 	"testing/synctest"
@@ -19,7 +22,7 @@ func from(address string) account.Client {
 }
 
 // The security standard's rule 1.4: while nobody has to have a second factor, every admin
-// hears so, and hears who signed in from outside the home network.
+// hears so, and hears who came in from outside the home network.
 func TestSecondFactorOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newSF(t, secondFactorRule(false), pwOptions{limiter: manyTries, edit: withInterval})
@@ -66,6 +69,58 @@ func TestSecondFactorOff(t *testing.T) {
 		if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || !got.Since.After(last) || !got.First.IsZero() || got.UserID != 0 {
 			t.Errorf("off once more: %+v, %v; want it to begin anew", got, err)
 		}
+	})
+}
+
+// Somebody who stays signed in from outside is a way in that is open: each use counts, and
+// only thirty days without one end it. The next one starts anew.
+func TestAUseFromOutside(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newSF(t, secondFactorRule(false), pwOptions{limiter: manyTries, edit: withInterval})
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		home := from("192.168.1.20")
+		home.TrustedDevice = true // so that the session lasts a week without a use
+		in, err := f.login(t.Context(), home, "alice@home", goodPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cookie := f.authn.Cookie()
+		use := func(address string) time.Time {
+			t.Helper()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
+			req.RemoteAddr = net.JoinHostPort(address, "4711")
+			req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: in.Token.Reveal()})
+			if _, err := f.authn.Authenticate(req); err != nil {
+				t.Fatalf("a use from %s = %v", address, err)
+			}
+			return time.Now()
+		}
+		want := func(when string, first, last time.Time, id int64) {
+			t.Helper()
+			if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || !got.First.Equal(first) || !got.Last.Equal(last) || got.UserID != id {
+				t.Errorf("%s: SecondFactorOff = %+v, %v; want %v to %v by %d", when, got, err, first, last, id)
+			}
+		}
+		time.Sleep(time.Minute)
+		use("192.168.1.20")
+		want("a use at home", time.Time{}, time.Time{}, 0)
+		time.Sleep(time.Minute)
+		first := use("203.0.113.9")
+		last := first
+		for range 70 {
+			time.Sleep(12 * time.Hour)
+			last = use("203.0.113.9")
+		}
+		want("35 days of use from outside", first, last, alice.ID)
+		time.Sleep(30*24*time.Hour - time.Second)
+		want("just before 30 days without one", first, last, alice.ID)
+		time.Sleep(time.Second)
+		want("30 days after the last one", time.Time{}, time.Time{}, 0)
+		if _, err := f.login(t.Context(), from("203.0.113.9"), "alice@home", goodPassword); err != nil {
+			t.Fatal(err)
+		}
+		again := time.Now()
+		want("the next one", again, again, alice.ID)
 	})
 }
 

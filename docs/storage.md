@@ -95,7 +95,7 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 - `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `RecoveryGeneration` is a counter `account` raises to end a temporary password's pending sign-ins and to make every browser a new one for binding a first second factor; `GrantGeneration` is a second one, which also ends the temporary passwords the user gave. Store both as written by `CreateUser` and by `UpdateUser`, never one of your own. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
 - `SSOMode` and `SetSSOMode` hold the one stored SSO mode and whether it was ever set (rule 26). No setting of your app carries it.
 - `SessionPolicy` and `SetSessionPolicy` hold the one session policy the Service last applied, its session timeouts and whether the second-factor rule was on, and whether one was ever applied (rule 27). No setting of your app carries it; access writes it.
-- `FactorOff` and `SetFactorOff` hold since when nobody has to have a second factor, and the first and the last sign-in from outside the home network since then (rule 32). access writes it, for `Service.SecondFactorOff`.
+- `FactorOff` and `SetFactorOff` hold since when nobody has to have a second factor, and the first and the last use from outside the home network since then (rule 32). access writes it, for `Service.SecondFactorOff`.
 
 ## How the store changes between versions
 

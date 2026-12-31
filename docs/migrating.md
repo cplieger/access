@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## Every admin hears that the second factor is off
 
-Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has signed in from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
+Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has used the app from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
 
 1. **Give both codes a sentence** in your words file, or take the shared ones of `@cplieger/ui`.
 2. **Take out a warning of your own** about it, or it stands there twice.

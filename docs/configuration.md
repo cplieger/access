@@ -239,14 +239,14 @@ Each outbound breach lookup (`Rules.Breach` other than `BreachOff`) is charged o
 
 ### A second factor that is off
 
-While `Rules.RequireSecondFactor` is off, a password alone gets in for everybody who set up no second factor, so the app belongs into the home network ([security standard](app-security-standard.md), rule 1.4). `Service.SecondFactorOff(ctx)` says since when it is off, when somebody first and last signed in from the internet since then, and who the last was. `accesswire.Conditions` turns that into two conditions for the status every admin sees:
+While `Rules.RequireSecondFactor` is off, a password is enough for whoever set up no second factor, so the app belongs into the home network ([security standard](app-security-standard.md), rule 1.4). `Service.SecondFactorOff(ctx)` says since when it is off, when somebody first and last used the app from the internet since then, and who the last was. A sign-in counts, and so does each use of a session. An API key has no second factor, so its use does not count. `accesswire.Conditions` turns that into two conditions for the status every admin sees:
 
 | Condition | Level | When |
 | --- | --- | --- |
 | `second_factor_off` | warning | as long as the rule is off |
-| `second_factor_off_outside` | problem | from the first sign-in from outside until 30 days after the last, with its `person` and `last_at` |
+| `second_factor_off_outside` | problem | from the first use from outside until 30 days after the last, with its `last_at` and, while the account exists, its `person` |
 
-Both end when an owner turns the second factor on, and the second one by itself 30 days after the way in was closed. An owner without a password and an authenticator app or a recovery code holds the switch back, and both stay until it is applied. An address from outside is one that is neither private, shared (100.64.0.0/10, which a VPN such as Tailscale or NetBird uses), link-local nor loopback. A device at home whose public IPv6 address reaches the app counts as outside too. A visitor who comes through a proxy that you did not name as trusted has the proxy's address, so name it.
+Both end once the second factor is on. That is when the rule has been applied: an owner without a password and an authenticator app or a recovery code holds it back until then. The problem also ends by itself when nobody has used the app from outside for 30 days. The next use from outside starts it anew. An address from outside is one that is neither private, shared (100.64.0.0/10, which a VPN such as Tailscale or NetBird uses), link-local nor loopback. A device at home whose public IPv6 address reaches the app counts as outside too. A visitor who comes through a proxy that you did not name as trusted has the proxy's address, so name it.
 
 ### Known browsers
 
