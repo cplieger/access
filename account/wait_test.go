@@ -109,8 +109,8 @@ func TestATryDuringTheWait(t *testing.T) {
 	if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
 		t.Errorf("the right password after the wait = %v, want a session", err)
 	}
-	if rec, found := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword); found {
-		t.Errorf("the record after a right password = %+v, want none", rec)
+	if rec, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword); rec.Count != 0 || rec.Locked {
+		t.Errorf("the record after a right password = %+v, want a count of 0", rec)
 	}
 }
 
@@ -326,8 +326,8 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 			t.Fatal(err)
 		}
 		evs := eventsOf(a.events, account.EventPasswordAttacked)[had:]
-		if len(evs) != want || want == 1 && (evs[0].UserID != a.alice.ID || evs[0].Method != access.MethodPassword || !evs[0].At.Equal(a.now())) {
-			t.Errorf("%s the events are %+v, want %d of alice now", when, evs, want)
+		if len(evs) != want || want == 1 && (evs[0].UserID != a.alice.ID || evs[0].Method != access.MethodPassword || !evs[0].At.Before(a.now())) {
+			t.Errorf("%s the events are %+v, want %d of alice from before", when, evs, want)
 		}
 		letters := w.notes(t)[before:]
 		if len(letters) != want || want == 1 && (letters[0].Kind != account.LetterChange || letters[0].Change != account.EventPasswordAttacked || letters[0].To != "alice@home") {
@@ -339,6 +339,7 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 	told(0, "after nine")
 	a.waited(t, "alice@home")
 	a.fail(t, "alice@home", 1)
+	a.pass(time.Minute)
 	told(1, "after ten")
 	a.waited(t, "alice@home")
 	a.fail(t, "alice@home", 8)
@@ -349,6 +350,8 @@ func TestAPersonHearsOfAnAttack(t *testing.T) {
 	}
 	a.pass(time.Hour)
 	a.fail(t, "alice@home", 10)
+	told(0, "while the tenth may still be compared")
+	a.pass(time.Minute)
 	told(1, "after ten more, once she has signed in")
 }
 
@@ -389,4 +392,54 @@ func TestTheNewPasswordDuringAnAttack(t *testing.T) {
 	if _, err := a.login(t.Context(), c, "alice@home", chosenPassword); err != nil {
 		t.Errorf("the new password where it was set = %v, want a session", err)
 	}
+}
+
+// TestAPersonHearsOfTheAttackThatGotIn: the right password after the wrong ones may be the
+// attacker's, so it takes no news away. A tenth one that is right was no attack, and
+// neither does a lock that was reported come back as one.
+func TestAPersonHearsOfTheAttackThatGotIn(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		wrong, again int
+		want         int
+	}{
+		"the_twelfth_is_right":           {wrong: 11, want: 1},
+		"and_the_owner_signs_in_as_well": {wrong: 11, again: 2, want: 1},
+		"the_tenth_is_right":             {wrong: 9, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAttacked(t, pwOptions{})
+			a.fail(t, "alice@home", tc.wrong)
+			a.waited(t, "alice@home")
+			for range 1 + tc.again {
+				if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+					t.Fatalf("the right password = %v", err)
+				}
+			}
+			a.pass(time.Hour)
+			if err := account.SweepFailures(t.Context(), a.svc); err != nil {
+				t.Fatal(err)
+			}
+			if evs := eventsOf(a.events, account.EventPasswordAttacked); len(evs) != tc.want {
+				t.Errorf("the events are %+v, want %d", evs, tc.want)
+			}
+			if page, err := a.svc.Activity(t.Context(), a.sessionPrincipal(t, a.alice, a.now()), account.ActivityFilter{}); err != nil || len(page.FailedTries) != 0 {
+				t.Errorf("her page counts %+v, %v; want no wrong ones after a right one", page.FailedTries, err)
+			}
+		})
+	}
+	t.Run("a_lock_that_was_reported", func(t *testing.T) {
+		t.Parallel()
+		a := newAttacked(t, pwOptions{})
+		storeFailure(t, a.mem, a.svc, account.FailureCount{Method: access.MethodPassword, Locked: true, LockedAt: a.now()}, "alice@home")
+		a.fail(t, "alice@home", 11)
+		a.pass(time.Hour)
+		if err := account.SweepFailures(t.Context(), a.svc); err != nil {
+			t.Fatal(err)
+		}
+		if evs := a.events.all(); len(evs) != 0 {
+			t.Errorf("the events are %+v, want none for a lock from before", evs)
+		}
+	})
 }

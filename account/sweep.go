@@ -253,7 +253,7 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 			keep = append(keep, name)
 			userOf[name] = users[i].ID
 		}
-		if reportErr := reportFailures(ctx, tx, j, userOf); reportErr != nil {
+		if reportErr := s.reportFailures(ctx, tx, j, userOf); reportErr != nil {
 			return reportErr
 		}
 		_, err = tx.PruneAuthFailures(ctx, keep)
@@ -268,8 +268,9 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 
 // reportFailures clears Unreported on every such record of a user's name and adds one
 // entry for each: EventMethodLocked at the time of the lock, or EventPasswordAttacked at
-// that of the last failure.
-func reportFailures(ctx context.Context, tx Tx, j *journal, userOf map[string]int64) error {
+// that of the last failure. A tenth try from the last minute may still be compared, and
+// be right, so it is for the next sweep.
+func (s *Service) reportFailures(ctx context.Context, tx Tx, j *journal, userOf map[string]int64) error {
 	unreported, err := tx.UnreportedFailures(ctx)
 	if err != nil {
 		return err
@@ -277,7 +278,7 @@ func reportFailures(ctx context.Context, tx Tx, j *journal, userOf map[string]in
 	for i := range unreported {
 		rec := unreported[i]
 		userID, ok := userOf[rec.Name]
-		if !ok {
+		if !ok || !rec.Locked && rec.Count == attackFrom && s.now().Sub(rec.LastAt) < time.Minute {
 			continue
 		}
 		rec.Unreported = false

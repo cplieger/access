@@ -458,7 +458,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
 	"SignInTask": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound),
-	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeProofRequired, access.CodeBusy, access.CodeAccountsUnavailable).
+	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeTaskRequired, access.CodeBusy, access.CodeAccountsUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, account.ReasonEmpty, account.ReasonDisallowedCharacter, account.ReasonTooLong).
 		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),

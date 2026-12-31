@@ -35,13 +35,13 @@ func (p *pwFixture) proved(t *testing.T, c account.Client, name, pw string) (acc
 	if err != nil {
 		t.Fatalf("SignInTask: %v", err)
 	}
-	return completed(p.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(pw), Proof: access.NewSecret(accesstest.SolveTask(t, task))}))
+	return completed(p.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(pw), SolvedTask: access.NewSecret(accesstest.SolveTask(t, task))}))
 }
 
 func (p *pwFixture) asksProof(t *testing.T, c account.Client, name, pw, when string) {
 	t.Helper()
-	if out, err := p.login(t.Context(), c, name, pw); !errors.Is(err, access.ErrProofRequired) {
-		t.Errorf("%s a try on %s = %+v, %v; want ErrProofRequired", when, name, out, err)
+	if out, err := p.login(t.Context(), c, name, pw); !errors.Is(err, access.ErrTaskRequired) {
+		t.Errorf("%s a try on %s = %+v, %v; want ErrTaskRequired", when, name, out, err)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestOneProofIsOneTry(t *testing.T) {
 	}
 	proof := accesstest.SolveTask(t, task)
 	try := func(name, proof string) error {
-		_, err := completed(f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(wrongPassword), Proof: access.NewSecret(proof)}))
+		_, err := completed(f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(wrongPassword), SolvedTask: access.NewSecret(proof)}))
 		return err
 	}
 	for name, p := range map[string]string{"alice@home": proof, "bob@home": "no proof at all", "carol@home": ""} {
@@ -102,8 +102,8 @@ func TestOneProofIsOneTry(t *testing.T) {
 			t.Fatalf("while nothing asks for a proof, one of %q = %v, want ErrInvalidCredentials", p, err)
 		}
 	}
-	if err := try("alice@home", proof); !errors.Is(err, access.ErrProofRequired) {
-		t.Errorf("a used proof where one is asked for = %v, want ErrProofRequired", err)
+	if err := try("alice@home", proof); !errors.Is(err, access.ErrTaskRequired) {
+		t.Errorf("a used proof where one is asked for = %v, want ErrTaskRequired", err)
 	}
 }
 
@@ -169,7 +169,7 @@ func TestManyTriesAtOneMoment(t *testing.T) {
 			switch {
 			case errors.Is(err, account.ErrInvalidCredentials):
 				looked++
-			case !errors.Is(err, access.ErrProofRequired) && !errors.Is(err, access.ErrHashBusy):
+			case !errors.Is(err, access.ErrTaskRequired) && !errors.Is(err, access.ErrHashBusy):
 				t.Errorf("a try = %v", err)
 			}
 		})
@@ -187,8 +187,8 @@ func TestWhereThePageSolvesAhead(t *testing.T) {
 	f := newPuzzle(t, pwOptions{})
 	says := func(f *pwFixture, c account.Client, want bool, when string) {
 		t.Helper()
-		if st, err := f.svc.State(t.Context(), c); err != nil || st.LoginProof != want {
-			t.Errorf("%s LoginProof = %v, %v; want %v", when, st.LoginProof, err, want)
+		if st, err := f.svc.State(t.Context(), c); err != nil || st.LoginTask != want {
+			t.Errorf("%s LoginTask = %v, %v; want %v", when, st.LoginTask, err, want)
 		}
 	}
 	c := clientAt(1)
@@ -232,6 +232,6 @@ func TestATemporaryPasswordWithAProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: access.NewSecret(temporary), Proof: access.NewSecret(accesstest.SolveTask(t, task))})
+	out, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: access.NewSecret(temporary), SolvedTask: access.NewSecret(accesstest.SolveTask(t, task))})
 	pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 }

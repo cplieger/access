@@ -149,7 +149,7 @@ func fixtures() []fixture {
 				AttestationObject: "YXR0", Transports: []string{"hybrid", "internal"},
 			},
 		}},
-		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice@home", Password: "fixture-password", Proof: "AQEAAAPoAAAwAAAAAAAAAABhAAAAAGs4alGExalyi_gVQDdkQT_A2pzdAAAAJw"}},
+		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice@home", Password: "fixture-password", SolvedTask: "AQEAAAPoAAAwAAAAAAAAAABhAAAAAGs4alGExalyi_gVQDdkQT_A2pzdAAAAJw"}},
 		{name: "LoginTaskResponse", value: LoginTaskResponse{Task: "AQEAAAPoAAAwAAAAAAAAAABhAAAAAGs4alGExalyi_gVQDdkQT_A2pzdsnNKoTP5sqbwxiTibcbi5g"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
@@ -178,7 +178,7 @@ func fixtures() []fixture {
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72, Deliver: account.DeliverMail}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, SingleUser: true, PasswordLink: true, LoginProof: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
+			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, SingleUser: true, PasswordLink: true, LoginTask: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},

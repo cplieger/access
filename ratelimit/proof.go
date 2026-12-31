@@ -45,12 +45,12 @@ func (l *Limiter) suspect(ip netip.Addr, typed Account, now time.Time) bool {
 // PasswordAttempt is [Limiter.Attempt] for a password sign-in in an app that asks for a
 // proof of work after a few failures. typed is the NameKey of the name it was typed with,
 // whoever holds it. While Suspect holds, a new browser's attempt that is not proved is
-// refused with [access.ErrProofRequired] and counted nowhere. A known browser's counts on
+// refused with [access.ErrTaskRequired] and counted nowhere. A known browser's counts on
 // no name and never needs one.
 func (l *Limiter) PasswordAttempt(a Attempt, typed Account, proved bool) (*Reservation, error) { //nolint:gocritic // hugeParam: Attempt's own form
 	r, owes, err := l.attempt(&a, typed, proved)
 	if owes {
-		return nil, access.ErrProofRequired
+		return nil, access.ErrTaskRequired
 	}
 	return r, err
 }

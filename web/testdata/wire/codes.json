@@ -10,7 +10,7 @@
   "auth_https_required",
   "auth_forbidden",
   "rate_limited",
-  "auth_proof_required",
+  "auth_task_required",
   "held_limit",
   "auth_busy",
   "mail_busy",

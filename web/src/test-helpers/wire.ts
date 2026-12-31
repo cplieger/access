@@ -106,7 +106,7 @@ const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
 const parseLoginRequest: Validator<LoginRequest> = object({
   username: req(str),
   password: req(str),
-  proof: opt(str),
+  solved_task: opt(str),
 });
 
 const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({

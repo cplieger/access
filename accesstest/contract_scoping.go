@@ -454,6 +454,7 @@ func (c *contract) failureUnreported(t *testing.T) {
 	locked := []account.FailureCount{
 		{FailureRef: failureRef("l1", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
 		{FailureRef: failureRef("l2", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
+		{FailureRef: failureRef("tried", access.MethodPassword), Count: 5, Unreported: true}, // no lock: an attack
 	}
 	for _, f := range append(slices.Clone(locked), account.FailureCount{FailureRef: failureRef("quiet", access.MethodPassword), Count: 1}) {
 		if err := s.PutAuthFailure(ctx, f); err != nil {
@@ -465,8 +466,8 @@ func (c *contract) failureUnreported(t *testing.T) {
 	for _, f := range got {
 		names[f.Name] = true
 	}
-	if err != nil || len(got) != 2 || !names["l1"] || !names["l2"] {
-		t.Errorf("UnreportedFailures = (%v, %v), want exactly l1 and l2", slices.Sorted(maps.Keys(names)), err)
+	if err != nil || len(got) != 3 || !names["l1"] || !names["l2"] || !names["tried"] {
+		t.Errorf("UnreportedFailures = (%v, %v), want exactly l1, l2 and tried", slices.Sorted(maps.Keys(names)), err)
 	}
 	for _, f := range locked {
 		f.Unreported = false

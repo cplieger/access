@@ -78,9 +78,10 @@ func (s *Sender) message(l *account.Letter) Message {
 		if l.Change == account.EventPasswordAttacked {
 			m.Subject = "Somebody tries passwords on your account: " + app
 			m.Text = lines(
-				"Somebody has tried ten wrong passwords in a row on your account at "+at+", from browsers you have not signed in with before. Nobody got in by that, and nothing was changed.",
-				"From now on each further try there has to wait longer, up to 12 hours. If your own right password is refused on a new device meanwhile, use a browser you have signed in with before, a passkey, or a link for a new password. Or ask whoever runs "+app+" for a temporary password.",
-				"If that was you, you have nothing to do.",
+				"Somebody has tried ten wrong passwords in a row on your account at "+at+", from browsers that the account does not know.",
+				"Look at the sign-ins in your account. If there is one you do not know, change your password and end the other sign-ins. Otherwise nobody got in, and nothing was changed.",
+				"From the tenth on each wrong password there makes the next one wait longer, up to 12 hours. If your own right password is refused on a new device, use a browser you have signed in with before, or a passkey, or ask for a new password on the sign-in page, if it offers that. Whoever runs "+app+" can also make a temporary password for you.",
+				"If all that was you, you have nothing to do.",
 			)
 			break
 		}

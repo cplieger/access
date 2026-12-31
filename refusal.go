@@ -51,8 +51,8 @@ const (
 	CodeKeyRequired        errcode.Code = "auth_key_required"
 	CodeHTTPSRequired      errcode.Code = "auth_https_required"
 	CodeForbidden          errcode.Code = "auth_forbidden"
-	// CodeProofRequired is a password sign-in on a new browser after a few wrong tries.
-	CodeProofRequired           errcode.Code = "auth_proof_required"
+	// CodeTaskRequired is a password sign-in on a new browser after a few wrong tries.
+	CodeTaskRequired            errcode.Code = "auth_task_required"
 	CodeRateLimited             errcode.Code = "rate_limited"
 	CodeHeldLimit               errcode.Code = "held_limit"
 	CodeBusy                    errcode.Code = "auth_busy"
@@ -127,7 +127,7 @@ var codeTable = [...]codeRow{
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden, false},
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden, true},
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
-	{CodeProofRequired, "Solve a task first, then send the same sign-in again with its proof.", http.StatusForbidden, false},
+	{CodeTaskRequired, "Solve a task first, then send the same sign-in again with its proof.", http.StatusForbidden, false},
 	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests, false},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
 	{CodeMailBusy, "Too many mails wait to be sent. Try again in a few minutes.", http.StatusServiceUnavailable, false},

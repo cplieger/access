@@ -93,9 +93,9 @@ type State struct {
 	// Passkeys is whether they are offered and admitted over the request's
 	// transport, from a page the relying party accepts.
 	Passkeys bool
-	// LoginProof is whether a password sign-in from this address needs the proof of a
+	// LoginTask is whether a password sign-in from this address needs the proof of a
 	// task now, whatever the name (SignInTask): the page solves one while the person types.
-	LoginProof bool
+	LoginTask bool
 	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
 	// and single sign-on first and keeps the password form for the owner.
 	OwnerPasswordsOnly bool

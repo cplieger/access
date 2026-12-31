@@ -6,11 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A person hears when somebody tries passwords on their account
 
-1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when the tenth wrong password in a row has come from browsers the account does not know. Say that nobody got in and that nothing was changed. An app with [mail](mail.md) sends the note by itself.
+1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when ten wrong passwords in a row have come from browsers the account does not know, with the next sweep. Ask the person to look at their sign-ins. Do not say that nobody got in: a later try may have been right. An app with [mail](mail.md) sends the note by itself.
 2. **Word the kind** on your page of the security log and on a person's own.
 3. **Show how many there were** when somebody signs in, if you like: `failed_tries` of `authActivity` has `count` and, new, `last_at`.
 4. **Your sentence under a refused password** can go by `single_user` of `authState`, which is new.
-5. **A store of your own** has `UnreportedFailures` in place of `UnreportedLocks`. It returns the same records, those whose `Unreported` is set.
+5. **A store of your own** has `UnreportedFailures` in place of `UnreportedLocks`. It returns every record whose `Unreported` is set, also one that is not `Locked`: the two marks no longer go together.
 
 ## A name under attack waits longer after each wrong password
 
@@ -31,12 +31,12 @@ A temporary password now works while others try passwords on the name. So does t
 No sign-in changes until your app sets `account.Config.Puzzle` ([A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords)).
 
 1. **Set it together with a sign-in page that solves the task,** such as the one of `@cplieger/ui`. Without one, three wrong tries on a name, by anybody, keep its person from signing in with a password on a new browser for an hour, and thirty in the app keep everybody from it for ten minutes.
-2. **A page of your own** calls `loginPassword(login, { solve })`, and may solve a task ahead while `state().login_proof` is true. Allow `worker-src 'self'`.
-3. **A script that signs in with a password** gets 403 `auth_proof_required` after a few wrong tries. Give it an API key.
+2. **A page of your own** calls `loginPassword(login, { solve })`, and may solve a task ahead while `state().login_task` is true. Allow `worker-src 'self'`.
+3. **A script that signs in with a password** gets 403 `auth_task_required` after a few wrong tries. Give it an API key.
 
-Without `Puzzle`, `login_proof` is false and `authLoginTask` answers 404.
+Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
-`authLoginTask`, `login_proof` in `authState`, `proof` in the body of `authLoginPassword` and the code `auth_proof_required` are new.
+`authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
 ## An API key works over plain HTTP at home
 

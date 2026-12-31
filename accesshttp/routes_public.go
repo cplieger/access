@@ -67,7 +67,7 @@ func serveLoginPassword(h *Handler, c *call) error {
 	}
 	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
-	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username, Proof: access.NewSecret(req.Proof)})
+	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username, SolvedTask: access.NewSecret(req.SolvedTask)})
 	if err != nil {
 		return err
 	}

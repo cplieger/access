@@ -64,7 +64,7 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string, i
 // newBrowserUser is who holds the typed name, nil for nobody, once a new browser has
 // brought the proof it may have to and has its permit, which the caller releases.
 func (s *Service) newBrowserUser(ctx context.Context, ip ratelimit.IP, canonical string, in *Credentials) (u *access.User, held hashPermit, proved bool, err error) {
-	if proved, err = s.proved(ip, ratelimit.NameKey(canonical), in.Proof); err != nil {
+	if proved, err = s.proved(ip, ratelimit.NameKey(canonical), in.SolvedTask); err != nil {
 		return nil, nil, false, err
 	}
 	permit, err := s.newBrowserPermit(ctx, canonical, in.Password)
@@ -133,9 +133,9 @@ func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token access.Secret, 
 type Credentials struct {
 	Password access.Secret
 	Username string
-	// Proof is the solved task of SignInTask, which counts for this try alone; empty
+	// SolvedTask is what solving SignInTask's task gave, which counts for this try alone; empty
 	// where the sign-in was not asked for one.
-	Proof access.Secret
+	SolvedTask access.Secret
 }
 
 // PasswordLogin is a password sign-in's step 1. It refuses a plain c and a

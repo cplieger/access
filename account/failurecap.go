@@ -445,7 +445,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
 	rec.Count++
 	rec.LastAt = s.stamp()
-	if rec.Count == attackFrom {
+	if rec.Count == attackFrom && !rec.Locked {
 		rec.Unreported = true
 	}
 	if rec.Count >= FailureCap && !rec.Locked {
@@ -556,6 +556,12 @@ func resetFailures(ctx context.Context, tx Tx, t *tally, lockedAt time.Time) (re
 		return false, err
 	case rec.Locked && (lockedAt.IsZero() || !rec.LockedAt.Equal(lockedAt)):
 		rec.FailureRef, rec.Count, rec.LastAt = ref, 0, time.Time{}
+		return false, tx.PutAuthFailure(ctx, rec)
+	}
+	if rec.Unreported && !rec.Locked && rec.Count != attackFrom {
+		// Its person has not heard of the attack yet, and the right password may be whoever
+		// tried them all. A tenth one that is right was no attack.
+		rec.FailureRef, rec.Count = ref, 0
 		return false, tx.PutAuthFailure(ctx, rec)
 	}
 	return rec.Locked && !rec.Unreported, tx.DeleteAuthFailure(ctx, ref)
