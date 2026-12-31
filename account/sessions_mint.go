@@ -104,7 +104,7 @@ var errSecondFactorApplied = fmt.Errorf("account: the second-factor rule applied
 // policy tx records (newDraft's when none is recorded), so a policy applied
 // since newDraft reaches it, and refuses it with errSecondFactorApplied
 // while that policy requires a second factor d did not prove. It first deletes the session replace names,
-// then, under Rules.MaxSessionsPerUser, the user's least recently active
+// then, past Rules.MaxSessionsPerUser, the user's least recently active
 // sessions until one more fits, and returns both for the caller's
 // EventSessionRevoked entries (the zero ref for no replacement).
 func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) {
@@ -122,20 +122,18 @@ func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (repl
 	if replaced, err = d.replace(ctx, tx); err != nil {
 		return access.SessionRef{}, nil, err
 	}
-	if r.MaxSessionsPerUser > 0 {
-		sessions, err := tx.SessionsByUserID(ctx, userID)
-		if err != nil {
+	sessions, err := tx.SessionsByUserID(ctx, userID)
+	if err != nil {
+		return access.SessionRef{}, nil, err
+	}
+	slices.SortFunc(sessions, func(a, b access.Session) int {
+		return cmp.Or(a.LastActivity.Compare(b.LastActivity), strings.Compare(a.ID, b.ID))
+	})
+	for i := 0; len(sessions)-i >= r.MaxSessionsPerUser; i++ {
+		if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
 			return access.SessionRef{}, nil, err
 		}
-		slices.SortFunc(sessions, func(a, b access.Session) int {
-			return cmp.Or(a.LastActivity.Compare(b.LastActivity), strings.Compare(a.ID, b.ID))
-		})
-		for i := 0; len(sessions)-i >= r.MaxSessionsPerUser; i++ {
-			if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
-				return access.SessionRef{}, nil, err
-			}
-			evicted = append(evicted, sessions[i].ID)
-		}
+		evicted = append(evicted, sessions[i].ID)
 	}
 	sess := d.session
 	if err := tx.CreateSession(ctx, &sess); err != nil {
