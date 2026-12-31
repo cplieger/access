@@ -70,6 +70,7 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.setPassword(t, testOrigin, "not-a-ticket", chosenPassword)
 	}}
+	out[scenarioKey{route, access.CodePasswordOwnerOnly}] = scenario{opts: with(passkeys, ownerPasswords), arrange: own(chosenPassword)}
 	out[scenarioKey{route, access.CodePasswordRejected}] = scenario{arrange: own("short")}
 	out[scenarioKey{route, access.CodeBreachCheckUnavailable}] = scenario{opts: breachDown, arrange: own(chosenPassword)}
 }

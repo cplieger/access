@@ -86,6 +86,9 @@ type State struct {
 	// Passkeys is whether they are offered and admitted over the request's
 	// transport, from a page the relying party accepts.
 	Passkeys bool
+	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
+	// and single sign-on first and keeps the password form for the owner.
+	OwnerPasswordsOnly bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
 	// Passkeys, and somebody who may sign in with one holds one. It says nothing
 	// of any name, and does not ask Rules.MethodUsable.

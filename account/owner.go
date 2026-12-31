@@ -109,7 +109,9 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // (owner_needs_break_glass), and the last enabled owner stays (last_owner). A
 // refusal answers before existence and writes nothing. A new owner's dormant
 // temporary password is withdrawn; an ex-owner now a dormant user loses its
-// sessions of a local method and its pending sign-ins.
+// sessions of a local method and its pending sign-ins. Under
+// Rules.OwnerPasswordsOnly an ex-owner's password rests from then on, so see
+// first that they have a passkey or a link.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -136,7 +138,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 	if err != nil {
 		return nil, err
 	}
-	if dormant {
+	if dormant || r.passwordRests(out) {
 		s.pending.dropUser(userID)
 	}
 	return out, nil

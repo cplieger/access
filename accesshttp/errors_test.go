@@ -112,6 +112,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "totp_disabled", err: account.ErrTOTPDisabled, code: "auth_totp_disabled"},
 		{name: "registration_closed", err: account.ErrRegistrationClosed, code: "auth_registration_closed"},
 		{name: "registration_full", err: account.ErrRegistrationFull, code: "auth_registration_closed", reason: "full"},
+		{name: "password_owner_only", err: account.ErrPasswordOwnerOnly, code: "auth_password_owner_only"},
 		{name: "sso_only", err: account.ErrSSOOnly, code: "auth_sso_only"},
 		{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: "invalid_body"},
 	}

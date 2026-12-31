@@ -413,6 +413,11 @@ export interface StateResponse {
   readonly setup_required: boolean;
   /** The setup form shows the field for the setup token: this visitor needs one. */
   readonly setup_token_required: boolean;
+  /**
+   * Only an owner may use a password: put the passkey and single sign-on first, and leave the
+   * password out of a sign-up and an invitation.
+   */
+  readonly owner_passwords_only: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -437,6 +442,7 @@ export interface StateResponse {
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   setup_token_required: req(bool),
+  owner_passwords_only: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -1665,6 +1671,7 @@ export const CODES = [
   "auth_key_label_taken",
   "auth_password_rejected",
   "auth_breach_check_unavailable",
+  "auth_password_owner_only",
   "auth_code_invalid",
   "auth_second_factor_required",
   "auth_second_factor_unavailable",

@@ -998,6 +998,13 @@
         "open": false
       },
       {
+        "code": "auth_password_owner_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
         "code": "auth_token_invalid",
         "reasons": [
           ""
@@ -3944,6 +3951,13 @@
         "open": false
       },
       {
+        "code": "auth_password_owner_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
         "code": "auth_token_invalid",
         "reasons": [
           ""
@@ -4393,6 +4407,13 @@
       },
       {
         "code": "auth_breach_check_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_password_owner_only",
         "reasons": [
           ""
         ],
@@ -5082,6 +5103,13 @@
         "open": false
       },
       {
+        "code": "auth_password_owner_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
         "code": "auth_second_factor_required",
         "reasons": [
           "second_factor_held"
@@ -5735,6 +5763,13 @@
       },
       {
         "code": "auth_breach_check_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_password_owner_only",
         "reasons": [
           ""
         ],

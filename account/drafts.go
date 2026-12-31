@@ -110,7 +110,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
-	u, err := s.ticketUserIn(ctx, tx, entry)
+	u, err := s.ticketUserIn(ctx, tx, &r.Rules, entry)
 	if err != nil || !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}
