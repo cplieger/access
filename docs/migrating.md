@@ -57,6 +57,9 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts the values that only the old one opens. While there are some, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
 2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that let people in with a password alone while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
 
+1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts what is sealed. While something is, start without the file ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that skipped a second factor it requires while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
+
 ## A stored authenticator app is asked for without its key too
 
 1. **An empty `account.Config.TOTP` no longer reads a stored authenticator app as absent.** Whoever has one is asked for it, and a code answers `auth_second_factor_unavailable`. Until now such a person signed in with the password alone, unless they had a passkey and the app required a second factor. That was so too in an app that had only lost its key file.
