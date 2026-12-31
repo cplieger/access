@@ -170,6 +170,9 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name
 	}
+	if now.Address != "" && !now.Address.isAddress() {
+		return nil // the section's own check refuses it at its field
+	}
 	tx, ok := q.(*sqlitestore.Tx)
 	if !ok {
 		return errStore
@@ -180,7 +183,7 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	rules, err := c.set.rulesOf(now, factors.Value)
 	if err != nil {
-		return nil //nolint:nilerr // the section's own check has refused it at the field
+		return err
 	}
 	in := accessdb.In(tx)
 	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {

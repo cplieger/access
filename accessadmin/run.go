@@ -55,8 +55,8 @@ func Run(ctx context.Context, c Command) int {
 	switch {
 	case err != nil:
 		say("%s", unanswered(err))
-		if _, notSent := errors.AsType[*ownersock.Error](err); !notSent && req.Verb == createKey {
-			say("the key may have been made all the same: look for %q in the app and revoke it before you run the command again", req.Label)
+		if _, notSent := errors.AsType[*ownersock.Error](err); !notSent {
+			say("%s", perhaps(&req))
 		}
 		return 1
 	case ans.Code != "":
@@ -109,6 +109,14 @@ func ask(ctx context.Context, socket string, req *request) (answer, error) {
 		err = errors.New("accessadmin: something else answers on the socket")
 	}
 	return ans, err
+}
+
+// perhaps says what may have happened although no answer came.
+func perhaps(req *request) string {
+	if req.Verb == createKey {
+		return fmt.Sprintf("the key may have been made all the same: look for %q in the app and revoke it before you run the command again", req.Label)
+	}
+	return "the command may have done its work all the same, so look in the app before you run it again"
 }
 
 // unanswered says why no answer came.
