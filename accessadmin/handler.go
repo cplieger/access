@@ -89,7 +89,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.run(r.Context(), &req)
-	attrs := []any{"command", req.Verb, "peer_uid", uid}
+	attrs := []any{"command", listed(req.Verb), "peer_uid", uid}
 	if d.user != nil {
 		attrs = append(attrs, "user_id", d.user.ID)
 	}
