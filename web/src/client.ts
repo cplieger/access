@@ -633,7 +633,7 @@ function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
 // The options a call hands the transport, each read by name, so one held on a prototype, such as
 // a class's decoder, is kept, and redirect "error" on every call.
 function byName<T>(o: Omit<AuthRequestOptions<T>, "redirect">): AuthRequestOptions<T> {
-  const { body, headers, signal, decoder, ignoreBody } = o;
+  const { body, headers, signal, decoder, ignoreBody, expect } = o;
   return {
     redirect: "error",
     ...(body === undefined ? {} : { body }),
@@ -641,7 +641,17 @@ function byName<T>(o: Omit<AuthRequestOptions<T>, "redirect">): AuthRequestOptio
     ...(signal === undefined ? {} : { signal }),
     ...(decoder === undefined ? {} : { decoder }),
     ...(ignoreBody === undefined ? {} : { ignoreBody }),
+    ...(expect === undefined ? {} : { expect }),
   };
+}
+
+// The account an answer's Account-Hint names: one RFC 9651 String, whose quotes and escapes the
+// transport puts on again.
+function hintOf(headers: Headers): string | undefined {
+  const quoted = /^"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\[\\"])*)"$/.exec(
+    headers.get("Account-Hint") ?? "",
+  );
+  return quoted?.[1]?.replace(/\\([\\"])/g, "$1");
 }
 
 const num = (n: number | undefined): string | undefined =>
@@ -671,17 +681,13 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   ): Promise<Settled<T>> {
     const res = await call;
     if (res.ok && changed(res.data)) {
-      account = res.headers.get("Account-Hint") ?? undefined;
+      account = hintOf(res.headers);
     }
     return res;
   }
+  // An option and no header: createFetch sets the header itself and refuses one from outside.
   function forAccount<T>(o: AuthRequestOptions<T>): AuthRequestOptions<T> {
-    const headers = new Headers(o.headers);
-    if (account === undefined || headers.has("Account-Expect")) {
-      return o;
-    }
-    headers.set("Account-Expect", account);
-    return { ...o, headers };
+    return account === undefined || o.expect !== undefined ? o : { ...o, expect: account };
   }
 
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,

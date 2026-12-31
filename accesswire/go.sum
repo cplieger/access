@@ -2,6 +2,8 @@ github.com/cplieger/access v1.0.0-dev.96 h1:D7G7f7w3JCBBEwCwqHNJ9qzDP+yKmCoRMlht
 github.com/cplieger/access v1.0.0-dev.96/go.mod h1:0sT0Ub42ExbcLpbovB7J/jDJ93KDY8u0HwIcyGCqKrQ=
 github.com/cplieger/access/accessdb v1.0.0-dev.1 h1:2g/msfuvuK7+KYrErVjjlgahZF1vrrEB9HyD2znz+sk=
 github.com/cplieger/access/accessdb v1.0.0-dev.1/go.mod h1:DRog4Hv6C7MZGGkJURDRsK7tpZBoLgS8tjfBTeyZ49g=
+github.com/cplieger/access/accessdb v1.0.0-dev.3 h1:LJ6tU7lyFt6mBU0xnxZbeVit+wc0a+b1pAT6FfyLH+s=
+github.com/cplieger/access/accessdb v1.0.0-dev.3/go.mod h1:oMamqa6ZPMFyUz4Nc86B9W9d3JvEms2QhG2LanAOgmE=
 github.com/cplieger/go/core v1.0.0-dev.18 h1:4eR8GPh8UX1qWavA0s9hsSJ6QiYpHkKwmQ0Xg8tr1nA=
 github.com/cplieger/go/core v1.0.0-dev.18/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/core v1.0.0-dev.9 h1:axNIAQ/r/2g1lp0nIbKtkof+yRRVbdEWCyN8mhL8/+I=
