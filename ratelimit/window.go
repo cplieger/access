@@ -92,6 +92,7 @@ func (d *dimension[K]) add(key K, e entry) {
 // past the limit makes room for it, never an attempt still being checked: that one may yet
 // give its place back.
 func (d *dimension[K]) push(key K, e entry) {
+	d.check(key, e.at) // the window counts as used now, so others are evicted before it
 	d.add(key, e)
 	w := d.windows[key]
 	settled := 0

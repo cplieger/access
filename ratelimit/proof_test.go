@@ -248,6 +248,22 @@ func TestAFailurePushesOutNoTryUnderWay(t *testing.T) {
 	suspects(t, l, nthIP(9), name, true, "after three failures and a right password between them")
 }
 
+// TestAProvedFailureKeepsItsNameInMind: a full table forgets the names used least, and one
+// that has just failed is none of them.
+func TestAProvedFailureKeepsItsNameInMind(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.MaxEntries = 2
+	l, _ := newTest(t, cfg)
+	for i := range 3 {
+		open(t, l, typedBy(nthIP(i), "alice@home", false)).Fail()
+	}
+	open(t, l, typedBy(nthIP(4), "bob@home", false)).Fail()
+	open(t, l, typedBy(nthIP(5), "alice@home", true)).Fail()
+	open(t, l, typedBy(nthIP(6), "carol@home", false)).Fail()
+	suspects(t, l, nthIP(9), NameKey("alice@home"), true, "after two more names in a table of two")
+}
+
 func hex16(i int) string {
 	const digits = "0123456789abcdef"
 	return string([]byte{digits[i>>12&15], digits[i>>8&15], digits[i>>4&15], digits[i&15]})

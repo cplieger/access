@@ -266,14 +266,14 @@ With `account.Config.Puzzle` a browser that no account knows works for a few sec
 | 3 from one address, wrong codes included | 15 minutes, the window of `IP` |
 | 30 in the whole app | 10 minutes |
 
-Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted and the password not compared. It takes nothing of the limits that others at the same address need, and nothing is looked up for the typed name, unless others failed on it in the same moment. An address whose `IP` window is full still answers 429. The page then does three things:
+Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted and the password not compared. It takes nothing of the limits that others at the same address need, and nothing is looked up for the typed name, unless somebody else used the last free try in the same moment. An address whose `IP` window is full still answers 429. The page then does three things:
 
 1. It gets a task from `authLoginTask`. `authState` says with `login_proof` when this address or the whole app needs one already, so that the page can work while the person types.
 2. It solves the task in a worker, so your page's policy must allow one from your own address (`worker-src 'self'`).
 3. It sends the same sign-in again with `proof`. In the browser client that is `loginPassword(login, { solve })`, which asks for one task and tries again once.
 
 - **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A script signs in with an API key.
-- **A right password clears no count.** Whoever watches a name would learn from it that somebody has the name.
+- **A right password clears none of these counts.** Whoever watches a name would learn from it that somebody has the name.
 - **A task counts once,** right or wrong, within five minutes, and not after a restart. It names nobody. An address gets 60 a minute, an IPv6 /48 gets 600, in windows that nothing else uses. The app makes 2,000 a second, after which `authLoginTask` answers `auth_busy`.
 - **The work** is on average 6,144 derivations of PBKDF2 with 1,000 rounds of SHA-256, about half a second on a desktop and some seconds on an old phone. A program written for this task on a graphics card is much faster. So it makes guessing dearer and does not stop it: the limits above and the lock after 100 failures do that.
 
