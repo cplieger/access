@@ -4,6 +4,20 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Settings for the address, for what people need to sign in, and for how long they stay
+
+Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for your settings: it keeps the app's address, whether everybody needs a second factor, whether passwords are left to the owners, and the times of a stay, answers the page's calls for an owner alone, and gives `account` and `access` what follows. [The settings of the sign-in](signin-settings.md) shows how to add it.
+
+1. **Take your own settings for these things out** when you add it: the public address, the origins of passkeys, the list of hosts, a second factor for everybody, and the times of a session. They are not carried over. The first setup saves the name it was opened by, and an owner saves it later from a page that was opened by it. If your app is set up already, no first setup follows: run `set-address` with the address it had, and passkeys go on working.
+2. **Set `account.Config.TOTP`.** A second factor is asked of everybody until an owner turns it off, so the first setup asks for an authenticator app, and without `TOTP` an app that has no address does not start.
+3. **An app that has accounts already and asked for no second factor** asks for one from its first start with this package:
+   - Let each owner set up an authenticator app before the update. While one has none, the app logs an error that names them and goes on without asking anybody.
+   - Everybody who signed in with a password alone signs in once more, and sets up an authenticator app or a passkey then. That works in a browser the app still knows from an earlier sign-in. In any other they need a temporary password.
+   - An owner turns it off on the page, if your home wants none.
+4. **An app that set `RequireSecondFactor` or `OwnerPasswordsOnly` itself** takes both out: `signin.New` refuses them. An owner saves `owner_passwords_only` on the page right after the update, since passwords work for everybody until then.
+5. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.
+6. **`accessadmin` has a sixth command,** `set-address`. Set `accessadmin.Config.SetAddress` for it. Without that it answers `no_address_setting`.
+
 ## The first setup can say that a backup is back
 
 Nothing breaks. `restored` of `state()` is true while the accounts come from a backup and nobody has set the app up since. Say on the setup page that the backup is back, and ask for the address the person had ([Local clients](configuration.md#local-clients)).
