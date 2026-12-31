@@ -108,7 +108,7 @@ func activityOf(e *LogEntry, userID int64) Activity {
 	}
 	if a.By == ByAdmin || a.By == ByServer {
 		a.Event.Actor, a.IP, a.Detail = EventActor{}, netip.Addr{}, ""
-		a.ActorLabel, a.ActorUserAgent, a.ActorKeySuffix = "", "", ""
+		a.ActorLabel, a.ActorUserAgent, a.ActorKeySuffix, a.ActorUsername = "", "", "", ""
 	}
 	return a
 }

@@ -66,6 +66,7 @@ func (s *Service) refuseIdentityIn(ctx context.Context, tx Tx, j *journal, id ac
 	var userID int64
 	if linked {
 		userID = u.ID
+		j.names[u.ID] = u.Username // saves a read that would tell a linked identity from an unknown one
 	}
 	s.notAdmitted(j, userID, EventActor{})
 	return nil

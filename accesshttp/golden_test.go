@@ -235,7 +235,7 @@ func fixtures() []fixture {
 		{name: "ActivityView", value: ActivityView{
 			Entries: []ActivityEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Kind: string(account.EventPasskeyAdded), By: account.BySelf, IP: "192.0.2.1",
-				Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Detail: "fixture-detail", Method: access.MethodPasskey,
+				Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Detail: "fixture-detail", FormerName: "old@example.com", Method: access.MethodPasskey,
 				Added: []string{"read"}, Removed: []string{"write"}, SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
 			}},
 			FailedTries: []FailedTriesView{{Method: access.MethodPassword, Count: 14, Locked: true}},
@@ -258,11 +258,11 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "fixture-detail", FormerName: "old@example.com", Username: "bob@example.com",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
-					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
+					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Username: "alice@example.com",
 				},
 			}},
 			Classes: []LogClassView{
