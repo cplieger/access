@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The lines in the log name the person
 
-Nothing breaks. `username` stands beside `user_id` in every line about an account that exists, and `by_username` beside `by_user_id` ([The lines in your app's log](log-lines.md)). `AuditEvent.Username` is set wherever `UserID` is. A name that somebody typed and that nobody has still stands nowhere.
+Nothing breaks. `username` stands beside `user_id` in the lines about sign-ins and changes, whose names begin with `auth.`, and in those of the commands on the server. `by_username` stands beside `by_user_id` ([The lines in your app's log](log-lines.md)). `AuditEvent.Username` is set for a refusal too, wherever its account is known. A name that somebody typed and that nobody has still stands nowhere.
 
 ## The sign-in settings are on the new store
 

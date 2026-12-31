@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -82,6 +83,30 @@ func TestALineNamesThePerson(t *testing.T) {
 	if text := recordText(lines[0]); strings.Contains(text, "Browser/1") {
 		t.Errorf("the line %q says what the browser is called", text)
 	}
+}
+
+// TestALineNamesWhoseSessionRanOut: the security log does not hold this event, so the line
+// is all there is.
+func TestALineNamesWhoseSessionRanOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPW(t, pwOptions{edit: withInterval})
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
+			t.Fatalf("PasswordLogin: %v", err)
+		}
+		for range 200 {
+			if tick(); len(p.logs.Records("auth.session.expired")) > 0 {
+				break
+			}
+		}
+		lines := p.logs.Records("auth.session.expired")
+		if len(lines) != 1 {
+			t.Fatalf("%d lines for one session, want one", len(lines))
+		}
+		if got := attrsOf(&lines[0]); got["user_id"].Int64() != u.ID || got["username"].String() != "alice@home" {
+			t.Errorf("user_id = %v, username = %v; want alice", got["user_id"], got["username"])
+		}
+	})
 }
 
 // TestALineNamesWhoDidIt: a change by an admin names both.

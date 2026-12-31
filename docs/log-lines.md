@@ -8,7 +8,7 @@ You wire nothing. The lines go to the `Logger` of each `Config`, or to `slog.Def
 
 | Field | What it holds |
 | --- | --- |
-| `user_id`, `username` | The account the line is about, by its number and its name |
+| `user_id`, `username` | The account the line is about, by its number and its name. The lines about faults, whose names begin with `access.`, have the number alone, but for those of the commands on the server |
 | `by_user_id`, `by_username`, `by_api_key_id` | Who made the change, where that is somebody else, and the API key they used |
 | `channel` | The way a command on the server came in |
 | `api_key_id`, `session_id` | The API key or the session the line is about |

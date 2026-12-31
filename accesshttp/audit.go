@@ -154,12 +154,14 @@ func refusalEvent(c *call, kind string, err error, e access.Error) access.AuditE
 	return ev
 }
 
-// whom is the account that err is about: the one whose name was typed, else the caller's.
+// whom is the account that err is about: where a name was typed the one that has it, and
+// nobody when none has, else the caller's.
 func (c *call) whom(err error) (id int64, name string) {
-	if id = failreason.User(err); id != 0 {
+	id = failreason.User(err)
+	switch {
+	case id != 0:
 		return id, c.username
-	}
-	if c.p.User == nil {
+	case c.username != "" || c.p.User == nil || c.p.User.ID == 0: // the one of Config.Bypass is nobody
 		return 0, ""
 	}
 	return c.p.User.ID, c.p.User.Username

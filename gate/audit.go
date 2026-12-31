@@ -20,7 +20,7 @@ const (
 // app's handler gives one. Its words go to Config.Audit, and the log has the code.
 func (g *Gate) auditForbidden(r *http.Request, route string, code errcode.Code, reason string, p *access.Principal) {
 	e := access.AuditEvent{Kind: KindForbidden, Reason: cmp.Or(reason, reasonOf(code)), KeyID: p.KeyID, SessionID: p.SessionID}
-	if p.User != nil {
+	if p.User != nil && p.User.ID != 0 { // the one of Config.Bypass is nobody
 		e.UserID, e.Username = p.User.ID, p.User.Username
 	}
 	if !p.IsSession() {
