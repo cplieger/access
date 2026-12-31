@@ -54,6 +54,9 @@ func (l *mailShare) nextLocked(userID int64, now time.Time) time.Time {
 	if m == nil {
 		return now
 	}
+	if m.last.Sub(now) > time.Minute { // the clock has been set back: nobody waits for it
+		*m = mailed{}
+	}
 	m.came = slices.DeleteFunc(m.came, func(t time.Time) bool { return now.Sub(t) >= l.window })
 	at := m.last.Add(l.pause)
 	if len(m.came) >= l.most {
