@@ -1,0 +1,335 @@
+package signin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
+)
+
+// name is the first word of the calls and of their address.
+const name = "signin"
+
+// Config configures a [Set].
+type Config struct {
+	// App is the app's name, "notes", which a file of its settings has.
+	App string
+	// Title is the name a person sees in the window for a passkey, "Notes".
+	Title string
+	// ReadRight is the app's right for reading its settings. An owner alone saves.
+	ReadRight string
+	// Rules is what the app decides by itself, such as KeyPrefix. What follows
+	// from the settings has to be left empty: HTTPSOrigin, Origins, Passkeys,
+	// RequireSecondFactor and OwnerPasswordsOnly.
+	Rules account.Rules
+	// Sealer seals the secrets of the sections.
+	Sealer *sealed.Sealer
+	// Sections and Rows are what else belongs onto the page and to this
+	// installation, such as the trusted proxies: a row for each section.
+	Sections []settings.Definition
+	Rows     []settingsapi.Row
+	// Named is told the names when they are read first and after each change of
+	// them, one call at a time, for the app's certificate and its list of hosts.
+	// It may run inside a save: so it writes nothing into the file of these
+	// settings, waits for nothing that does, and returns at once. Whatever takes
+	// time, such as a certificate, is ordered in the background.
+	Named func(Address)
+	// Landed makes the app go by what Sections and Rows hold. It runs after each
+	// save and each file, once the address and the times are in force and before
+	// the answer goes out, as storewire's settingsapi.Set.Landed says. Nil where
+	// they may take effect a moment later, by the store's OnSaved.
+	Landed func(context.Context) error
+	// Logger is slog.Default() while nil.
+	Logger *slog.Logger
+}
+
+// Set is the settings of a sign-in, in the file of the accounts. Build one with
+// [New], put its [Set.Part] into the file, and [Set.Open] it before account.New.
+type Set struct {
+	address *settings.Section[Address]
+	stay    *settings.Section[Stay]
+	factors *settings.Section[Factors]
+	all     *settings.Settings
+	now     atomic.Pointer[state]
+	db      atomic.Pointer[sqlitestore.DB]
+	turn    chan struct{} // one load at a time, so that no older one lands last
+	cfg     Config
+}
+
+// state is what the settings say at one moment. A state is never changed.
+type state struct {
+	err     error // the settings could not be read; the rest is from before
+	address Address
+	rules   account.Rules
+	stay    Stay
+	tags    [3]string
+}
+
+var (
+	errNotOpen = errors.New("signin: the settings are not open")
+	errStore   = errors.New("signin: the accounts lie in another store than the settings")
+)
+
+// New builds a Set.
+func New(cfg Config) (*Set, error) {
+	if cfg.App == "" || cfg.Title == "" || cfg.ReadRight == "" {
+		return nil, errors.New("signin: Config needs App, Title and ReadRight")
+	}
+	if r := cfg.Rules; r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly {
+		return nil, errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor or OwnerPasswordsOnly, which follow from the settings")
+	}
+	s := &Set{
+		cfg:     cfg,
+		turn:    make(chan struct{}, 1),
+		address: &settings.Section[Address]{Name: "address", Local: true, Default: defaultAddress, Check: checkAddress},
+		stay:    &settings.Section[Stay]{Name: "stay", Local: true, Default: defaultStay},
+		factors: &settings.Section[Factors]{Name: "factors", Local: true, Default: defaultFactors},
+	}
+	var err error
+	if s.all, err = settings.New(cfg.App, cfg.Sealer, append([]settings.Definition{s.address, s.stay, s.factors}, cfg.Sections...)...); err != nil {
+		return nil, fmt.Errorf("signin: %w", err)
+	}
+	return s, nil
+}
+
+// Part is the tables of the settings. They belong into the file of the
+// accounts, beside accessdb.Part: one save writes both.
+func (s *Set) Part() sqlitestore.Part { return s.all.Part() }
+
+// Open reads the settings from db and follows them until stop, which a file that
+// is closed and opened again needs in between.
+func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err error) {
+	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Before the first read, so that no save falls between the two.
+	unhook := db.OnSaved(func(all []sqlitestore.Change) {
+		if slices.ContainsFunc(all, func(c sqlitestore.Change) bool {
+			return slices.Contains([]string{"settings." + s.address.Name, "settings." + s.stay.Name, "settings." + s.factors.Name}, c.Kind)
+		}) {
+			s.follow(run, db)
+		}
+	})
+	stop = func() {
+		cancel()
+		unhook() // returns once the last follow has
+		s.db.CompareAndSwap(db, nil)
+	}
+	s.db.Store(db)
+	if err := s.load(ctx, db); err != nil {
+		stop()
+		return nil, err
+	}
+	return stop, nil
+}
+
+// landed takes a save over before it is answered, so that the app goes by it
+// when the page hears that it is saved.
+func (s *Set) landed(ctx context.Context) error {
+	db, err := s.file()
+	if err != nil {
+		return err
+	}
+	if err := s.load(ctx, db); err != nil || s.cfg.Landed == nil {
+		return err
+	}
+	return s.cfg.Landed(ctx)
+}
+
+// follow loads until it could. It alone says that the settings cannot be read,
+// since it alone reads again: one failed read of a call that waits for its
+// answer would keep everybody out until the next change.
+func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
+	for {
+		was := s.now.Load()
+		err := s.load(ctx, db)
+		if err == nil {
+			return
+		}
+		if ctx.Err() == nil {
+			kept := state{}
+			if was != nil {
+				kept = *was
+			}
+			kept.err = err
+			s.now.CompareAndSwap(was, &kept) // unless another load could, meanwhile
+			s.log().Error("signin: the settings cannot be read; nobody can sign in until they are", "err_class", fmt.Sprintf("%T", err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-db.Stopped():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// load makes the app go by what db holds, or changes nothing.
+func (s *Set) load(ctx context.Context, db *sqlitestore.DB) error {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if s.db.Load() != db {
+		return errNotOpen // closed while this waited, and another may be open by now
+	}
+	was := s.now.Load()
+	var next *state
+	err := db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		next, err = s.read(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.goBy(was, next)
+	return nil
+}
+
+// goBy makes the app go by next in place of was: first the names, so that it
+// answers to an address before anything goes by it. The caller has the turn.
+func (s *Set) goBy(was, next *state) {
+	if s.cfg.Named != nil && (was == nil || !was.address.equal(next.address)) {
+		s.cfg.Named(next.address.clone())
+	}
+	s.now.Store(next)
+}
+
+// catchUp makes the app go by what tx found, before the save changes it. A save is
+// judged against the rules in force, and the one before it may have landed a
+// moment ago without the app going by it yet.
+func (s *Set) catchUp(ctx context.Context, tx *sqlitestore.Tx) error {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	was := s.now.Load()
+	next, err := s.read(ctx, tx)
+	if err != nil {
+		return err
+	}
+	s.goBy(was, next)
+	return nil
+}
+
+// read is the state that q has: the one of now while nothing has changed.
+func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
+	address, err := s.address.Get(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	stay, err := s.stay.Get(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	factors, err := s.factors.Get(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	tags := [3]string{address.Tag, stay.Tag, factors.Tag}
+	if now := s.now.Load(); now != nil && now.err == nil && now.tags == tags {
+		return now, nil
+	}
+	rules, err := s.rulesOf(address.Value, factors.Value)
+	if err != nil {
+		return nil, err
+	}
+	return &state{address: address.Value, stay: stay.Value, rules: rules, tags: tags}, nil
+}
+
+// rulesOf is the app's rules with what follows from v and w.
+func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
+	r := s.cfg.Rules
+	r.RequireSecondFactor, r.OwnerPasswordsOnly = w.SecondFactor, w.OwnerPasswordsOnly
+	r.HTTPSOrigin = string(v.Address)
+	for _, a := range v.Aliases {
+		r.Origins = append(r.Origins, string(a))
+	}
+	r.Passkeys = webauthn.Method(nil) // none without a name
+	if o, ok := v.Address.parse(); ok {
+		rp, err := webauthn.New(webauthn.RPConfig{ID: o.Host(), DisplayName: s.cfg.Title, Origins: []string{o.String()}})
+		if err != nil {
+			return account.Rules{}, fmt.Errorf("signin: the address: %w", err)
+		}
+		r.Passkeys = webauthn.Method(rp)
+	}
+	return r, nil
+}
+
+// Address is the address and the further names that q has, inside a save of
+// another section too, for what goes by both.
+func (s *Set) Address(ctx context.Context, q sqlitestore.Queryer) (Address, error) {
+	v, err := s.address.Get(ctx, q)
+	return v.Value, err
+}
+
+// Rules is account.Config.Rules.
+func (s *Set) Rules(ctx context.Context, tx account.Tx) (account.Rules, error) {
+	if tx == nil {
+		now := s.now.Load()
+		if now == nil {
+			return account.Rules{}, errNotOpen
+		}
+		return now.rules, now.err
+	}
+	t, ok := accessdb.SQL(tx)
+	if !ok {
+		return account.Rules{}, errStore
+	}
+	now, err := s.read(ctx, t)
+	if err != nil {
+		return account.Rules{}, err
+	}
+	return now.rules, nil
+}
+
+// Timeouts is access.Config.TimeoutSource. While the settings cannot be read it
+// answers what they said last.
+func (s *Set) Timeouts() access.SessionTimeouts {
+	if now := s.now.Load(); now != nil {
+		return now.stay.timeouts()
+	}
+	return access.SessionTimeouts{}
+}
+
+func (s *Set) file() (*sqlitestore.DB, error) {
+	if db := s.db.Load(); db != nil {
+		return db, nil
+	}
+	return nil, errNotOpen
+}
+
+func (s *Set) log() *slog.Logger {
+	if s.cfg.Logger != nil {
+		return s.cfg.Logger
+	}
+	return slog.Default()
+}
+
+func (v Address) equal(o Address) bool {
+	return v.Address == o.Address && slices.Equal(v.Aliases, o.Aliases)
+}
+
+func (v Address) clone() Address {
+	v.Aliases = slices.Clone(v.Aliases)
+	return v
+}
+
+func entry(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }

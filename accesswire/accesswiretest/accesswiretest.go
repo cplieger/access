@@ -114,15 +114,18 @@ func names(rights []account.Right) []string {
 // stepped up by a code since and SessionRecent signed in in full within
 // it; the admin's Key with every right and the one with none; the user's
 // Key; and the expired key, KeyInvalid. Its Scopes are the rights that count
-// for the credential: every one for the owner's and the admin's sessions, none
-// for the user's session and key.
+// for the credential: every one for the owner's and the admin's sessions, with
+// access.RightOwner for the owner's, and none for the user's session and key.
 func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential {
 	t.Helper()
 	every := names(rights)
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
 		counting := every
-		if !a.every {
+		switch {
+		case a.owner:
+			counting = slices.Sorted(slices.Values(append(slices.Clone(every), access.RightOwner)))
+		case !a.every:
 			counting = nil
 		}
 		out = append(out,
@@ -145,6 +148,9 @@ func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential
 // decides.
 func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	a := ep.Access
+	if policy.IsSetup(a) {
+		return accesswire.CodeSetupRefused // the kit's app is set up
+	}
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return ""
@@ -163,18 +169,24 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 			return access.CodeRightRequired
 		}
 	case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
-		switch {
-		case row.Gate.Class == gate.Key:
-			return access.CodeKeyRequired
-		case lacks:
-			return access.CodeRightRequired
-		case !row.Sessions:
-			return access.CodeKeyRequired
-		case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
-			return !passes(c.Kind, personRecency(action))
-		}):
-			return access.CodeRecentAuthRequired
-		}
+		return expectSession(ep, c, &row, lacks)
+	}
+	return ""
+}
+
+func expectSession(ep *httpwire.Endpoint, c httpwiretest.Credential, row *policy.Row, lacks bool) errcode.Code {
+	a := ep.Access
+	switch {
+	case row.Gate.Class == gate.Key:
+		return access.CodeKeyRequired
+	case lacks:
+		return access.CodeRightRequired
+	case !row.Sessions:
+		return access.CodeKeyRequired
+	case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
+		return !passes(c.Kind, personRecency(action))
+	}):
+		return access.CodeRecentAuthRequired
 	}
 	return ""
 }
@@ -274,7 +286,6 @@ func service(t testing.TB, store accesstest.DirectStore, authn *access.Authentic
 		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)
@@ -283,7 +294,7 @@ func service(t testing.TB, store accesstest.DirectStore, authn *access.Authentic
 	failureKey := sha256.Sum256([]byte("accesswiretest failure key"))
 	svc, err := account.New(t.Context(), account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: func() account.Rules { return account.Rules{} }, Logger: logger, Rights: rights, FailureKey: failureKey[:],
+		Rules: func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil }, Logger: logger, Rights: rights, FailureKey: failureKey[:],
 	})
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)

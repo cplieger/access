@@ -158,6 +158,7 @@ func TestRoutesAreRows(t *testing.T) {
 				"DELETE /api/auth/oidc/link":                 "auth.oidc.link.delete",
 				"POST /api/auth/apikeys":                     "auth.apikeys.create",
 				"POST /api/auth/apikeys/{id}/rotate":         "auth.apikeys.rotate",
+				"GET /api/auth/apikeys/self":                 "auth.apikeys.self",
 				"DELETE /api/auth/sessions/{id}":             "auth.sessions.delete",
 				"GET /.well-known/change-password":           "auth.well_known.change_password",
 				"POST /api/auth/oidc/pending/create-account": "auth.oidc.pending.create_account",
@@ -247,9 +248,13 @@ func TestRoutesSpendTheKeysOneBudget(t *testing.T) {
 		t.Errorf("budgets %v, want one for the key", b.spent)
 	}
 	b.left = 10
-	if rec := f.do(t, "/auth/users", k); rec.Code != http.StatusOK {
-		t.Errorf("a key within its budget = %d %s, want 200", rec.Code, rec.Body)
+	for _, path := range []string{"/auth/users", "/auth/apikeys/self"} {
+		if rec := f.do(t, path, k); rec.Code != http.StatusOK {
+			t.Errorf("a key within its budget at %s = %d %s, want 200", path, rec.Code, rec.Body)
+		}
 	}
+	b.left = 0
+	wantCode(t, "a key over its budget asking about itself", f.do(t, "/auth/apikeys/self", k), http.StatusTooManyRequests, "rate_limited")
 }
 
 // TestRoutesRefusalsAreEnvelopes: access's refusals go out as the app's own,
@@ -347,7 +352,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 			t.Errorf("%s: ShownOnce is not %t", name, want)
 		}
 	}
-	for name, want := range map[string]bool{"auth.me": false, "auth.logout": false, "auth.users": true, "auth.login.password": true} {
+	for name, want := range map[string]bool{"auth.me": false, "auth.logout": false, "auth.users": true, "auth.apikeys.self": true, "auth.login.password": true} {
 		if got := slices.Contains(rows[name].Codes, httpwire.CodeRateLimited); got != want {
 			t.Errorf("%s lists rate_limited: %t, want %t", name, got, want)
 		}
@@ -355,7 +360,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 	if d := rows["auth.oidc.callback"].Description; !strings.Contains(d, "`oidc`") || !strings.Contains(d, "`link`") || !strings.Contains(d, "`auth_error`") {
 		t.Errorf("the callback is described as %q, want its answers in the address", d)
 	}
-	for _, q := range []string{"limit=1&oldest_first=true", "limit=500&oldest_first=false", "kinds=signed_in&user=1&actor=1&after=1&before=9"} {
+	for _, q := range []string{"limit=1&sort=seq", "limit=500&sort=-seq", "kind=signed_in&user=1&actor=1&seq_from=1&seq_to=9"} {
 		if rec := f.do(t, "/auth/security-log?"+q, cookie("admin")); rec.Code != http.StatusOK {
 			t.Errorf("the security log with %s = %d %s, want 200", q, rec.Code, rec.Body)
 		}
@@ -470,9 +475,12 @@ func TestRoutesTryEveryVisitor(t *testing.T) {
 			continue
 		}
 		want := map[string]string{"none": "auth_required", "key invalid": "auth_key_invalid", "session gone": "auth_session_expired", "mixed": "auth_mixed_credentials", "plain": "auth_https_required"}
-		if ep.Access.Class == httpwire.Scoped {
+		switch ep.Access.Class {
+		case httpwire.Scoped:
 			want["key none"] = "auth_right_required"
-		} else {
+		case httpwire.Key:
+			want["admin older"] = "auth_key_required"
+		default:
 			want["key all"] = "person_required"
 		}
 		if ep.Access.RecentAuth != 0 {
