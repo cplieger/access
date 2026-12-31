@@ -15,11 +15,15 @@ import (
 const (
 	codeFailed      = "internal_error"
 	codeUnavailable = "accounts_unavailable"
+	codeSaved       = "not_in_force"
 )
 
 // words is the code of err, a refusal of req, and the sentence that says what
 // to do. u is the user as before the command, nil when there is none.
 func (h *handler) words(req *request, u *access.User, err error) (code, say string) {
+	if saved(err) {
+		return codeSaved, "it is saved, but the app does not go by it yet; start the app again"
+	}
 	user, admin, typed := cmp.Or(req.User, "the owner"), h.cfg.Program+" admin ", typable(req.User)
 	password := "after this, " + user + " could not sign in with their password any more; use " + admin + temporaryPassword + " --reset-second-factor " + typed
 	noFactor := password
@@ -66,7 +70,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		return "username_invalid", "this is no user name"
 	}
 	if bad, ok := errors.AsType[errcode.FieldErrors](err); ok {
-		return refusedFields(bad, err)
+		return h.refusedFields(bad, err)
 	}
 	if e, ok := errors.AsType[*account.PolicyError](err); ok {
 		return e.Reason, "the app's rules refuse it"
@@ -78,7 +82,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 }
 
 // refusedFields says what is wrong with an address or, for a proxyError, with a proxy.
-func refusedFields(bad errcode.FieldErrors, err error) (code, say string) {
+func (h *handler) refusedFields(bad errcode.FieldErrors, err error) (code, say string) {
 	has := func(c errcode.Code) bool {
 		return slices.ContainsFunc(bad, func(f errcode.Field) bool { return f.Code == c })
 	}
@@ -87,7 +91,7 @@ func refusedFields(bad errcode.FieldErrors, err error) (code, say string) {
 	case proxy && has(errcode.FieldPattern):
 		return "proxy_invalid", "a proxy is an address or a network, as in 172.20.0.5 or 172.20.0.0/24, and none that everybody is in"
 	case proxy && has(errcode.FieldRange):
-		return "too_many_proxies", "the app trusts as many proxies as it can have; remove one on its settings page, or all of them with " + resetReach
+		return "too_many_proxies", "the app trusts as many proxies as it can have; remove one on its settings page. " + h.back()
 	case proxy && has("reach_addresses_unread"):
 		return "addresses_unread", "the app cannot read the addresses of its own machine at the moment, so it cannot judge a proxy; run the command again"
 	case proxy:
@@ -96,6 +100,15 @@ func refusedFields(bad errcode.FieldErrors, err error) (code, say string) {
 		return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its number and remove one on its page Sign-in"
 	}
 	return "address_invalid", "an address is https:// and a name, with its port if it has one, as in https://notes.example.org; a number or localhost is none"
+}
+
+// saved reports whether err says that its change is on the disk, as [Config] has it.
+func saved(err error) bool {
+	e, ok := errors.AsType[interface {
+		error
+		Saved() bool
+	}](err)
+	return ok && e.Saved()
 }
 
 // proxyError is why the app does not take a proxy.
@@ -116,7 +129,7 @@ func (h *handler) warning(c errcode.Code) string {
 }
 
 func (h *handler) back() string {
-	return "To take it back, use " + h.cfg.Program + " admin " + resetReach + ", which forgets every other proxy, the certificate of another program and the names for monitoring too."
+	return "To begin anew, use " + h.cfg.Program + " admin " + resetReach + ", which forgets every other proxy, the certificate of another program and the names for monitoring too."
 }
 
 // missing says what is not there: the user, or what the command takes from
