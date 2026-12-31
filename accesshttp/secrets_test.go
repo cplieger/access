@@ -75,7 +75,7 @@ func (a *recordingAccount) AcceptInviteOIDCBegin(_ context.Context, _ account.Cl
 	return "https://idp.example.com/authorize", nil
 }
 
-func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _ access.Principal, password access.Secret) (account.Issued, error) {
+func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _ access.Principal, password access.Secret, _ string) (account.Issued, error) {
 	a.record("authStepUpPassword", password)
 	return account.Issued{}, nil
 }

@@ -140,8 +140,8 @@ func (s stubAccount) AcceptInvitePassword(ctx context.Context, c account.Client,
 	return stubbed(s, "AcceptInvitePassword", func() (account.LoginResult, error) { return s.accountAPI.AcceptInvitePassword(ctx, c, in) })
 }
 
-func (s stubAccount) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error) {
-	return stubbed(s, "StepUpPassword", func() (account.Issued, error) { return s.accountAPI.StepUpPassword(ctx, c, p, password) })
+func (s stubAccount) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret, code string) (account.Issued, error) {
+	return stubbed(s, "StepUpPassword", func() (account.Issued, error) { return s.accountAPI.StepUpPassword(ctx, c, p, password, code) })
 }
 
 func (s stubAccount) SetPassword(ctx context.Context, c account.Client, p access.Principal, ch account.PasswordChange) (account.PasswordSet, error) {

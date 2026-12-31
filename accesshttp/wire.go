@@ -204,9 +204,12 @@ type ProfileRequest struct {
 	DisplayName string `json:"display_name"`
 }
 
-// PasswordRequest is authStepUpPassword's body.
+// PasswordRequest is authStepUpPassword's body. Code is one of the authenticator app,
+// for whoever has one: the password alone is refused there
+// (MethodsView.StepUpWithCode).
 type PasswordRequest struct {
 	Password string `json:"password" wire:"nonempty"`
+	Code     string `json:"code,omitempty"`
 }
 
 // PasswordChangeRequest is authPasswordSet's body. CurrentPassword is
@@ -651,6 +654,9 @@ type MethodsView struct {
 	// SecondFactorHeld is account.Methods.SecondFactorHeld: adding or
 	// removing a passkey needs a current second factor.
 	SecondFactorHeld bool `json:"second_factor_held"`
+	// StepUpWithCode is account.Methods.StepUpWithCode: authStepUpPassword takes
+	// the password with a code beside it, which is a full step-up.
+	StepUpWithCode bool `json:"step_up_with_code"`
 }
 
 // TOTPView is account.TOTPState: the user's authenticator app.
@@ -1193,6 +1199,7 @@ func methodsView(m *account.Methods) MethodsView {
 		PasskeysAvailable: m.PasskeysAvailable,
 		RecoveryCode:      m.RecoveryCode,
 		SecondFactorHeld:  m.SecondFactorHeld,
+		StepUpWithCode:    m.StepUpWithCode,
 		StepUp:            append([]access.Method{}, m.StepUp...),
 		Locks:             locks,
 		TOTP:              TOTPView{Since: m.TOTP.Since, Enrolled: m.TOTP.Enrolled, Usable: m.TOTP.Usable, Removable: m.TOTP.Removable},

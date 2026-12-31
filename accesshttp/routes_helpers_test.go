@@ -422,9 +422,9 @@ func (x ending) drop(ctx context.Context, p access.Principal) {
 	_ = x.mem.DeleteSession(ctx, access.SessionRef{ID: p.SessionID, UserID: p.User.ID})
 }
 
-func (x ending) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error) {
+func (x ending) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret, code string) (account.Issued, error) {
 	x.drop(ctx, p)
-	return x.accountAPI.StepUpPassword(ctx, c, p, password)
+	return x.accountAPI.StepUpPassword(ctx, c, p, password, code)
 }
 
 func (x ending) CreateAPIKey(ctx context.Context, a account.Actor, userID int64, in account.NewKey) (account.CreatedKey, error) {

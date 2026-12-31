@@ -7,9 +7,9 @@ import type { StepUpOutcome } from "./webauthn.js";
 import { authCode, errorReason, parseMeResponse } from "./wire.js";
 import type { MeResponse } from "./wire.js";
 
-const STEP_UP_METHODS = ["password", "passkey", "oidc", "totp"] as const;
+const STEP_UP_METHODS = ["password", "passkey", "oidc", "totp", "password_and_code"] as const;
 
-/** A way to re-authenticate. */
+/** A way to re-authenticate; "password_and_code" asks for both at once. */
 export type StepUpMethod = (typeof STEP_UP_METHODS)[number];
 
 function isStepUpMethod(m: string): m is StepUpMethod {
@@ -18,7 +18,8 @@ function isStepUpMethod(m: string): m is StepUpMethod {
 
 /**
  * Asks the user how to re-authenticate, given the methods the account holds and what withStepUp
- * offers: what methods.step_up lists for this page, and the code never for a full_sign_in refusal.
+ * offers: what methods.step_up lists for this page. For a full_sign_in refusal the code alone is
+ * never among them, and password_and_code is where methods.step_up_with_code says so.
  * A choice outside offered is answered cancelled, with no request.
  */
 export type StepUpPrompt = (
@@ -115,9 +116,13 @@ export async function withStepUp<T>(
     return { kind: "done", result: first };
   }
   const { methods } = me.data;
-  const offered = methods.step_up
+  const full = reason !== undefined;
+  const offered: StepUpMethod[] = methods.step_up
     .filter(isStepUpMethod)
-    .filter((m) => m !== "totp" || reason === undefined);
+    .filter((m) => m !== "totp" || !full);
+  if (full && methods.step_up_with_code) {
+    offered.push("password_and_code");
+  }
   const choice = await o.prompt(methods, offered);
   if (choice !== "cancel" && !offered.includes(choice)) {
     return { kind: "cancelled" };
@@ -131,6 +136,15 @@ export async function withStepUp<T>(
         return { kind: "cancelled" };
       }
       const res = await c.stepUpPassword({ password });
+      return res.ok ? retry() : { kind: "step-up-failed", error: res };
+    }
+    case "password_and_code": {
+      const password = await o.password();
+      const code = password === null ? null : await o.code();
+      if (password === null || code === null) {
+        return { kind: "cancelled" };
+      }
+      const res = await c.stepUpPassword({ password, code });
       return res.ok ? retry() : { kind: "step-up-failed", error: res };
     }
     case "totp": {

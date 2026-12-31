@@ -129,13 +129,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 	methods := account.Methods{
 		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
-		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
+		SecondFactorHeld: true, RecoveryCode: true, StepUpWithCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: account.TOTPState{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	wantMethods := MethodsView{
 		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
-		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
+		SecondFactorHeld: true, RecoveryCode: true, StepUpWithCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: TOTPView{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
@@ -287,6 +287,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Methods{PasskeysAvailable: true}, MethodsView{PasskeysAvailable: true}, "passkeys_available"},
 			{account.Methods{PasskeyCount: 3}, MethodsView{PasskeyCount: 3}, "passkey_count"},
 			{account.Methods{SecondFactorHeld: true}, MethodsView{SecondFactorHeld: true}, "second_factor_held"},
+			{account.Methods{StepUpWithCode: true}, MethodsView{StepUpWithCode: true}, "step_up_with_code"},
 			{account.Methods{StepUp: []access.Method{access.MethodPasskey}}, MethodsView{StepUp: []access.Method{access.MethodPasskey}}, "step_up"},
 			{account.Methods{RecoveryCode: true}, MethodsView{RecoveryCode: true}, "recovery_code"},
 			{account.Methods{TOTP: account.TOTPState{Enrolled: true}}, MethodsView{TOTP: TOTPView{Enrolled: true}}, "totp_enrolled"},

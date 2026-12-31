@@ -16,7 +16,7 @@ const ACTION = "POST /api/auth/sessions/revoke-others";
 const ME = "GET /api/auth/me";
 const recent = refusal(403, "auth_recent_auth_required");
 const noContent: Answer = { status: 204 };
-const me: Answer = { status: 200, body: fixture("MeResponse") };
+const me: Answer = meWith(true, true);
 const request: Answer = {
   status: 200,
   body: { ceremony: "c-get", public_key: { challenge: "Y2g" } },
@@ -86,7 +86,7 @@ describe("withStepUp: password", () => {
     expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
     expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password", ACTION]);
     expect(bodySentTo(s, "POST /api/auth/stepup/password")).toEqual({ password: "hunter22" });
-    const view = fixture("MeResponse");
+    const view = me.body;
     expect(prompt).toHaveBeenCalledExactlyOnceWith(isObject(view) ? view["methods"] : undefined, [
       "password",
       "passkey",
@@ -137,9 +137,12 @@ describe("withStepUp: password", () => {
 });
 
 // meWith is the MeResponse fixture, whose step_up lists every method, with the password and
-// the code in it only as given.
-function meWith(password: boolean, code: boolean): Answer {
-  const view = fixture("MeResponse") as { methods: { step_up: string[] } };
+// the code in it only as given, and with both at once where the server offers that.
+function meWith(password: boolean, code: boolean, both = false): Answer {
+  const view = fixture("MeResponse") as {
+    methods: { step_up: string[]; step_up_with_code: boolean };
+  };
+  view.methods.step_up_with_code = both;
   view.methods.step_up = view.methods.step_up.filter(
     (m) => (m !== "password" || password) && (m !== "totp" || code),
   );
@@ -239,6 +242,46 @@ describe("withStepUp: a full sign-in", () => {
     const s = fakeServer({ [ACTION]: full, [ME]: meWith(true, true) });
     const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
     expect(out).toEqual({ kind: "cancelled" });
+    expect(routes(s)).toEqual([ACTION, ME]);
+  });
+
+  const onlyBoth = meWith(false, true, true);
+
+  it("offers the password with a code where the server takes both, and sends them together", async () => {
+    const s = fakeServer({
+      [ACTION]: [full, noContent],
+      [ME]: onlyBoth,
+      "POST /api/auth/stepup/password": noContent,
+    });
+    const prompt = choose("password_and_code");
+    const out = await run(s, {
+      prompt,
+      password: () => Promise.resolve("hunter22"),
+      code: () => Promise.resolve("123456"),
+    });
+    expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
+    expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
+      "passkey",
+      "oidc",
+      "password_and_code",
+    ]);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password", ACTION]);
+    expect(bodySentTo(s, "POST /api/auth/stepup/password")).toEqual({
+      password: "hunter22",
+      code: "123456",
+    });
+  });
+
+  it.each(["password", "code"])("asks no more once the %s is cancelled", async (missing) => {
+    const s = fakeServer({ [ACTION]: full, [ME]: onlyBoth });
+    const code = vi.fn(() => Promise.resolve(missing === "code" ? null : "123456"));
+    const out = await run(s, {
+      prompt: choose("password_and_code"),
+      password: () => Promise.resolve(missing === "password" ? null : "hunter22"),
+      code,
+    });
+    expect(out).toEqual({ kind: "cancelled" });
+    expect(code).toHaveBeenCalledTimes(missing === "password" ? 0 : 1);
     expect(routes(s)).toEqual([ACTION, ME]);
   });
 

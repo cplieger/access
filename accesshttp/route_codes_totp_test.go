@@ -162,6 +162,7 @@ func totpScenarios() map[scenarioKey]scenario {
 	addCodeStepScenarios(out)
 	addSecondPasskeyScenarios(out)
 	addStepUpCodeScenarios(out)
+	addStepUpBothScenarios(out)
 	addTOTPEnrolScenarios(out)
 	addTOTPRemoveScenarios(out)
 	addRecoveryCodeScenarios(out)
@@ -329,6 +330,28 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}
 		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
+	}}
+}
+
+// addStepUpBothScenarios are what the code beside a password adds to authStepUpPassword.
+func addStepUpBothScenarios(out map[scenarioKey]scenario) {
+	const route = "authStepUpPassword"
+	send := func(sealer *access.Sealer, code func(secret []byte) string) func(t *testing.T, e *env) *http.Request {
+		return func(t *testing.T, e *env) *http.Request {
+			cookie := e.aliceSession(t)
+			with := sealer
+			if with == nil {
+				with = e.sealer
+			}
+			secret := e.giveTOTP(t, "alice@home", with)
+			return e.post(t, route, jsonBody(t, PasswordRequest{Password: testPassword, Code: code(secret)}), cookie)
+		}
+	}
+	out[scenarioKey{route, access.CodeCodeInvalid}] = scenario{opts: totpOn, arrange: send(nil, wrongCode)}
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: send(nil, func([]byte) string { return "1234567" })}
+	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: send(access.NewEphemeralSealer(), codeNow)}
+	out[scenarioKey{route, access.CodeTOTPDisabled}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return e.post(t, route, jsonBody(t, PasswordRequest{Password: testPassword, Code: "123456"}), e.aliceSession(t))
 	}}
 }
 
