@@ -3,14 +3,17 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
 )
 
 // restart is a second New over f's store and Policy, as an app restart is.
@@ -121,6 +124,131 @@ func TestSetupMarksOwner(t *testing.T) {
 	}
 	if !in.User.Owner || !stored(t, f, in.User.ID).Owner {
 		t.Error("the password setup account is not an owner")
+	}
+}
+
+// savedMeanwhile makes c.Rules answer what a save has written while a write
+// waited: only that write sees it, through its tx, once from is true.
+func savedMeanwhile(from *atomic.Bool, save func(*account.Rules)) func(*account.Config) {
+	return func(c *account.Config) {
+		was := c.Rules
+		c.Rules = func(ctx context.Context, tx account.Tx) (account.Rules, error) {
+			r, err := was(ctx, tx)
+			if tx != nil && from.Load() {
+				save(&r)
+			}
+			return r, err
+		}
+	}
+}
+
+// The standard's rules 1.4 and 1.15: a new owner, and a way to sign in that is
+// taken, are decided by what the store holds in that write. A save of the rules
+// that went first counted on what the write takes.
+func TestDecidedByTheRulesOfTheWrite(t *testing.T) {
+	t.Parallel()
+	ownersAlone := func(r *account.Rules) { r.OwnerPasswordsOnly = true }
+	secondFactor := func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP = true, false }
+	type take = func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error
+	removeTOTP := func(rm func(h heldAccount) account.Removal) take {
+		return func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+			return f.svc.RemoveTOTP(ctx, clientAt(1), p, rm(h))
+		}
+	}
+	for name, tc := range map[string]struct {
+		before, save func(*account.Rules)
+		take         take
+		refused      func(error) bool
+		holds        []access.Method
+	}{
+		"new_owner": {
+			holds: []access.Method{access.MethodPassword}, save: secondFactor,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, _ access.Principal) error {
+				_, err := f.svc.SetOwner(ctx, socket, h.u.ID, true)
+				return err
+			},
+			refused: func(err error) bool { return reason(err) == account.ReasonOwnerNeedsBreakGlass },
+		},
+		"unlink": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, save: ownersAlone,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, _ access.Principal) error {
+				return f.svc.AdminUnlinkOIDC(ctx, socket, h.u.ID)
+			},
+			refused: is(account.ErrLastMethod),
+		},
+		"own_unlink": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, save: ownersAlone,
+			take: func(ctx context.Context, f *sfFixture, _ heldAccount, p access.Principal) error {
+				return f.svc.UnlinkOIDC(ctx, p)
+			},
+			refused: is(account.ErrLastMethod),
+		},
+		"passkey": {
+			holds: []access.Method{access.MethodPassword, access.MethodPasskey}, save: ownersAlone,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				return f.svc.RemovePasskey(ctx, clientAt(1), p, h.passkey, account.Removal{})
+			},
+			refused: is(account.ErrLastMethod),
+		},
+		"password": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, save: func(r *account.Rules) { r.OIDC = oidc.Method(nil) },
+			take: func(ctx context.Context, f *sfFixture, _ heldAccount, p access.Principal) error {
+				_, err := f.svc.RemovePassword(ctx, localClient, p, access.NewSecret(goodPassword))
+				return err
+			},
+			refused: is(account.ErrLastMethod),
+		},
+		"totp": {
+			holds: []access.Method{access.MethodPassword, access.MethodTOTP}, save: secondFactor,
+			take: removeTOTP(func(h heldAccount) account.Removal {
+				return account.Removal{Proof: account.ProofCode(codeNow(h.secret))}
+			}),
+			refused: is(account.ErrLastSecondFactor),
+		},
+		"totp_usable_again": {
+			holds: []access.Method{access.MethodPassword, access.MethodTOTP}, before: func(r *account.Rules) { r.DisableTOTP = true }, save: secondFactor,
+			take:    removeTOTP(func(heldAccount) account.Removal { return account.Removal{} }),
+			refused: is(account.ErrSecondFactorProofRequired),
+		},
+		"reset": {
+			holds: []access.Method{access.MethodPassword, access.MethodTOTP}, save: secondFactor,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, _ access.Principal) error {
+				return f.svc.ResetSecondFactor(ctx, socket, h.u.ID)
+			},
+			refused: is(account.ErrResetLeavesEnrolment),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newOIDCRig(t, accesstest.IdPOptions{})
+			rules := secondFactorRule(false)
+			rules.OIDC = oidc.Method(rig.provider)
+			if tc.before != nil {
+				tc.before(&rules)
+			}
+			var saved atomic.Bool
+			f := newSF(t, rules, pwOptions{edit: savedMeanwhile(&saved, tc.save)})
+			storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+			kim := storeHolding(t, f, "kim@home", false, tc.holds...)
+			if slices.Contains(tc.holds, access.MethodOIDC) {
+				linkIdentity(t, f.mem, kim.u, rig.identity())
+			}
+			pr := f.sessionPrincipal(t, kim.u, time.Now())
+			has := func() string {
+				u := storedUser(t, f.mem, kim.u.ID)
+				_, app, err := f.mem.TOTPByUserID(t.Context(), u.ID)
+				keys, keyErr := f.mem.PasskeysByUserID(t.Context(), u.ID)
+				if err != nil || keyErr != nil {
+					t.Fatal(err, keyErr)
+				}
+				return fmt.Sprint("owner ", u.Owner, ", password ", !u.PasswordHash.IsZero(), ", link ", !u.OIDC.IsZero(), ", app ", app, ", passkeys ", len(keys))
+			}
+			before := has()
+			saved.Store(true)
+			if err := tc.take(t.Context(), f, kim, pr); !tc.refused(err) || has() != before {
+				t.Errorf("with the rules saved meanwhile = %v, and kim has %s; want it refused and %s", err, has(), before)
+			}
+		})
 	}
 }
 

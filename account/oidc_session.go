@@ -68,13 +68,9 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 // holdLink is a link's callback under r, on the session stored under hash: it
 // writes nothing and holds proof's identity as the pending one, which
 // LinkPendingOIDC links once the person has seen whose it is. It answers now
-// what that link would refuse: a sign-in without the evidence of two factors
-// (Rules.assured), the session's end (ErrSessionGone), its sign-in past
-// RecentAuth (access.ErrRecentAuthRequired), and linkableIn's.
+// what that link would refuse: the session's end (ErrSessionGone), its sign-in
+// past RecentAuth (access.ErrRecentAuthRequired), and linkableIn's.
 func (s *Service) holdLink(ctx context.Context, r *opRules, hash access.Hash, proof *sessionProof) (oidcResult, error) {
-	if err := r.assured(*proof.claims); err != nil {
-		return oidcResult{}, err
-	}
 	err := s.view(ctx, func(tx Tx) error {
 		u, sess, err := s.proofSession(ctx, tx, proof, hash)
 		switch {

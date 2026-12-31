@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,9 +45,8 @@ func onlySessionOf(t *testing.T, s account.Store, u *access.User) access.Session
 // TestSessionRecordsMultiFactor: NIST SP 800-63B-4 sec. 2.2.3 (AAL2 is two
 // factors, or a multi-factor authenticator) and the standard's rule 1.4. A
 // session records whether its sign-in proved two factors: a password with
-// a second step or an enrolment, and a single sign-on carrying
-// Rules.OIDCMultiFactor's evidence, whatever RequireSecondFactor says; a
-// step-up keeps the record of the sign-in.
+// a second step or an enrolment, and every single sign-on, whatever
+// RequireSecondFactor says; a step-up keeps the record of the sign-in.
 func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Parallel()
 	t.Run("password_then_code", func(t *testing.T) {
@@ -108,87 +106,64 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			t.Error("a password alone made a session that proved two factors")
 		}
 	})
-	for name, tc := range map[string]struct {
-		rules func() account.Rules
-		amr   string
-		want  bool
-	}{
-		"sso_evidence_rule_on": {rules: mfaRules("amr", "mfa"), amr: `["pwd","mfa"]`, want: true},
-		"sso_evidence_rule_off": {rules: rulesWith(func(r *account.Rules) {
-			r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
-		}), amr: `["mfa"]`, want: true},
-		"sso_password_rule_off": {rules: rulesWith(func(r *account.Rules) {
-			r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
-		}), amr: `["pwd"]`},
-		"sso_no_claim_named_off": {rules: rulesWith(func(*account.Rules) {}), amr: `["mfa"]`},
+	// Whoever comes through single sign-on has the provider's second factor, so
+	// each of its flows counts as two, the rule on or off, whatever the token says.
+	for name, rules := range map[string]func() account.Rules{
+		"rule_on":  rulesWith(func(r *account.Rules) { *r = secondFactorOn(*r) }),
+		"rule_off": rulesWith(func(*account.Rules) {}),
 	} {
-		t.Run(name, func(t *testing.T) {
+		passwordOnly := claimIdP("amr", `["pwd"]`)
+		t.Run("sso_"+name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", tc.amr)), pwOptions{rules: tc.rules})
+			f := newOIDCFixture(t, newOIDCRig(t, passwordOnly), pwOptions{rules: rules})
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			out, err := f.complete(t, localClient, f.signInFlow(t))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("callback = %+v, %v; want signed in", out, err)
 			}
-			if got := onlySessionOf(t, f.mem, alice).MultiFactor; got != tc.want || out.SignedIn.Session.MultiFactor != tc.want {
-				t.Errorf("single sign-on with amr %s: stored MultiFactor %t, answered %t, want %t", tc.amr, got, out.SignedIn.Session.MultiFactor, tc.want)
+			if !onlySessionOf(t, f.mem, alice).MultiFactor || !out.SignedIn.Session.MultiFactor {
+				t.Error("a single sign-on made a session that does not count as two factors")
 			}
 		})
-	}
-	// The invite, the pending creation and the admin link record the
-	// evidence their commit read, the rule on or off.
-	flows := map[string]struct {
-		rules func() account.Rules
-		amr   []string
-		want  bool
-	}{
-		"evidence_rule_on": {rules: mfaRules("amr", "mfa"), amr: []string{"mfa"}, want: true},
-		"password_rule_off": {rules: rulesWith(func(r *account.Rules) {
-			r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
-		}), amr: []string{"pwd"}},
-	}
-	for name, tc := range flows {
-		amrJSON := `["` + strings.Join(tc.amr, `","`) + `"]`
 		t.Run("sso_invite_"+name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", amrJSON)), pwOptions{rules: tc.rules})
+			f := newOIDCFixture(t, newOIDCRig(t, passwordOnly), pwOptions{rules: rules})
 			mustOwner(t, f.mem, "owner@home")
 			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("invite callback = %+v, %v; want signed in", out, err)
 			}
-			if got := onlySessionOf(t, f.mem, out.SignedIn.User).MultiFactor; got != tc.want {
-				t.Errorf("an invite accepted with amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
+			if !onlySessionOf(t, f.mem, out.SignedIn.User).MultiFactor {
+				t.Error("an invite accepted by single sign-on made a session that does not count as two factors")
 			}
 		})
 		t.Run("sso_pending_create_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
-				r := tc.rules()
+				r := rules()
 				r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 				return r
 			}})
 			mustOwner(t, f.mem, "owner@home")
-			cookie := pendingWith(t, f.svc, f.rig.identity(), map[string][]string{"amr": tc.amr}, access.Principal{})
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol@home")
+			in, _, err := createPending(t, f.svc, localClient, pendingWith(t, f.svc, f.rig.identity(), nil, access.Principal{}), "carol@home")
 			if err != nil || in.User == nil {
 				t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 			}
-			if got := onlySessionOf(t, f.mem, in.User).MultiFactor; got != tc.want {
-				t.Errorf("a pending creation carrying amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
+			if !onlySessionOf(t, f.mem, in.User).MultiFactor {
+				t.Error("an account made by single sign-on got a session that does not count as two factors")
 			}
 		})
 		t.Run("sso_admin_link_"+name, func(t *testing.T) {
 			t.Parallel()
-			f, _, alice := adminLinkFixture(t, pwOptions{rules: tc.rules}, nil)
+			f, _, alice := adminLinkFixture(t, pwOptions{rules: rules}, nil)
 			issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 			id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-			if err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, map[string][]string{"amr": tc.amr}, access.Principal{}), "alice@home", issued.Password.Reveal()); err != nil {
+			if err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, nil, access.Principal{}), "alice@home", issued.Password.Reveal()); err != nil {
 				t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 			}
-			if got := onlySessionOf(t, f.mem, alice).MultiFactor; got != tc.want {
-				t.Errorf("an admin link carrying amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
+			if !onlySessionOf(t, f.mem, alice).MultiFactor {
+				t.Error("an admin link made a session that does not count as two factors")
 			}
 		})
 	}
@@ -318,6 +293,39 @@ func TestRuleOnEndsWeakSessions(t *testing.T) {
 	}
 	if _, err := f.authenticate(t.Context(), provedToken); err != nil {
 		t.Errorf("Authenticate of the two-factor session with the rule off = %v, want it", err)
+	}
+}
+
+// The standard's rule 1.4: whoever comes from the provider has no second factor
+// of the app's own, so the rule turned on ends none of their sessions and holds
+// no sign-in back.
+func TestRuleOnLeavesSingleSignOn(t *testing.T) {
+	t.Parallel()
+	live := newLiveRules(account.Rules{HTTPSOrigin: testHTTPSOrigin})
+	f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", `["pwd"]`)), pwOptions{rules: live.get})
+	alice := passwordUser(t, f.mem, nil, "alice@home", goodPassword)
+	linkIdentity(t, f.mem, alice, f.rig.identity())
+	before, err := f.complete(t, localClient, f.signInFlow(t))
+	if err != nil || before.Kind != account.OutcomeSignedIn {
+		t.Fatalf("callback = %+v, %v; want signed in", before, err)
+	}
+	passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	weak, err := f.login(t.Context(), localClient, "bob@home", goodPassword)
+	if err != nil {
+		t.Fatalf("PasswordLogin = %v", err)
+	}
+	live.edit(func(r *account.Rules) { *r = secondFactorOn(*r) })
+	if _, err := f.authenticate(t.Context(), before.SignedIn.Token); err != nil {
+		t.Errorf("Authenticate of a single sign-on session once the rule is on = %v, want it", err)
+	}
+	if p, set := storedPolicy(t, f.fixture); !set || !p.RequireSecondFactor {
+		t.Fatalf("the stored policy = %+v (set %t), want the rule applied", p, set)
+	}
+	if _, err := f.authenticate(t.Context(), weak.Token); err == nil {
+		t.Error("the session of a password alone outlived the rule")
+	}
+	if after, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || after.Kind != account.OutcomeSignedIn {
+		t.Errorf("a single sign-on under the rule = %+v, %v; want signed in", after, err)
 	}
 }
 

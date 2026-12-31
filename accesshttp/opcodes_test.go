@@ -431,6 +431,9 @@ type refutedReason struct {
 // for FinishTOTP.
 const totpFinishProofRefuted = "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm, with its rules check and its assertedIn refusal, cannot run there"
 
+// singleSignOnRefuted is why the second-factor rule refuses no single sign-on.
+const singleSignOnRefuted = "newDraft marks every session of MethodOIDC MultiFactor, and the store refuses only a session without it"
+
 // oidcConfigRefuted is why no validated configuration reaches Begin's
 // oidc.ErrConfigInvalid arm.
 const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces at access.New"
@@ -459,6 +462,9 @@ var refuted = []struct {
 	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
+	{route: "authOIDCCallback", code: access.CodeSecondFactorRequired, invariant: singleSignOnRefuted},
+	{route: "authOIDCCreatePending", code: access.CodeSecondFactorRequired, invariant: singleSignOnRefuted},
+	{route: "authOIDCLinkByAdmin", code: access.CodeSecondFactorRequired, invariant: singleSignOnRefuted},
 	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: totpFinishProofRefuted},
 	{route: "authTOTPFinish", code: access.CodePasskeysUnavailable, invariant: totpFinishProofRefuted},
 	{route: "authPasskeyRegisterFinish", code: access.CodeUnknownCredential, invariant: "the finish's only assertedIn call is proofStandsIn's, which answers its access.ErrUnknownCredential as ErrSecondFactorProofRequired, so a proof that no longer stands cannot reach the route as auth_unknown_credential"},
@@ -559,7 +565,6 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
 	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
-	modulePath + "/account.ErrOIDCMultiFactorUnset":      account.ErrOIDCMultiFactorUnset,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
 	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
 	modulePath + "/account.ErrConfirmRequired":           account.ErrConfirmRequired,
@@ -578,7 +583,6 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrOwnerNeedsBreakGlass":      account.ErrOwnerNeedsBreakGlass,
 	modulePath + "/account.ErrSecondFactorHeld":          account.ErrSecondFactorHeld,
 	modulePath + "/account.ErrSecondFactorRequired":      account.ErrSecondFactorRequired,
-	modulePath + "/account.ErrOIDCAssurance":             account.ErrOIDCAssurance,
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,
 	modulePath + "/account.ErrSecondFactorUnavailable":   account.ErrSecondFactorUnavailable,

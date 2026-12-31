@@ -559,7 +559,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 	}
 	defer pr.cancel()
 	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
-		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
+		return s.removePasskeyIn(ctx, tx, j, p, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
 	return err
@@ -569,7 +569,11 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 // re-read in tx on p's live session, the proof committed, then the removal
 // and its entry, then with endOthers the user's other sessions. A factor
 // bound since the pre-check, which took no proof, refuses.
-func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, gone credential, held bool, pr *proven, endOthers bool) error {
+func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, p access.Principal, gone credential, held bool, pr *proven, endOthers bool) error {
+	r, err := s.rulesNowIn(ctx, tx)
+	if err != nil {
+		return err
+	}
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err

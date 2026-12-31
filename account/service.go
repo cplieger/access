@@ -411,6 +411,17 @@ func (s *Service) loadRulesIn(ctx context.Context, tx Tx) (opRules, error) {
 	return operationRules(r.withDefaults()), nil
 }
 
+// rulesNowIn is what a write that makes an owner or takes a way to sign in
+// decides under, read inside it: a save of the rules that went first has counted
+// on what this write takes.
+func (s *Service) rulesNowIn(ctx context.Context, tx Tx) (opRules, error) {
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return opRules{}, refuse(err)
+	}
+	return r, nil
+}
+
 // checkedRules is readRules' answer once checkRules passes it.
 func (s *Service) checkedRules(ctx context.Context, tx Tx) (Rules, error) {
 	r, err := s.readRulesIn(ctx, tx)
@@ -450,14 +461,11 @@ type opRules struct {
 	passkeysOn bool
 }
 
-// operationRules is what an operation runs under with r. Single sign-on is off
-// while r holds it off (ErrOIDCMultiFactorUnset).
+// operationRules is what an operation runs under with r.
 func operationRules(r Rules) opRules {
 	keys, keysOn := wiring.ResolvePasskeys(r.Passkeys)
 	out := opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidcOff: ErrOIDCUnavailable}
-	if wiring.OIDCWired(r.OIDC) && r.multiFactorUnset() {
-		out.oidcOff = ErrOIDCMultiFactorUnset
-	} else if sso, on := wiring.ResolveOIDC(r.OIDC); on {
+	if sso, on := wiring.ResolveOIDC(r.OIDC); on {
 		out.oidc, out.oidcOff = sso, nil
 	}
 	return out

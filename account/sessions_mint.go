@@ -55,7 +55,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
-		MultiFactor:  op.multiFactor,
+		MultiFactor:  op.multiFactor || op.method == access.MethodOIDC,
 
 		TrustedDevice: c.TrustedDevice,
 	}}
@@ -244,9 +244,8 @@ type sessionOp struct {
 	authTime time.Time
 	method   access.Method
 	// multiFactor is whether the operation's proof is two factors: a
-	// passkey, or a password with a second step or an enrolment. A single
-	// sign-on operation's fill sets the session's from the decision of its
-	// Update instead.
+	// passkey, or a password with a second step or an enrolment. newDraft
+	// counts every single sign-on as two.
 	multiFactor bool
 	// credentialOnly commits the operation's writes with no session: a
 	// temporary password's replacement is followed by a normal sign-in

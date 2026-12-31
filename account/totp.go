@@ -265,7 +265,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 		o = o.within(s.recentAuth, r)
 	}
 	err = s.change(ctx, o, func(tx Tx, j *journal) error {
-		return s.removeTOTPIn(ctx, tx, j, r, p, usable, &pr, rm.EndOtherSessions)
+		return s.removeTOTPIn(ctx, tx, j, p, usable, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
 	return err
@@ -275,8 +275,12 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 // re-read and the break-glass guard re-run, and while TOTP is usable the
 // second-factor guard re-run and the proof committed, then the deletion and
 // with endOthers the user's other sessions.
-func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven, endOthers bool) error {
+func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.Principal, usable bool, pr *proven, endOthers bool) error {
 	gone := credential{method: access.MethodTOTP}
+	r, err := s.rulesNowIn(ctx, tx)
+	if err != nil {
+		return err
+	}
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err
@@ -286,6 +290,9 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 	}
 	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
 		return guardErr
+	}
+	if !usable && s.totpOn(r) {
+		return refuse(ErrSecondFactorProofRequired) // usable since the pre-check, which took no proof
 	}
 	if usable {
 		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
