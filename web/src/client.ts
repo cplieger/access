@@ -210,12 +210,12 @@ export interface AuthClient {
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<Settled<SignInOutcome>>;
   /**
-   * A task for a password sign-in: fetch one while state().login_proof and solve it while the
+   * A task for a password sign-in: fetch one while state().login_task and solve it while the
    * person types, then send its proof with loginPassword.
    */
   loginTask(): Promise<Settled<LoginTaskResponse>>;
   /**
-   * With `solve`, a sign-in the server wants a proof for ("auth_proof_required") fetches a task,
+   * With `solve`, a sign-in the server wants a proof for ("auth_task_required") fetches a task,
    * has it solved and goes out again, once. That takes seconds: say so on the page.
    */
   loginPassword(r: LoginRequest, o?: LoginPasswordOptions): Promise<Settled<SignInOutcome>>;
@@ -814,7 +814,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         signIn(p("/login/password"), parseSignInOutcome, { body });
       const login = { ...r }; // the page may go on writing in r while the task is solved
       const first = await attempt(login);
-      if (first.ok || by?.solve === undefined || authCode(first) !== "auth_proof_required") {
+      if (first.ok || by?.solve === undefined || authCode(first) !== "auth_task_required") {
         return first;
       }
       const made = await loginTask();
@@ -822,7 +822,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         return made;
       }
       const proof = await by.solve(made.data.task);
-      return proof === undefined ? first : attempt({ ...login, proof });
+      return proof === undefined ? first : attempt({ ...login, solved_task: proof });
     },
     loginCode: (ticket, code) =>
       signIn(p("/login/code"), parseSignInOutcome, {

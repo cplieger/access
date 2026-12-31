@@ -175,7 +175,7 @@ export interface LoginRequest {
   readonly username: string;
   readonly password: string;
   /** What solving loginTask's task gave, for this one try. */
-  readonly proof?: string;
+  readonly solved_task?: string;
 }
 
 /**
@@ -545,7 +545,7 @@ export interface StateResponse {
   /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
   readonly password_link: boolean;
   /** Fetch a task (loginTask) and solve it while the person types: a password needs its proof. */
-  readonly login_proof: boolean;
+  readonly login_task: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -573,7 +573,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   restored: req(bool),
   owner_passwords_only: req(bool),
   password_link: req(bool),
-  login_proof: req(bool),
+  login_task: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -1874,7 +1874,7 @@ export const CODES = [
   "auth_https_required",
   "auth_forbidden",
   "rate_limited",
-  "auth_proof_required",
+  "auth_task_required",
   "held_limit",
   "auth_busy",
   "mail_busy",

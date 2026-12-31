@@ -50,20 +50,20 @@ func (s *Service) proved(ip ratelimit.IP, typed ratelimit.Account, proof access.
 // looked, it asks for the proof too.
 func (s *Service) passwordAttempt(a ratelimit.Attempt, typed ratelimit.Account, proved bool) (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: PasswordAttempt's own form
 	res, err := s.limiter.PasswordAttempt(a, typed, proved)
-	if errors.Is(err, access.ErrProofRequired) {
+	if errors.Is(err, access.ErrTaskRequired) {
 		err = needsProof(signinproof.Missing)
 	}
 	return res, err
 }
 
-// proofAhead reports whether whatever name is typed at c needs a proof now.
-func (s *Service) proofAhead(c Client) bool {
+// taskAhead reports whether whatever name is typed at c needs a proof now.
+func (s *Service) taskAhead(c Client) bool {
 	return s.puzzle && c.Secure && s.limiter.Suspect(ratelimit.IPKey(c.IP()), ratelimit.Account{})
 }
 
-// needsProof is access.ErrProofRequired for why. It costs next to nothing and is charged to
+// needsProof is access.ErrTaskRequired for why. It costs next to nothing and is charged to
 // nobody: whoever tries passwords without a proof would use up, for everybody at their
 // address, what the other ways to sign in need.
 func needsProof(why signinproof.Refusal) error {
-	return failreason.Wrap(access.ErrProofRequired, why.String())
+	return failreason.Wrap(access.ErrTaskRequired, why.String())
 }

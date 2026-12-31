@@ -944,7 +944,7 @@ describe.each([
 
 // Three wrong tries are free, then the server asks for the proof of a task.
 describe("loginPassword() with solve", () => {
-  const refusal = { code: "auth_proof_required", detail: "Solve a task first." };
+  const refusal = { code: "auth_task_required", detail: "Solve a task first." };
   const login = { username: "u", password: "p" };
   const answers = (...of: readonly (readonly [number, unknown])[]) => {
     const sent: { path: string; body: unknown }[] = [];
@@ -985,7 +985,7 @@ describe("loginPassword() with solve", () => {
     expect(sent).toEqual([
       { path: "/login/password", body: login },
       { path: "/login/task", body: undefined },
-      { path: "/login/password", body: { ...login, proof: `solved-${task}` } },
+      { path: "/login/password", body: { ...login, solved_task: `solved-${task}` } },
     ]);
   });
 
@@ -1001,13 +1001,13 @@ describe("loginPassword() with solve", () => {
       return Promise.resolve("proof");
     };
     await client.loginPassword(typed, { solve });
-    expect(sent[2]?.body).toEqual({ ...login, proof: "proof" });
+    expect(sent[2]?.body).toEqual({ ...login, solved_task: "proof" });
   });
 
   it("asks once, whatever the second answer is", async () => {
     const { client, sent } = answers([403, refusal], [200, { task }], [403, refusal]);
     const res = await client.loginPassword(login, { solve: () => Promise.resolve("proof") });
-    expect(res.ok ? undefined : authCode(res)).toBe("auth_proof_required");
+    expect(res.ok ? undefined : authCode(res)).toBe("auth_task_required");
     expect(sent).toHaveLength(3);
   });
 
@@ -1015,7 +1015,7 @@ describe("loginPassword() with solve", () => {
     for (const options of [undefined, {}, { solve: () => Promise.resolve(undefined) }]) {
       const { client, sent } = answers([403, refusal], [200, { task }]);
       const res = await client.loginPassword(login, options);
-      expect(res.ok ? undefined : authCode(res)).toBe("auth_proof_required");
+      expect(res.ok ? undefined : authCode(res)).toBe("auth_task_required");
       expect(sent.filter((s) => s.path === "/login/password")).toHaveLength(1);
     }
   });

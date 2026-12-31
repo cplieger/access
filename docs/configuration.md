@@ -266,11 +266,11 @@ With `account.Config.Puzzle` a browser that no account knows works for a few sec
 | 3 from one address, wrong codes included | 15 minutes, the window of `IP` |
 | 30 in the whole app | 10 minutes |
 
-Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted and the password not compared. It takes nothing of the limits that others at the same address need, and nothing is looked up for the typed name, unless somebody else used the last free try in the same moment. An address whose `IP` window is full still answers 429. The page then does three things:
+Past one of them `authLoginPassword` answers 403 `auth_task_required`. The try is not counted and the password not compared. It takes nothing of the limits that others at the same address need, and nothing is looked up for the typed name, unless somebody else used the last free try in the same moment. An address whose `IP` window is full still answers 429. The page then does three things:
 
-1. It gets a task from `authLoginTask`. `authState` says with `login_proof` when this address or the whole app needs one already, so that the page can work while the person types.
+1. It gets a task from `authLoginTask`. `authState` says with `login_task` when this address or the whole app needs one already, so that the page can work while the person types.
 2. It solves the task in a worker, so your page's policy must allow one from your own address (`worker-src 'self'`).
-3. It sends the same sign-in again with `proof`. In the browser client that is `loginPassword(login, { solve })`, which asks for one task and tries again once.
+3. It sends the same sign-in again with `solved_task`. In the browser client that is `loginPassword(login, { solve })`, which asks for one task and tries again once.
 
 - **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A script signs in with an API key.
 - **A right password clears none of these counts.** Whoever watches a name would learn from it that somebody has the name.

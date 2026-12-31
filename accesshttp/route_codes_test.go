@@ -289,7 +289,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			}
 			return e.post(t, "authLoginTask", "")
 		}},
-		{"authLoginPassword", access.CodeProofRequired}: {opts: puzzle, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPassword", access.CodeTaskRequired}: {opts: puzzle, arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice@home", userRights)
 			for range 3 {
 				res := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: newPassword})))

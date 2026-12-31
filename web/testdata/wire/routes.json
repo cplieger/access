@@ -346,7 +346,7 @@
         "open": false
       },
       {
-        "code": "auth_proof_required",
+        "code": "auth_task_required",
         "reasons": [
           ""
         ],

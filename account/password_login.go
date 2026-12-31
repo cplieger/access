@@ -133,9 +133,9 @@ func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token access.Secret, 
 type Credentials struct {
 	Password access.Secret
 	Username string
-	// Proof is the solved task of SignInTask, which counts for this try alone; empty
+	// SolvedTask is what solving SignInTask's task gave, which counts for this try alone; empty
 	// where the sign-in was not asked for one.
-	Proof access.Secret
+	SolvedTask access.Secret
 }
 
 // PasswordLogin is a password sign-in's step 1. It refuses a plain c and a
@@ -176,7 +176,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (res *ratelimit.Reservation, err error) {
-				res, userID, known, anonymous, err = s.nameAttempt(ctx, c, canonical, in.Proof)
+				res, userID, known, anonymous, err = s.nameAttempt(ctx, c, canonical, in.SolvedTask)
 				return res, err
 			},
 		},

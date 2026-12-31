@@ -36,8 +36,8 @@ func open(t *testing.T, l *Limiter, p passwordTry) *Reservation {
 // asksProof requires p to be refused for want of a proof.
 func asksProof(t *testing.T, l *Limiter, p passwordTry, when string) {
 	t.Helper()
-	if r, err := p.on(l); !errors.Is(err, access.ErrProofRequired) || r != nil {
-		t.Errorf("%s the attempt = %v, %v; want ErrProofRequired", when, r, err)
+	if r, err := p.on(l); !errors.Is(err, access.ErrTaskRequired) || r != nil {
+		t.Errorf("%s the attempt = %v, %v; want ErrTaskRequired", when, r, err)
 	}
 }
 

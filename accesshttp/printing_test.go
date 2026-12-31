@@ -284,7 +284,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.OIDCOutcome", &outcome, issued.Token.Reveal(), signed.Token.Reveal(), signed.DeviceCookie.Reveal()),
 		row("account.CreatedKey", &created, created.Plaintext.Reveal(), created.Key.KeyHash.Reveal()),
 		row("account.Client", &client, signed.DeviceCookie.Reveal()),
-		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home", Proof: tok}, printingPassword, printingToken),
+		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home", SolvedTask: tok}, printingPassword, printingToken),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice@home"}, printingPassword, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
 		row("account.Service", e.svc, printingFailureKey),
