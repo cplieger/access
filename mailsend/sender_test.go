@@ -382,6 +382,7 @@ func TestNewRefuses(t *testing.T) {
 	for name, edit := range map[string]func(*mailsend.Config){
 		"no server":                func(c *mailsend.Config) { c.Server = nil },
 		"no name":                  func(c *mailsend.Config) { c.App = "" },
+		"a name of two lines":      func(c *mailsend.Config) { c.App = "Notes\r\nBcc: eve@example.org" },
 		"a page without fragment":  func(c *mailsend.Config) { c.Pages.Password = "/signin?link=" },
 		"a page of another host":   func(c *mailsend.Config) { c.Pages.Password = "//evil.example#link=" },
 		"an invitation of nothing": func(c *mailsend.Config) { c.Pages.Invitation = "signin" },
@@ -391,6 +392,23 @@ func TestNewRefuses(t *testing.T) {
 		if _, err := mailsend.New(c); err == nil {
 			t.Errorf("%s: New takes it", name)
 		}
+	}
+}
+
+// TestAnInvitationWithoutAPage is refused before room is held for it: an app that names no
+// page for one sends none, and everything else.
+func TestAnInvitationWithoutAPage(t *testing.T) {
+	t.Parallel()
+	s, err := mailsend.New(mailsend.Config{Server: func() (mailsend.Server, bool) { return mailsend.Server{}, false }, App: "Notes", Pages: mailsend.Pages{Password: "/signin#link="}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Shutdown(context.Background()) }()
+	if _, err := s.Hold(account.LetterInvitation); !errors.Is(err, account.ErrNoPage) {
+		t.Errorf("Hold for an invitation = %v, want account.ErrNoPage", err)
+	}
+	if _, err := s.Hold(account.LetterPasswordLink); err != nil {
+		t.Errorf("Hold for a link = %v, want room", err)
 	}
 }
 
@@ -559,6 +577,9 @@ func TestALetterHeldAsSendingStops(t *testing.T) {
 		synctest.Wait()
 		if !o.Off() {
 			t.Fatal("three refusals leave it on")
+		}
+		if _, err := o.Hold(account.LetterChange); !errors.Is(err, mailsend.ErrOff) {
+			t.Errorf("Hold while it is off = %v, want ErrOff", err)
 		}
 		var end error
 		late(&account.Letter{Kind: account.LetterChange, To: "carol@example.org", Done: func(err error) { end = err }})
