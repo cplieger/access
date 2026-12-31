@@ -80,7 +80,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 	if err != nil {
 		return Methods{}, err
 	}
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return Methods{}, err
 	}
