@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/cplieger/access v1.0.0-dev.107
 	github.com/cplieger/go/core v1.0.0-dev.23
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.45
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.48
 )
 
 require (
