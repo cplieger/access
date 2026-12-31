@@ -217,6 +217,7 @@ func TestEveryRouteAudits(t *testing.T) {
 var routeFailureKinds = map[string]string{
 	"authState":                     "authState.failure",
 	"authSetupPassword":             "setup.failure",
+	"authLoginTask":                 "authLoginTask.failure",
 	"authLoginPassword":             "login.failure",
 	"authLoginCode":                 "login.failure",
 	"authLoginSecondPasskeyBegin":   "authLoginSecondPasskeyBegin.failure",

@@ -149,14 +149,17 @@ type Limiter struct {
 	known   *dimension[string]
 	request *dimension[netip.Addr]
 	lookup  *dimension[Account]
+	typed   *dimension[Account]
+	app     *dimension[struct{}]
+	site    *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
 	prune       time.Duration
 	ipv6Prefix  int
 	maxEntries  int
 	lastID      uint64
-	mu          sync.Mutex // guards ip, account, known, lookup, lastID and each Reservation's settled
-	// requestMu guards request alone, so a flood of Request calls
+	mu          sync.Mutex // guards ip, account, known, lookup, typed, app, lastID and each Reservation's settled
+	// requestMu guards request and site alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
 }
@@ -189,6 +192,9 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.known = newDimension[string]("known", cfg.Known, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
 	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
+	l.typed = newDimension[Account]("typed_name", typedRate, cfg.MaxEntries)
+	l.app = newDimension[struct{}]("app", appRate, 1)
+	l.site = newDimension[netip.Addr]("site", siteRate, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
 }
@@ -238,30 +244,37 @@ var (
 // dimension its flags need fails with another error. A reservation is a recorded
 // failure until Succeed or Cancel, so an abandoned one never leaks a free attempt.
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
+	r, _, err := l.attempt(&a, Account{}, false)
+	return r, err
+}
+
+// attempt is Attempt counted on typed too, unless it is zero. owes is an attempt that has
+// to be proved first; nothing of it is counted.
+func (l *Limiter) attempt(a *Attempt, typed Account, proved bool) (r *Reservation, owes bool, err error) {
 	switch {
 	case a.OmitIP && a.Account.isZero():
-		return nil, errNoDimension
+		return nil, false, errNoDimension
 	case a.MaskAccountLimit && (a.OmitIP || a.Account.isZero()):
-		return nil, errMaskDimensions
+		return nil, false, errMaskDimensions
 	}
-	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundNew}}
+	r = &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, typed: typed, ipOmitted: a.OmitIP, binding: Binding{state: boundNew}}
 	if a.Browser != "" && a.Account.user && a.Binding.admits(a.Account, a.Browser) {
-		r.binding, r.ipOmitted = Binding{state: boundKnown, userID: a.Account.id, browser: a.Browser}, true
+		r.binding, r.ipOmitted, r.typed = Binding{state: boundKnown, userID: a.Account.id, browser: a.Browser}, true, Account{}
 	}
 	if !r.ipOmitted {
 		l.warnUnknown(a.IP)
 	}
-	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
-		return nil, err
+	if owes, err = l.reserve(r, a.MaskAccountLimit, proved); owes || err != nil {
+		return nil, owes, err
 	}
-	return r, nil
+	return r, false, nil
 }
 
 // reserve checks every dimension that applies to r under l.mu and, when
 // none refuses, adds r's entry to each. With mask, a full account
 // window refuses nothing: r becomes masked and keeps no account, so it
-// charges the IP alone and a refusal never carries the account's wait.
-func (l *Limiter) reserve(r *Reservation, mask bool) error {
+// charges the IP alone and a refusal never carries the account's wait. owes is attempt's.
+func (l *Limiter) reserve(r *Reservation, mask, proved bool) (owes bool, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -281,8 +294,11 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 			refuse(l.account.name, wait)
 		}
 	}
-	if ref.RetryAfter > 0 {
-		return &ref
+	switch {
+	case ref.RetryAfter > 0:
+		return false, &ref
+	case !r.typed.isZero() && !proved && l.suspect(r.ip, r.typed, now):
+		return true, nil
 	}
 	l.lastID++
 	r.id = l.lastID
@@ -293,7 +309,11 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	if r.inAccount() {
 		l.account.add(r.account, e)
 	}
-	return nil
+	if !r.typed.isZero() {
+		r.lateName = !l.typed.addWhereFree(r.typed, e)
+		r.lateApp = !l.app.addWhereFree(struct{}{}, e)
+	}
+	return false, nil
 }
 
 // Known counts one password sign-in from the known browser whose
@@ -413,10 +433,14 @@ func (l *Limiter) pruneAll() {
 	l.account.prune(now)
 	l.known.prune(now)
 	l.lookup.prune(now)
+	l.typed.prune(now)
+	l.app.prune(now)
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
-	l.request.prune(l.now())
+	now = l.now()
+	l.request.prune(now)
+	l.site.prune(now)
 }
 
 // reportEvictions logs one warning per dimension that evicted keys at their
@@ -427,12 +451,12 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 5)
+	counts := make([]evicted, 0, 7)
 	l.mu.Lock()
-	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.known.name, l.known.drain()}, evicted{l.lookup.name, l.lookup.drain()})
+	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.known.name, l.known.drain()}, evicted{l.lookup.name, l.lookup.drain()}, evicted{l.typed.name, l.typed.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
-	counts = append(counts, evicted{l.request.name, l.request.drain()})
+	counts = append(counts, evicted{l.request.name, l.request.drain()}, evicted{l.site.name, l.site.drain()})
 	l.requestMu.Unlock()
 	for _, c := range counts {
 		if c.n > 0 {

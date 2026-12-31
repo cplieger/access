@@ -209,7 +209,7 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 | `IP` | 10 per 15m | failed attempts per IP key, but for those that count on a known browser |
 | `Account` | 20 per 1h | failures from browsers the account does not know, per account |
 | `Known` | 10 per 1m | password sign-ins from one known browser, successes included; past it a sign-in counts as a new browser's to its last step |
-| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authLoginPasskeyFinish` (so a passkey sign-in takes two), `authRegisterPassword`, `authPasswordForgot`, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
+| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authLoginPasskeyFinish` (so a passkey sign-in takes two), `authRegisterPassword`, `authPasswordForgot`, `authLoginTask`, a password sign-in refused for want of a proof, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
 | `Lookup` | 20 per 1h | breach lookups of `authPasswordSet`, `authLoginSetPassword` and `authInviteAcceptPassword` per account, keyed on the user ID a session or sign-in ticket proved, or the name an invite reserves; none is refunded |
 | `IPv6Prefix` | 64 | the IPv6 prefix one IP key covers, 48 to 128 |
 | `MaxEntries` | 10000 | the keys, and so the memory, each dimension tracks |
@@ -236,6 +236,7 @@ Only the first of the three acts.
 
 - an anonymous passkey begin route, and `authLoginPasskeyFinish`;
 - `authRegisterPassword`;
+- `authLoginTask`, and `authLoginPassword` when it answers `auth_proof_required` ([A task after three wrong passwords](#a-task-after-three-wrong-passwords));
 - a pending sign-in's step that charges it: `authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin` and `authPendingTOTPFinish`;
 - an anonymous OIDC route: `authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending` and `authOIDCLinkByAdmin`.
 
@@ -255,6 +256,29 @@ A completed sign-in or step-up makes the browser it came from one the account kn
 `PasswordLogin` first looks at the address. When its window of failed attempts is full (`CheckIP`), a request without a device cookie is refused, and nothing has been read. Then it looks the request's cookie up by its hash, and reads that browser's user by ID. When the user holds the typed name and is enabled, and `Limiter.Known` has room in the window of that browser, the attempt is keyed on the user from this browser, whatever the window of its address says, and the typed name is not looked up before the attempt is admitted. Every other request goes on as a new browser's, its cookie set aside, unless its address was full. A token of another account costs one read of its own account and tells nothing about the typed name; a value that has not the form of such a cookie costs no read. A stolen cookie fills only the window of the browser it was taken from, and after ten failed tries it is no known browser's any more. For a new browser a full anonymous hash share, or two other new browsers that try the same name, answer `auth_busy` ([Password hasher](#password-hasher)), and nothing is read. With its permit, one user read, found or not, keys the attempt.
 
 A sign-in keeps one answer to this, its first step's. `Reservation.Binding()` is that answer, and it holds no secret. Keep it for the whole sign-in and pass it as every later step's `Attempt.Binding`: a later step then counts as the known browser's only when the request still comes from that browser, also with the next cookie another tab got for it, and a sign-in that began on a new browser stays a new one's. The zero `Binding` is a first step or a step-up.
+
+### A task after three wrong passwords
+
+With `account.Config.Puzzle` a browser that no account knows works for a few seconds before each further password try, once a few were wrong. People hardly meet it. A program that tries many passwords pays for each one. Set it when your sign-in page solves the task, as the one of `@cplieger/ui` does.
+
+| Wrong tries of new browsers that are free | For how long each counts |
+| --- | --- |
+| 3 on one typed name, whether somebody has it or not | an hour |
+| 3 from one address, wrong codes included | 15 minutes, the window of `IP` |
+| 30 in the whole app | 10 minutes |
+
+Past one of them `authLoginPassword` answers 403 `auth_proof_required`. The try is not counted, the password not compared and nothing read from the store. The page then does three things:
+
+1. It gets a task from `authLoginTask`. `authState` says with `login_proof` when this address or the whole app needs one already, so that the page can work while the person types.
+2. It solves the task in a worker, so your page's policy must allow one from your own address (`worker-src 'self'`).
+3. It sends the same sign-in again with `proof`. In the browser client that is `loginPassword(login, { solve })`, which asks for one task and tries again once.
+
+- **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A script signs in with an API key.
+- **A right password clears no count.** Whoever watches a name would learn from it that somebody has the name.
+- **A task counts once,** right or wrong, within five minutes, and not after a restart. It names nobody. An address gets 60 a minute, an IPv6 /48 gets 600, and the app makes 2,000 a second, after which `authLoginTask` answers `auth_busy`.
+- **The work** is on average 6,144 derivations of PBKDF2 with 1,000 rounds of SHA-256, about half a second on a desktop and some seconds on an old phone. A program written for this task on a graphics card is much faster. So it makes guessing dearer and does not stop it: the limits above and the lock after 100 failures do that.
+
+In your tests `accesstest.SolveTask` solves one, and `web/testdata/puzzle/example.json` holds one with its answer for a solver of your own.
 
 Each dimension keeps at most `MaxEntries` keys, which bounds the limiter's memory. Keys are ordered by when each was last used. An admitted attempt or request counts one entry under every key it checks, and marks each as used. A refused one counts nothing, starts tracking no new key and evicts none. It only marks as used the keys it checks that the limiter already tracks. A key's limit is exact while it is among its dimension's `MaxEntries` most recently used keys. A new key past that is never refused for capacity. It evicts the least recently used key whatever its count, and that key starts over. A key that keeps trying is evicted last: it is forgotten only when a new key arrives after `MaxEntries - 1` other keys have been used since its last attempt.
 

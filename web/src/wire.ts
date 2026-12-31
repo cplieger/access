@@ -174,7 +174,24 @@ export interface SetupPasswordRequest {
 export interface LoginRequest {
   readonly username: string;
   readonly password: string;
+  /** What solving loginTask's task gave, for this one try. */
+  readonly proof?: string;
 }
+
+/**
+ * A task that a password sign-in may have to bring the proof of. It is base64url without padding
+ * of a ticket of 42 bytes and a target of 16. In the ticket, the cost stands at byte 2 and the
+ * number of steps at byte 6, each of 4 bytes and big-endian. The proof is base64url of the ticket
+ * and the counter of 4 bytes, below the number of steps, for which PBKDF2 with SHA-256 gives the
+ * target: the ticket is the password, the counter and 12 zero bytes are the salt, and the cost is
+ * the number of iterations.
+ */
+export interface LoginTaskResponse {
+  readonly task: string;
+}
+export const parseLoginTaskResponse: Validator<LoginTaskResponse> = object({
+  task: req(base64url),
+});
 
 /** registerPassword's body: the password is checked against the username too. */
 export interface RegisterPasswordRequest {
@@ -527,6 +544,8 @@ export interface StateResponse {
   readonly owner_passwords_only: boolean;
   /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
   readonly password_link: boolean;
+  /** Fetch a task (loginTask) and solve it while the person types: a password needs its proof. */
+  readonly login_proof: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -554,6 +573,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   restored: req(bool),
   owner_passwords_only: req(bool),
   password_link: req(bool),
+  login_proof: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -1504,6 +1524,8 @@ export const AUDIT_KINDS = [
   "setup.rate_limited",
   "setup.success",
   "setup.pending",
+  "authLoginTask.failure",
+  "authLoginTask.rate_limited",
   "login.failure",
   "login.rate_limited",
   "login.success",
@@ -1852,6 +1874,7 @@ export const CODES = [
   "auth_https_required",
   "auth_forbidden",
   "rate_limited",
+  "auth_proof_required",
   "held_limit",
   "auth_busy",
   "mail_busy",

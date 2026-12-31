@@ -5,10 +5,12 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -138,6 +140,8 @@ var (
 	passkeys      = envOptions{passkeys: true}
 	totpOn        = envOptions{totp: true}
 	limited       = envOptions{limits: ipLimit}
+	puzzle        = envOptions{edit: func(c *account.Config) { c.Puzzle = true }}
+	standingClock = envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return time.Unix(1e9, 0) } }}
 	tokenRequired = envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }}
 	vanishes      = envOptions{wrap: vanish}
 )
@@ -263,6 +267,30 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, "not-a-setup-token"))
 		}},
 
+		{"authLoginTask", access.CodeRateLimited}: {opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+			e.spendRequest(t)
+			return e.post(t, "authLoginTask", "")
+		}},
+		{"authLoginTask", access.CodeAccountsUnavailable}: closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authLoginTask", "")
+		}),
+		{"authLoginTask", access.CodeBusy}: {opts: standingClock, arrange: func(t *testing.T, e *env) *http.Request {
+			for i := range 2000 {
+				c := account.Client{Secure: true, Peer: netip.AddrFrom4([4]byte{198, 51, byte(i >> 8), byte(i)}), Direct: true}
+				if _, err := e.svc.SignInTask(t.Context(), c); err != nil {
+					t.Fatalf("task %d of a second = %v", i+1, err)
+				}
+			}
+			return e.post(t, "authLoginTask", "")
+		}},
+		{"authLoginPassword", access.CodeProofRequired}: {opts: puzzle, arrange: func(t *testing.T, e *env) *http.Request {
+			e.createUser(t, "alice@home", userRights)
+			for range 3 {
+				res := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: newPassword})))
+				e.requireStatus(t, res, http.StatusUnauthorized)
+			}
+			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
+		}},
 		{"authLoginPassword", access.CodeInvalidCredentials}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice@home", userRights)
 			return e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "wrong-horse-battery-staple-9"})) // gitleaks:allow (test fixture password)

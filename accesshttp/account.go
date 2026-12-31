@@ -30,6 +30,7 @@ type accountAPI interface {
 	MethodReadiness(ctx context.Context) ([]account.MethodReady, error)
 	RelyingParty(ctx context.Context, c account.Client) (account.RelyingParty, bool, error)
 	SetupWithPassword(ctx context.Context, c account.Client, in account.SetupPassword) (account.LoginResult, error)
+	SignInTask(ctx context.Context, c account.Client) (string, error)
 	PasswordLogin(ctx context.Context, c account.Client, in account.Credentials) (account.LoginResult, error)
 	SignInWithCode(ctx context.Context, c account.Client, ticket access.Secret, code string) (account.LoginResult, error)
 	SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)

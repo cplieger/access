@@ -62,6 +62,36 @@
     },
     {
       "policy": "single_owner",
+      "route": "authLoginTask",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginTask",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginTask",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginTask",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginTask",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
       "route": "authLoginPassword",
       "presented": "anonymous",
       "code": ""
@@ -2217,6 +2247,36 @@
     {
       "policy": "multi_user",
       "route": "authSetupPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginTask",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginTask",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginTask",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginTask",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginTask",
       "presented": "bypass",
       "code": ""
     },

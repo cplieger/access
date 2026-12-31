@@ -51,6 +51,15 @@ func serveSetupPassword(h *Handler, c *call) error {
 	return nil
 }
 
+func serveLoginTask(h *Handler, c *call) error {
+	task, err := h.acct.SignInTask(c.r.Context(), c.client)
+	if err != nil {
+		return err
+	}
+	c.answer(LoginTaskResponse{Task: task})
+	return nil
+}
+
 func serveLoginPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[LoginRequest](c.w, c.r)
 	if err != nil {
@@ -58,7 +67,7 @@ func serveLoginPassword(h *Handler, c *call) error {
 	}
 	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
-	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username})
+	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username, Proof: access.NewSecret(req.Proof)})
 	if err != nil {
 		return err
 	}

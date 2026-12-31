@@ -201,6 +201,19 @@ func (AuthenticatorAssertionResponseJSON) ForeignNames() string {
 type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password" wire:"nonempty"`
+	// Proof is what solving authLoginTask's task gave, for this one try; absent while the
+	// sign-in is not asked for one.
+	Proof string `json:"proof,omitempty"`
+}
+
+// LoginTaskResponse is authLoginTask's answer: 58 bytes in base64url without padding. They
+// are a ticket of 42 bytes and the target of 16. The ticket holds two bytes, the cost and
+// the number of steps, both of 4 bytes and big-endian, and what the server reads itself.
+// The proof is the ticket and the counter of 4 bytes, below the number of steps, for which
+// PBKDF2-HMAC-SHA-256 gives the target: the ticket is the password, the counter and 12
+// zero bytes are the salt, and the cost is the number of iterations.
+type LoginTaskResponse struct {
+	Task string `json:"task"`
 }
 
 // RegisterPasswordRequest is authRegisterPassword's body.
@@ -426,7 +439,9 @@ type StateResponse struct {
 	// PasswordLink is account.State's: the page offers a link by mail for a new
 	// password.
 	PasswordLink bool `json:"password_link"`
-	Passkeys     bool `json:"passkeys"`
+	// LoginProof is account.State's: fetch a task and solve it while the person types.
+	LoginProof bool `json:"login_proof"`
+	Passkeys   bool `json:"passkeys"`
 	// PasskeyLogin is account.State's: the page shows the passkey button.
 	PasskeyLogin bool `json:"passkey_login"`
 	Secure       bool `json:"secure"`
@@ -1185,7 +1200,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, LoginProof: st.LoginProof, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},

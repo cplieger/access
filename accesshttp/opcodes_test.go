@@ -522,6 +522,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrSessionNotFound":                   access.ErrSessionNotFound,
 	modulePath + ".InvalidCredentialError":               &access.InvalidCredentialError{Err: access.ErrAccountDisabled},
 	modulePath + ".ErrHashBusy":                          access.ErrHashBusy,
+	modulePath + ".ErrProofRequired":                     access.ErrProofRequired,
 	modulePath + ".ErrHTTPSRequired":                     access.ErrHTTPSRequired,
 	modulePath + ".ErrKeyNeedsHTTPS":                     access.ErrKeyNeedsHTTPS,
 	modulePath + ".ErrSecretNeedsHTTPS":                  access.ErrSecretNeedsHTTPS,

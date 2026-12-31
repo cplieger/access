@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A password sign-in may ask for a task first
+
+Nothing changes until your app sets `account.Config.Puzzle` ([A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords)).
+
+1. **Set it together with a sign-in page that solves the task,** such as the one of `@cplieger/ui`. Without one, whoever mistypes three times on a new browser waits for an hour.
+2. **A page of your own** calls `loginPassword(login, { solve })`, and may solve a task ahead while `state().login_proof` is true. Allow `worker-src 'self'`.
+3. **A script that signs in with a password** gets 403 `auth_proof_required` after a few wrong tries. Give it an API key.
+
+`authLoginTask`, `login_proof` in `authState`, `proof` in the body of `authLoginPassword` and the code `auth_proof_required` are new.
+
 ## An API key works over plain HTTP at home
 
 For an app that wants it, two lines ([An API key at home](plain-http.md#an-api-key-at-home)):

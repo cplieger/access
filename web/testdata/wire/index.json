@@ -17,6 +17,7 @@
   "KeyRightsRequest",
   "KeyView",
   "LoginRequest",
+  "LoginTaskResponse",
   "LostRequest",
   "MeResponse",
   "NameRequest",

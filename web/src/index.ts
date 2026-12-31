@@ -4,6 +4,7 @@ export type {
   AuthClientOptions,
   PublicKeyCredentialJSON,
   Refusal,
+  LoginPasswordOptions,
   RemovalOptions,
   Settled,
 } from "./client.js";
@@ -146,6 +147,7 @@ export type {
   LogClassView,
   LogEntryView,
   LoginRequest,
+  LoginTaskResponse,
   RegisterPasskeyBeginRequest,
   RegisterPasswordRequest,
   RegistrationMode,

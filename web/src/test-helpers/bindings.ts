@@ -45,6 +45,7 @@ export const CREATION = "CeremonyResponse.creation";
 export const bindings: Readonly<Record<string, Binding>> = {
   authState: { method: "state", call: (c) => c.state() },
   authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
+  authLoginTask: { method: "loginTask", call: (c) => c.loginTask() },
   authLoginPassword: { method: "loginPassword", call: (c, b) => c.loginPassword(b) },
   authLoginCode: {
     method: "loginCode",

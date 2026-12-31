@@ -42,6 +42,7 @@ var accountSentinels = []struct {
 	{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: account.ReasonAdminTarget}, code: access.CodeForbidden},
 	{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: access.CodeRateLimited},
 	{name: "hash_busy", err: access.ErrHashBusy, code: access.CodeBusy},
+	{name: "proof_required", err: access.ErrProofRequired, code: access.CodeProofRequired},
 	{name: "mail_busy", err: account.ErrMailBusy, code: access.CodeMailBusy},
 	{name: "mail_off", err: account.ErrMailOff, code: access.CodeMailOff},
 	{name: "no_page", err: account.ErrNoPage, code: access.CodeMailOff},

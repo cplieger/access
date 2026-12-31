@@ -87,6 +87,33 @@ func (d *dimension[K]) add(key K, e entry) {
 	w.entries = append(w.entries, e)
 }
 
+// addWhereFree is add after its check, and reports whether key's window had room.
+func (d *dimension[K]) addWhereFree(key K, e entry) bool {
+	if d.check(key, e.at) > 0 {
+		return false
+	}
+	d.add(key, e)
+	return true
+}
+
+// push is add for a window that may be full: that one loses its oldest entry, so it stays
+// full while the newest ones last.
+func (d *dimension[K]) push(key K, e entry) {
+	if w, ok := d.windows[key]; ok && len(w.entries) == d.rate.Limit {
+		w.entries = slices.Delete(w.entries, 0, 1)
+	}
+	d.add(key, e)
+}
+
+// count returns key's live entries.
+func (d *dimension[K]) count(key K, now time.Time) int {
+	w, ok := d.windows[key]
+	if !ok {
+		return 0
+	}
+	return w.live(now, d.rate.Window)
+}
+
 func (d *dimension[K]) remove(key K, id uint64) {
 	w, ok := d.windows[key]
 	if !ok {

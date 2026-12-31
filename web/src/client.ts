@@ -33,6 +33,8 @@ import {
   parseEnrolmentOutcome,
   parseRegistrationOutcome,
   parseRecoveryCodeIssuedResponse,
+  authCode,
+  parseLoginTaskResponse,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
   parseTokenResponse,
@@ -56,6 +58,7 @@ import type {
   KeyCreatedResponse,
   KeyView,
   LoginRequest,
+  LoginTaskResponse,
   MeResponse,
   SessionRenewedResponse,
   NameRequest,
@@ -151,6 +154,15 @@ export interface AuthClientOptions {
   readonly trustedDevice?: () => boolean;
 }
 
+/** loginPassword's option. */
+export interface LoginPasswordOptions {
+  /**
+   * Answers the proof of a task, or undefined when the person has left: the refusal is the answer
+   * then. @cplieger/ui's worker does it.
+   */
+  readonly solve?: (task: string) => Promise<string | undefined>;
+}
+
 /** A factor removal's option. */
 export interface RemovalOptions {
   /** Remove and end all other sessions of the user, in the removal's one write. */
@@ -197,7 +209,16 @@ export interface AuthClient {
   state(): Promise<Settled<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<Settled<SignInOutcome>>;
-  loginPassword(r: LoginRequest): Promise<Settled<SignInOutcome>>;
+  /**
+   * A task for a password sign-in: fetch one while state().login_proof and solve it while the
+   * person types, then send its proof with loginPassword.
+   */
+  loginTask(): Promise<Settled<LoginTaskResponse>>;
+  /**
+   * With `solve`, a sign-in the server wants a proof for ("auth_proof_required") fetches a task,
+   * has it solved and goes out again, once. That takes seconds: say so on the page.
+   */
+  loginPassword(r: LoginRequest, o?: LoginPasswordOptions): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
   loginCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** loginSecondPasskey's begin: a ceremony limited to the ticket's user's passkeys. */
@@ -754,6 +775,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       ...(signal === undefined ? {} : { signal }),
     });
   const renewal = createRenewal(renewSession);
+  const loginTask = (): Promise<Settled<LoginTaskResponse>> =>
+    json("POST", p("/login/task"), parseLoginTaskResponse);
   const reportPresence = (signal?: AbortSignal): Promise<Settled<void>> =>
     empty("POST", p("/session/present"), undefined, signal);
   const presence = createPresence(reportPresence);
@@ -785,7 +808,21 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     request,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => signIn(p("/setup/password"), parseSignInOutcome, { body: r }),
-    loginPassword: (r) => signIn(p("/login/password"), parseSignInOutcome, { body: r }),
+    loginTask,
+    loginPassword: async (r, by) => {
+      const attempt = (body: LoginRequest): Promise<Settled<SignInOutcome>> =>
+        signIn(p("/login/password"), parseSignInOutcome, { body });
+      const first = await attempt(r);
+      if (first.ok || by?.solve === undefined || authCode(first) !== "auth_proof_required") {
+        return first;
+      }
+      const made = await loginTask();
+      if (!made.ok) {
+        return made;
+      }
+      const proof = await by.solve(made.data.task);
+      return proof === undefined ? first : attempt({ ...r, proof });
+    },
     loginCode: (ticket, code) =>
       signIn(p("/login/code"), parseSignInOutcome, {
         body: { ticket, code },

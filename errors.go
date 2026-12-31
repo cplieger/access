@@ -91,3 +91,9 @@ func (e *InvalidCredentialError) Unwrap() []error {
 	}
 	return []error{ErrInvalidCredential, e.Err}
 }
+
+// ErrProofRequired is a password sign-in of a new browser that has to bring the proof of a
+// task first (account's Service.SignInTask and Credentials.Proof): its name, its address or
+// the whole app has had a few wrong tries. It was not counted and the password not looked
+// at. The answer is the same whether somebody has the name or not.
+var ErrProofRequired = errors.New("access: the sign-in needs the proof of a task")

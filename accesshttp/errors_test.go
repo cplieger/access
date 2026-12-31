@@ -48,6 +48,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "rate_limited"},
 		{name: "too_many_holds", err: access.ErrTooManyHolds, code: "held_limit"},
 		{name: "hash_busy", err: access.ErrHashBusy, code: "auth_busy"},
+		{name: "proof_required", err: failreason.Wrap(access.ErrProofRequired, "proof_missing"), code: "auth_proof_required"},
 		{name: "mail_busy", err: fmt.Errorf("%w: %w", account.ErrMailBusy, errors.New("full")), code: "mail_busy"},
 		{name: "mail_off", err: account.ErrMailOff, code: "mail_off"},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable"},

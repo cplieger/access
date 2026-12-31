@@ -1,8 +1,38 @@
 # Third-party notices
 
-access ships one table taken from an upstream: the ROCA detector's list of primes in `oidc/internal/jwk/jwk.go`. Its tests read data copied from seven upstreams, whose licenses are reproduced below, and two of its checks follow upstream designs, each named at the line that follows it.
+access ships two things taken from upstreams: the ROCA detector's list of primes in `oidc/internal/jwk/jwk.go`, and the task of a password sign-in in `internal/signinproof/proof.go`, adapted from altcha-lib-go. Its tests read data copied from seven upstreams, whose licenses are reproduced below, and two of its checks follow upstream designs, each named at the line that follows it.
 
 ## Code included
+
+### altcha-org/altcha-lib-go
+
+<https://github.com/altcha-org/altcha-lib-go>, MIT License.
+
+`internal/signinproof/proof.go` adapts `CreateChallenge`, `signChallenge`, `VerifySolution`, `isExpired` and `randomBytes` from `v2/altcha.go`, and `DeriveKeyPBKDF2` from `v2/algorithms.go`, at v2.5.0, commit `884e792ae8420c7f471e6055f79a05c5286a595d`. The adaptation has a ticket format of its own, a counter derived from an HMAC, single use, and the standard library's `crypto/pbkdf2`. The module is not imported.
+
+```text
+MIT License
+
+Copyright (c) 2023 Daniel Regeci
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### Project Wycheproof
 
