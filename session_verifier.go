@@ -24,6 +24,9 @@ func init() {
 	sessionrule.OldCookie = func(authn any, end func(context.Context, string) (bool, error)) {
 		authenticatorOf("sessionrule.OldCookie", authn).sessions.oldCookie.Store(&end)
 	}
+	sessionrule.Still = func(authn any, still func(context.Context, int64, bool) (bool, error)) {
+		authenticatorOf("sessionrule.Still", authn).still.Store(&still)
+	}
 	sessionrule.Configured = func(authn any) (idle, trusted time.Duration) {
 		ts := authenticatorOf("sessionrule.Configured", authn).cfg.timeouts()
 		return ts.Idle, ts.TrustedIdle

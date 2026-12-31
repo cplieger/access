@@ -152,6 +152,9 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 		if u.OIDC.IsZero() || u.OIDC != proof.claims.Identity {
 			return refuse(ErrInvalidCredentials)
 		}
+		if seenErr := s.seenIn(ctx, tx, u, proof.claims.Key); seenErr != nil {
+			return seenErr
+		}
 		if syncErr := s.stepUpSyncIn(ctx, tx, j, &r.Provisioning, u, sess.ID, proof.claims); syncErr != nil {
 			return syncErr
 		}
@@ -168,6 +171,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
+	s.askSoon(ctx, begun, proof.userID)
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: rot.issued()}, nil
 }
 

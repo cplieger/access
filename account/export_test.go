@@ -27,6 +27,13 @@ type Hooks struct {
 	StepLockWait        func(ctx context.Context)
 }
 
+// AsksAbout reports whether a question about userID runs.
+func AsksAbout(s *Service, userID int64) bool {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	return s.asks.running[userID] != nil
+}
+
 // Hashing is the hasher boundary WrapHasher wraps.
 type Hashing = hashing
 

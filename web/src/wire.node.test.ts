@@ -18,6 +18,7 @@ import type { WireField } from "./test-helpers/wire.js";
 import {
   ATTACHMENTS,
   AUDIT_KINDS,
+  AWAY,
   CODES,
   EVENT_KINDS,
   HTTPS_FEATURES,
@@ -424,6 +425,7 @@ describe("value sets", () => {
     REGISTRATION_MODES,
     NEXT_STEPS,
     PENDING_METHODS,
+    AWAY,
     CODES,
   ];
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -18,6 +19,8 @@ func (c *contract) userRecords(t *testing.T) {
 	t.Run("totp", func(t *testing.T) { perUserCases(t, c, totpKind) })
 	t.Run("recovery_code", func(t *testing.T) { perUserCases(t, c, recoveryKind) })
 	t.Run("temporary_password", func(t *testing.T) { perUserCases(t, c, temporaryKind) })
+	t.Run("provider_check", func(t *testing.T) { perUserCases(t, c, checkKind) })
+	t.Run("silent_checks", c.silentChecks)
 	t.Run("list_totp", c.listTOTP)
 }
 
@@ -63,6 +66,48 @@ var temporaryKind = perUser[access.TemporaryPassword]{
 		return tx.SetTemporaryPassword(ctx, r)
 	},
 	del: func(ctx context.Context, tx account.Tx, id int64) error { return tx.DeleteTemporaryPassword(ctx, id) },
+}
+
+var checkKind = perUser[account.ProviderCheck]{
+	version: newProviderCheck,
+	get: func(ctx context.Context, tx account.Tx, id int64) (account.ProviderCheck, bool, error) {
+		return tx.ProviderCheckByUserID(ctx, id)
+	},
+	set: func(ctx context.Context, tx account.Tx, r account.ProviderCheck) error {
+		return tx.SetProviderCheck(ctx, r)
+	},
+	del: func(ctx context.Context, tx account.Tx, id int64) error { return tx.DeleteProviderCheck(ctx, id) },
+}
+
+func newProviderCheck(userID int64, n int) account.ProviderCheck {
+	at := epoch.Add(time.Duration(n) * time.Minute)
+	return account.ProviderCheck{
+		Key: fresh("sealed"), KeyFrom: at, SignedInAt: at.Add(time.Second), GoodAt: at.Add(time.Minute), AskedAt: at.Add(time.Hour),
+		UserID: userID, Sent: n%2 == 1, Tried: n%2 == 0,
+	}
+}
+
+// silentChecks: only a record asked about after the first time counts, once what was
+// last heard, or the silence since, is no later than the second.
+func (c *contract) silentChecks(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	at := func(hours int) time.Time {
+		if hours == 0 {
+			return time.Time{}
+		}
+		return epoch.Add(time.Duration(hours) * time.Hour)
+	}
+	for i, r := range []struct{ good, silent, asked int }{{1, 0, 10}, {1, 3, 10}, {2, 0, 10}, {1, 0, 5}, {1, 0, 0}} {
+		rec := newProviderCheck(mustUser(t, s, fmt.Sprint("person", i)).ID, i)
+		rec.GoodAt, rec.SilentSince, rec.AskedAt = at(r.good), at(r.silent), at(r.asked)
+		check(t, "SetProviderCheck", s.SetProviderCheck(ctx, rec))
+	}
+	for _, tc := range []struct{ asked, silent, people, since int }{{4, 1, 2, 1}, {5, 1, 1, 1}, {5, 2, 2, 1}, {5, 3, 3, 1}, {10, 9, 0, 0}} {
+		people, since, err := s.SilentProviderChecks(ctx, at(tc.asked), at(tc.silent))
+		if err != nil || people != tc.people || !since.Equal(at(tc.since)) {
+			t.Errorf("SilentProviderChecks(%dh, %dh) = %d, %v, %v; want %d, %v", tc.asked, tc.silent, people, since, err, tc.people, at(tc.since))
+		}
+	}
 }
 
 func newTOTP(userID int64, n int) access.TOTP {

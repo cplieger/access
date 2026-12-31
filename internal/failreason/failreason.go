@@ -31,6 +31,9 @@ const (
 	KeyRetired = "key_retired"
 	// AccountDisabled is a credential whose user is missing or disabled.
 	AccountDisabled = "account_disabled"
+	// ProviderWithdrew is a credential whose user the login service lets in no
+	// more.
+	ProviderWithdrew = "provider_withdrew"
 	// SessionExpired is a session cookie past its idle or absolute limit.
 	SessionExpired = "session_expired"
 	// OldCookie is a session cookie that was replaced, presented after the new

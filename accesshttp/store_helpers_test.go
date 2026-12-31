@@ -204,6 +204,26 @@ func (s *countingStore) DeleteTemporaryPassword(ctx context.Context, a1 int64) e
 	return s.next.DeleteTemporaryPassword(ctx, a1)
 }
 
+func (s *countingStore) SilentProviderChecks(ctx context.Context, a1, a2 time.Time) (int, time.Time, error) {
+	s.count(ctx, "SilentProviderChecks")
+	return s.next.SilentProviderChecks(ctx, a1, a2)
+}
+
+func (s *countingStore) DeleteProviderCheck(ctx context.Context, a1 int64) error {
+	s.count(ctx, "DeleteProviderCheck")
+	return s.next.DeleteProviderCheck(ctx, a1)
+}
+
+func (s *countingStore) ProviderCheckByUserID(ctx context.Context, a1 int64) (account.ProviderCheck, bool, error) {
+	s.count(ctx, "ProviderCheckByUserID")
+	return s.next.ProviderCheckByUserID(ctx, a1)
+}
+
+func (s *countingStore) SetProviderCheck(ctx context.Context, a1 account.ProviderCheck) error {
+	s.count(ctx, "SetProviderCheck")
+	return s.next.SetProviderCheck(ctx, a1)
+}
+
 func (s *countingStore) DeleteUser(ctx context.Context, a1 int64) error {
 	s.count(ctx, "DeleteUser")
 	return s.next.DeleteUser(ctx, a1)

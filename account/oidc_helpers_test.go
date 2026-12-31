@@ -46,12 +46,20 @@ func newNamedRig(t testing.TB, o accesstest.IdPOptions, name string) *oidcRig {
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: name, Now: o.Now,
+		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: name, Now: o.Now, LastingKeys: lastingKeys(o),
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
 	}
 	return &oidcRig{idp: idp, provider: p, subject: subject}
+}
+
+// lastingKeys seals what an IdP that gives lasting keys gives.
+func lastingKeys(o accesstest.IdPOptions) *access.Sealer {
+	if !o.LastingKeys {
+		return nil
+	}
+	return access.NewEphemeralSealer()
 }
 
 // rigFor is a rig whose IdP signs in subject.

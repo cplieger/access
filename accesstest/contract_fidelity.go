@@ -160,6 +160,7 @@ type fidelityRecords struct {
 	totp      *access.TOTP
 	recovery  *access.RecoveryCode
 	temporary *access.TemporaryPassword
+	check     *account.ProviderCheck
 }
 
 // writeFilled writes one filled record of each type through its SPI write
@@ -205,6 +206,9 @@ func writeFilled(t *testing.T, s DirectStore) *fidelityRecords {
 	r.temporary = filled[access.TemporaryPassword](f)
 	r.temporary.UserID = r.user.ID
 	check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, *r.temporary))
+	r.check = filled[account.ProviderCheck](f)
+	r.check.UserID = r.user.ID
+	check(t, "SetProviderCheck", s.SetProviderCheck(ctx, *r.check))
 	return r
 }
 
@@ -242,6 +246,8 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	check(t, "RecoveryCodeByUserID", err)
 	temporary, _, err := s.TemporaryPasswordByUserID(ctx, w.user.ID)
 	check(t, "TemporaryPasswordByUserID", err)
+	asked, _, err := s.ProviderCheckByUserID(ctx, w.user.ID)
+	check(t, "ProviderCheckByUserID", err)
 	pairs := []struct {
 		want, got any
 	}{
@@ -256,6 +262,7 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 		{w.totp, &totp},
 		{w.recovery, &recovery},
 		{w.temporary, &temporary},
+		{w.check, &asked},
 	}
 	for _, p := range pairs {
 		want, got := reflect.ValueOf(p.want), reflect.ValueOf(p.got)

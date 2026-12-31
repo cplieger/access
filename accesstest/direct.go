@@ -324,6 +324,24 @@ func (d direct) DeleteTemporaryPassword(ctx context.Context, userID int64) error
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
 }
 
+func (d direct) ProviderCheckByUserID(ctx context.Context, userID int64) (account.ProviderCheck, bool, error) {
+	return call2(ctx, d.s.View, func(tx account.Tx) (account.ProviderCheck, bool, error) {
+		return tx.ProviderCheckByUserID(ctx, userID)
+	})
+}
+
+func (d direct) SetProviderCheck(ctx context.Context, rec account.ProviderCheck) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SetProviderCheck(ctx, rec) })
+}
+
+func (d direct) SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error) {
+	return call2(ctx, d.s.View, func(tx account.Tx) (int, time.Time, error) { return tx.SilentProviderChecks(ctx, asked, silent) })
+}
+
+func (d direct) DeleteProviderCheck(ctx context.Context, userID int64) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteProviderCheck(ctx, userID) })
+}
+
 func (d direct) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
 	return call2(ctx, d.s.View, func(tx account.Tx) (account.SSOMode, bool, error) { return tx.SSOMode(ctx) })
 }

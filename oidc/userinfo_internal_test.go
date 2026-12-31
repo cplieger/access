@@ -26,7 +26,7 @@ func TestUserInfoNeedsABearerToken(t *testing.T) {
 	p := &Provider{userInfo: srv.URL, cfg: Config{HTTPClient: srv.Client()}}
 	try := func(p *Provider, token *oauth2.Token) ([]string, error) {
 		c := wiring.OIDCClaims{Identity: access.OIDCIdentity{Subject: "kim"}, Strings: map[string][]string{}}
-		err := p.complement(t.Context(), token, nil, []string{"groups"}, &c)
+		_, err := p.complement(t.Context(), token, nil, []string{"groups"}, &c)
 		return c.Strings["groups"], err
 	}
 	for name, token := range map[string]*oauth2.Token{"dpop": {AccessToken: "t", TokenType: "DPoP"}, "none": {TokenType: "Bearer"}} {

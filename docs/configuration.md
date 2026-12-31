@@ -149,9 +149,9 @@ The cookie methods are `CookieName()`, `SetCookie(w, value, maxAge)`, `ReadCooki
 
 `Validate` refuses a `Name` that `http.Cookie.Valid` refuses or that is longer than 64 bytes, and a `SameSite` other than unset (which means Lax), Lax or Strict. It refuses a `Name` that starts with `__Secure-`, `__Host-` or `__Http-` in any letter case, because the prefix is added for you. Browsers also drop a cookie whose name and value together pass 4096 bytes; `Validate` never sees the value, so keep the name short.
 
-access sets the session cookie and four companion cookies derived from it: `__Host-<Name>_device` for the [known browser](#known-browsers), `__Host-<Name>_oidc` and `__Host-<Name>_oidc_pending` for a single sign-on flow and its pending identity, and `__Host-<Name>_setup` for the authenticator app a browser is setting up ([Enrolling from a session](totp.md#enrolling-from-a-session)). `Names()` returns all five exact names, the session cookie's first. A listener that must see none of them, such as a plain listener beside the app's HTTPS port, takes the cookie names it refuses from `Names()`, so a companion added in a later release is refused there with no change of yours.
+access sets the session cookie and five companion cookies derived from it: `__Host-<Name>_device` for the [known browser](#known-browsers), `__Host-<Name>_oidc` and `__Host-<Name>_oidc_pending` for a single sign-on flow and its pending identity, `__Host-<Name>_oidc_hint` for what the provider wants otherwise at a browser's next sign-in ([Asking whether somebody is still there](oidc.md#asking-whether-somebody-is-still-there)), and `__Host-<Name>_setup` for the authenticator app a browser is setting up ([Enrolling from a session](totp.md#enrolling-from-a-session)). `Names()` returns all six exact names, the session cookie's first. A listener that must see none of them, such as a plain listener beside the app's HTTPS port, takes the cookie names it refuses from `Names()`, so a companion added in a later release is refused there with no change of yours.
 
-`Derive(suffix, sameSite)` returns the configuration of the companion cookie named `<Name>_<suffix>`. The suffix must be one of the companions access sets, `device`, `oidc`, `oidc_pending` or `setup`, and `sameSite` must be unset (Lax), Lax or Strict. Any other value panics.
+`Derive(suffix, sameSite)` returns the configuration of the companion cookie named `<Name>_<suffix>`. The suffix must be one of the companions access sets, `device`, `oidc`, `oidc_pending`, `oidc_hint` or `setup`, and `sameSite` must be unset (Lax), Lax or Strict. Any other value panics.
 
 ## Password hasher
 
@@ -281,6 +281,7 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | `Scopes` | The requested scopes, which must include `openid` | `openid`, `profile` and `email`, and each scope the provider lists under the name of a claim your `Rules` read, such as `groups` |
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. No call follows a redirect, and `CheckRedirect` is never asked | a client with a 10 s timeout |
 | `FlowSealer` | The `*access.Sealer` for the flow cookie | a new ephemeral sealer per provider |
+| `LastingKeys` | The `*access.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 7 days |
 | `Now` | The clock for the flow cookie, the ID token's time claims and the key set's refresh timing | `time.Now` |
 | `Logger` | The `*slog.Logger` for the key set's warnings. A failed fetch logs its error's Go type as `err_class`, never its text | `slog.Default()` at each call |
 

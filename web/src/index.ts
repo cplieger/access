@@ -190,6 +190,7 @@ export type {
   PasskeySignedInResponse,
   PasskeyStepOutcome,
   SignedInResponse,
+  Away,
   SSOMode,
   SSORequest,
   StateResponse,

@@ -110,6 +110,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `key_retired` | a rotated key's previous secret, once its overlap has ended or the new secret has been used |
 | `key_paused` | a paused API key, or one made by a key that is paused |
 | `account_disabled` | a key or session whose user is missing or disabled |
+| `provider_withdrew` | an API key whose user the single sign-on provider lets in no more, until they sign in through it again |
 | `session_expired` | a session cookie past its limit |
 | `session_unknown` | a session cookie no stored session has |
 | `old_cookie` | a session cookie from before the last change, after the new one was in use: the session ended ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)) |

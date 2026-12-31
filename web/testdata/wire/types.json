@@ -1925,6 +1925,15 @@
         },
         {
           "name": "waiting_approval"
+        },
+        {
+          "name": "away",
+          "values": [
+            "refused",
+            "not_admitted",
+            "unreachable"
+          ],
+          "optional": true
         }
       ],
       "optional": true

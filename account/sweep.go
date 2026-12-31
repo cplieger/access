@@ -17,7 +17,6 @@ import (
 // alone whenever the untrusted allowance is spent, until Shutdown cancels
 // ctx, which keeps New's values for every store call.
 func (s *Service) run(ctx context.Context) {
-	defer close(s.done)
 	t := time.NewTicker(s.interval)
 	defer t.Stop()
 	for {

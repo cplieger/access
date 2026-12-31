@@ -163,6 +163,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	cfg.Scopes = p.scopesFor(req.Claims)
+	hint := hintCookie(&session)
+	opts = append(opts, p.lasting(&cfg, hint.ReadCookie(r))...)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
 	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
@@ -203,7 +205,20 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 	cookie.ClearCookie(w)
 	claims, err := p.complete(r.Context(), &st, cb, needed)
 	if err != nil {
+		if p.refusedScope(cb.Error) || errors.Is(err, errScope) && p.refusedScope(codeInvalidScope) {
+			hint := hintCookie(&session)
+			hint.SetCookie(w, p.hint(hintPlain), int(hintFor/time.Second))
+		}
 		return st.flow, wiring.OIDCClaims{}, err
+	}
+	switch hint := hintCookie(&session); {
+	case claims.Key.Sealed == "":
+	case p.offline && p.hint(hintPlain) == hint.ReadCookie(r):
+		// Asked for without the scope, it ends with the person's stay at the
+		// provider: after 30 minutes at Keycloak, which would look like a no.
+		claims.Key = wiring.OIDCKey{}
+	case p.hint(hintConsent) == hint.ReadCookie(r):
+		hint.ClearCookie(w)
 	}
 	return st.flow, claims, nil
 }
@@ -249,19 +264,9 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if cb.Code == "" {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: no code", access.ErrOIDCExchange)
 	}
-	oc := p.oauth2Config()
-	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
-	// A 307 or 308 would resend the code, verifier and secret
-	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
-	client := discovery.NoRedirect(p.cfg.HTTPClient)
-	watch := &capWatch{next: client.Transport}
-	client.Transport = watch
-	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), cb.Code, oauth2.VerifierOption(st.verifier))
+	tok, inBody, err := p.exchange(ctx, st, cb.Code)
 	if err != nil {
-		if watch.exceeded.Load() {
-			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
-		}
-		return wiring.OIDCClaims{}, exchangeError(err)
+		return wiring.OIDCClaims{}, err
 	}
 	payload, err := p.verifiedPayload(ctx, tok)
 	if err != nil {
@@ -271,10 +276,49 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
-	if err := p.complement(ctx, tok, m, needed, &claims); err != nil {
+	from, err := p.complement(ctx, tok, m, needed, &claims)
+	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
+	claims.Key = p.firstKey(tok, &lastingKey{Subject: claims.Identity.Subject, Nonce: st.nonce, From: from, InBody: inBody})
 	return claims, nil
+}
+
+// errScope is a refusal of a sign-in for its scopes at the token endpoint.
+var errScope = errors.New("oidc: the scopes are refused")
+
+// codeSpent are the error codes of a provider that took the client's name and
+// looked at the code, so that naming the client another way changes nothing.
+var codeSpent = []string{codeInvalidGrant, codeDenied, codeInvalidScope, codeNotAllowed}
+
+// exchange redeems code, naming the client in the header and, where the provider
+// answers an error that may be about that, in the body, as inBody says. x/oauth2
+// tries the second way after any error, which spends the code twice and hides what
+// the first answer said.
+func (p *Provider) exchange(ctx context.Context, st *flowState, code string) (tok *oauth2.Token, inBody bool, err error) {
+	oc := p.oauth2Config()
+	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
+	// A 307 or 308 would resend the code, verifier and secret
+	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
+	client := discovery.NoRedirect(p.cfg.HTTPClient)
+	watch := &capWatch{next: client.Transport}
+	client.Transport = watch
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
+	for _, oc.Endpoint.AuthStyle = range []oauth2.AuthStyle{oauth2.AuthStyleInHeader, oauth2.AuthStyleInParams} {
+		tok, err = oc.Exchange(ctx, code, oauth2.VerifierOption(st.verifier))
+		re, answered := errors.AsType[*oauth2.RetrieveError](err)
+		switch {
+		case err == nil:
+			return tok, oc.Endpoint.AuthStyle == oauth2.AuthStyleInParams, nil
+		case watch.exceeded.Load():
+			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
+		case answered && (re.ErrorCode == codeInvalidScope || re.ErrorCode == codeNotAllowed):
+			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), errScope)
+		case !answered, slices.Contains(codeSpent, re.ErrorCode), re.Response != nil && re.Response.StatusCode >= http.StatusInternalServerError:
+			return nil, false, exchangeError(err)
+		}
+	}
+	return nil, false, exchangeError(err)
 }
 
 // verifiedPayload is the payload of tok's ID token once its signature holds
@@ -307,7 +351,7 @@ func (p *Provider) verifiedPayload(ctx context.Context, tok *oauth2.Token) ([]by
 }
 
 // tokenErrorCodes are RFC 6749 §5.2's error codes.
-var tokenErrorCodes = []string{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+var tokenErrorCodes = []string{codeInvalidRequest, "invalid_client", codeInvalidGrant, codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
 
 // exchangeError is err, x/oauth2's exchange error, as the status and code
 // access.OIDCExchangeError keeps. err itself is dropped: a RetrieveError
@@ -325,7 +369,7 @@ func exchangeError(err error) *access.OIDCExchangeError {
 	case slices.Contains(tokenErrorCodes, re.ErrorCode):
 		e.Code = re.ErrorCode
 	case re.ErrorCode != "":
-		e.Code = "other"
+		e.Code = codeOther
 	}
 	return e
 }
