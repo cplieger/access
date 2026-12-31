@@ -123,7 +123,7 @@ func blob(b []byte) any {
 }
 
 // asJSON writes a list of numbers or texts, for json_each and for reading.
-func asJSON[T int64 | string | access.Method | access.TokenPurpose](list []T) string {
+func asJSON[T int64 | string | access.Method | access.TokenPurpose | access.Maker](list []T) string {
 	b, _ := json.Marshal(list) // numbers and texts always encode
 	return string(b)
 }

@@ -12,6 +12,7 @@ create table access_users(
 	confirmed_at        integer,
 	display_name        text not null,
 	rights              text not null,
+	made_by             text not null,
 	issuer              text,
 	subject             text,
 	oidc_name           text not null,
@@ -48,9 +49,23 @@ create table access_sessions(
 	renewed_at     integer,
 	previous_until integer,
 	renewal        text,
-	previous_renewal text
+	previous_renewal text,
+	browser_id     text not null
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
+
+create table access_browsers(
+	id         text primary key,
+	hash       text not null unique,
+	user_id    integer not null references access_users(id) on delete cascade,
+	user_agent text not null,
+	last_ip    text not null,
+	first_used integer,
+	last_used  integer,
+	generation integer,
+	failures   integer not null
+) strict, without rowid;
+create index access_browsers_user on access_browsers(user_id);
 
 create table access_passkeys(
 	id              integer primary key,
@@ -106,6 +121,7 @@ create table access_tokens(
 	rights        text not null,
 	username      text not null,
 	issued_by_key integer not null,
+	issued_by_user integer not null,
 	created_at    integer,
 	expires_at    integer
 ) strict, without rowid;
@@ -146,24 +162,14 @@ insert into access_settings(id) values(1);
 create table access_failures(
 	name       text not null,
 	method     text not null,
-	trusted    integer not null,
 	count      integer not null,
 	revision   integer not null,
 	locked     integer not null,
 	unreported integer not null,
 	locked_at  integer,
-	primary key(name, method, trusted)
+	primary key(name, method)
 ) strict, without rowid;
 create index access_failures_unreported on access_failures(name) where unreported;
-
-create table access_attributions(
-	id      integer primary key autoincrement,
-	user_id integer not null references access_users(id) on delete cascade,
-	action  text not null,
-	lineage text not null,
-	at      integer
-) strict;
-create index access_attributions_user on access_attributions(user_id);
 
 create table access_log(
 	seq               integer primary key,
@@ -173,6 +179,9 @@ create table access_log(
 	actor_label       text not null,
 	actor_user_agent  text not null,
 	actor_key_suffix  text not null,
+	actor_username    text not null,
+	username          text not null,
+	former_name       text not null,
 	detail            text not null,
 	kind              text not null,
 	event_at          integer,
@@ -189,9 +198,11 @@ create table access_log(
 	passkey_id        integer not null,
 	sso_mode          integer not null,
 	previous_sso_mode integer not null,
-	trusted           integer not null
+	browser_id        text not null,
+	new_browser       integer not null
 ) strict;
 create index access_log_class on access_log(class, seq);
+create index access_log_user on access_log(user_id, seq);
 
 create table access_log_head(
 	id      integer primary key check(id = 1),
@@ -210,17 +221,17 @@ create table access_log_classes(
 // Part is the tables of access, to be named before the app's own part.
 //
 // A backup holds who there is: number, address, display name, rights, switched on or
-// off, the number and the name at the login service, and which accounts they
-// are ([account.LogHead]). It holds no password, second factor, passkey, key,
-// sign-in or log entry.
+// off, who made or invited them, the number and the name at the login service, and
+// which accounts they are ([account.LogHead]). It holds no password, second factor, passkey, key,
+// sign-in, known browser or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
 		Steps: []sqlitestore.Step{{SQL: step1}},
 		NoBackup: []string{
-			"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
+			"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
 			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_failures",
-			"access_attributions", "access_log", "access_log_classes",
+			"access_log", "access_log_classes",
 		},
 		Secret: []string{
 			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",
