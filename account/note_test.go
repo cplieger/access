@@ -69,6 +69,30 @@ func TestAPersonHearsOfAChange(t *testing.T) {
 	w.requireNote(t, "an admin turned the account off", account.EventUserDisabled, account.ByAdmin)
 }
 
+// TestAPersonHearsOfTheirRecoveryCode: NIST SP 800-63B-4 sec. 4.6 asks for a note after a
+// recovery and with a new recovery code.
+func TestAPersonHearsOfTheirRecoveryCode(t *testing.T) {
+	t.Parallel()
+	w, p := newNoteWorld(t)
+	secret := sealTOTP(t, w.mem, w.sealer, w.alice)
+	storeKnownRecoveryCode(t, w.sfFixture, w.alice)
+	code, err := w.svc.RegenerateRecoveryCode(t.Context(), localClient, p, account.ProofCode(codeAt(secret, w.now())))
+	if err != nil {
+		t.Fatalf("RegenerateRecoveryCode: %v", err)
+	}
+	w.requireNote(t, "a new recovery code", account.EventRecoveryCodeReplaced, account.BySelf)
+
+	out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, again(t, w.sfFixture, localClient), code.Reveal())
+	next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
+	if got := w.notes(t); len(got) != 0 {
+		t.Fatalf("a recovery that may still be abandoned sent %+v", got)
+	}
+	if _, _, err := pendingEnrolTOTP(t, w.sfFixture, localClient, next); err != nil {
+		t.Fatalf("PendingTOTPFinish: %v", err)
+	}
+	w.requireNote(t, "a recovery", account.EventRecoveryCodeUsed, account.BySelf)
+}
+
 // TestANewAddress is told to the one before, whoever changed it (ASVS 5.0 V6.3.7), and
 // to nobody where that one was never confirmed.
 func TestANewAddress(t *testing.T) {
