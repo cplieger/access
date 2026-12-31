@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An invited person may choose a passkey alone
+
+1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and advise a second passkey. Whoever loses the only one is helped on the server, by a temporary password that also resets the second factor.
+2. **Two routes more:** `authInviteAcceptPasskeyBegin` and `authInviteAcceptPasskeyFinish`. If your app does not want this way, leave both out with `Handler.Without` and do not offer the choice. In `accesswire` put them into `Mount` or `Skip`, or your app stops at the start.
+3. **`Rules.MethodUsable` is asked about the new account,** at an invitation's passkey and now at a sign-up with a passkey too. Where it refuses, both answer `auth_passkeys_unavailable` and create nobody.
+
 ## A used temporary password ends the sessions since its issue
 
 Setting the new credential with a temporary password now ends every session of the account. The issue already ended those before it, and a passkey or single sign-on can have made one since. Your app changes nothing. When there was one, the security log has a `user_sessions_revoked`, by the person, before the entry of the new credential. Passkeys, a linked account, API keys and invites from that time stay ([Using it](totp.md#using-it)).

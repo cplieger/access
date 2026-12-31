@@ -97,17 +97,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	user := s.newAccount(username, s.orderRights(r.RegistrationRights))
-	now := s.now()
-	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	id, err := s.pending.put(purposeRegistration, pending{user: user, ceremony: ceremony}, now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	return PendingCeremony{ID: id, Options: options}, nil
+	return s.beginNewcomersPasskey(ctx, r, &set, c, purposeRegistration, pending{user: s.newAccount(username, s.orderRights(r.RegistrationRights))})
 }
 
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
@@ -130,25 +120,15 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method:      access.MethodPasskey,
 		multiFactor: true,
-		prepare: func(*ratelimit.Reservation) error {
-			var on bool
-			if set, on = r.passkeyOps(); !on {
-				return ErrPasskeysUnavailable
-			}
-			now := s.now()
-			var ok bool
-			if entry, ok = s.pending.take(ceremonyID, purposeRegistration, now); !ok {
-				return access.ErrCeremonyInvalid
-			}
-			var verifyErr error
-			cred, verifyErr = set.FinishRegistration(&entry.user, entry.ceremony, body, now)
-			return verifyErr
+		prepare: func(*ratelimit.Reservation) (err error) {
+			set, entry, cred, err = s.newcomersPasskey(r, purposeRegistration, ceremonyID, body)
+			return err
 		},
 		in: func(tx Tx) (*access.User, error) {
 			now := s.now()
 			user := entry.user
 			user.CreatedAt, user.UpdatedAt = now, now
-			if admitErr := s.admitRegistrantIn(ctx, tx, r, &user); admitErr != nil {
+			if _, admitErr := passkeyHolderIn(ctx, tx, r.Rules, set.ID, &user, s.admitRegistrantIn(ctx, tx, r, &user)); admitErr != nil {
 				return nil, admitErr
 			}
 			if _, addErr := s.addPasskey(ctx, tx, &set, &user, &cred); addErr != nil {
@@ -166,6 +146,41 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 		return EnrolmentResult{Waiting: &Waiting{User: out.waiting}}, nil
 	}
 	return EnrolmentResult{SignedIn: out.SignedIn}, nil
+}
+
+// beginNewcomersPasskey starts the passkey ceremony of purpose at c's page origin
+// for v's user, an account its finish creates, and keeps v with it.
+func (s *Service) beginNewcomersPasskey(ctx context.Context, r opRules, set *wiring.PasskeyOps, c Client, purpose pendingPurpose, v pending) (PendingCeremony, error) {
+	if _, err := read(ctx, s, func(tx Tx) (*access.User, error) { return passkeyHolderIn(ctx, tx, r.Rules, set.ID, &v.user, nil) }); err != nil {
+		return PendingCeremony{}, err
+	}
+	now := s.now()
+	options, ceremony, err := set.BeginRegistration(&v.user, nil, pageOrigin(c), now)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
+	v.ceremony = ceremony
+	id, err := s.pending.put(purpose, v, now)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
+	return PendingCeremony{ID: id, Options: options}, nil
+}
+
+// newcomersPasskey takes the ceremonyID of purpose, begun for an account its
+// finish creates, and verifies the attestation body under it.
+func (s *Service) newcomersPasskey(r opRules, purpose pendingPurpose, ceremonyID string, body io.Reader) (set wiring.PasskeyOps, entry pending, cred access.PasskeyCredential, err error) {
+	set, on := r.passkeyOps()
+	if !on {
+		return set, entry, cred, ErrPasskeysUnavailable
+	}
+	now := s.now()
+	entry, found := s.pending.take(ceremonyID, purpose, now)
+	if !found {
+		return set, entry, cred, access.ErrCeremonyInvalid
+	}
+	cred, err = set.FinishRegistration(&entry.user, entry.ceremony, body, now)
+	return set, entry, cred, err
 }
 
 // registrationBegin is the head of each registration begin: the transport

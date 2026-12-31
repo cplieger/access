@@ -29,6 +29,7 @@ export type {
   StepUpResult,
 } from "./stepup.js";
 export {
+  acceptInviteWithPasskey,
   loginSecondPasskey,
   loginSetPasskey,
   pendingPasskey,
@@ -41,6 +42,7 @@ export {
   stepUpWithPasskey,
 } from "./webauthn.js";
 export type {
+  AcceptInviteOutcome,
   DOMExceptionName,
   PasskeyProofOutcome,
   PromptOptions,

@@ -177,6 +177,32 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	return nil
 }
 
+func serveInviteAcceptPasskeyBegin(h *Handler, c *call) error {
+	req, err := decodeJSON[TokenRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	pc, err := h.acct.AcceptInvitePasskeyBegin(c.r.Context(), c.client, access.NewSecret(req.Token))
+	if err != nil {
+		return err
+	}
+	writeCeremony(c, pc)
+	return nil
+}
+
+func serveInviteAcceptPasskeyFinish(h *Handler, c *call) error {
+	body, err := readCredential(c.w, c.r)
+	if err != nil {
+		return err
+	}
+	out, err := h.acct.AcceptInvitePasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
+	if err != nil {
+		return err
+	}
+	h.signedIn(c, out)
+	return nil
+}
+
 // writeCeremony answers a begun ceremony, its options copied as account
 // marshalled them.
 func writeCeremony(c *call, pc account.PendingCeremony) {

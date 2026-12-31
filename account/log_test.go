@@ -698,7 +698,7 @@ var clientOperations = []string{
 	"SetupWithPassword", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
-	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",
+	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish", "AcceptInvitePasskeyFinish",
 }
 
 func TestLogIP(t *testing.T) {
