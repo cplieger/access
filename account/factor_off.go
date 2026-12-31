@@ -17,8 +17,9 @@ type SecondFactorOff struct {
 	Username string
 }
 
-// SecondFactorOff answers since when Rules.RequireSecondFactor is off, and the sign-ins
-// from outside since then; the zero value while it is on. It is on once the rule has
+// SecondFactorOff answers since when Rules.RequireSecondFactor is off, when somebody first
+// and last signed in from outside since then, and who the last was; the zero value while
+// it is on. It is on once the rule has
 // been applied, which an owner without a way in at home holds back.
 //
 // An address from outside is one that is neither private, shared (100.64.0.0/10),
@@ -40,9 +41,15 @@ func (s *Service) SecondFactorOff(ctx context.Context) (SecondFactorOff, error) 
 	})
 }
 
-// factorSwitchedIn records inside tx that the second-factor rule was applied as on.
-func (s *Service) factorSwitchedIn(ctx context.Context, tx Tx, on bool) error {
-	var f FactorOff
+// factorAppliedIn holds the stored FactorOff inside tx to the second-factor rule as it is
+// applied now, on or off. It looks at each apply and not at a change of the rule alone: a
+// store may have its policy from a time when it had no such record.
+func (s *Service) factorAppliedIn(ctx context.Context, tx Tx, on bool) error {
+	f, err := tx.FactorOff(ctx)
+	if err != nil || f.Since.IsZero() == on {
+		return err
+	}
+	f = FactorOff{}
 	if !on {
 		f.Since = s.stamp()
 	}

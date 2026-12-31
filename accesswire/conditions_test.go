@@ -129,8 +129,9 @@ func TestConditionsOfASecondFactorThatIsOff(t *testing.T) {
 	if err := f.store.CreateUser(t.Context(), u); err != nil {
 		t.Fatal(err)
 	}
-	first := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
-	off := account.FactorOff{Since: first.Add(-time.Hour), First: first, Last: first.Add(48 * time.Hour), UserID: u.ID}
+	const day = 24 * time.Hour
+	first := time.Now().UTC().Truncate(time.Second).Add(-60 * day)
+	off := account.FactorOff{Since: first.Add(-time.Hour), First: first, Last: first.Add(31 * day), UserID: u.ID}
 	if err := f.store.SetFactorOff(t.Context(), off); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +148,13 @@ func TestConditionsOfASecondFactorThatIsOff(t *testing.T) {
 	last, _ := got[1].Facts.Instant("last_at")
 	if got[0].Code != "second_factor_off" || !got[0].Since.Equal(off.Since) || got[1].Code != "second_factor_off_outside" || !got[1].Since.Equal(first) || who != "alice@home" || !last.Equal(off.Last) {
 		t.Errorf("Conditions = %+v, want the warning and the problem that names alice", got)
+	}
+	off.Last = first.Add(30 * day)
+	if err := f.store.SetFactorOff(t.Context(), off); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accesswire.Conditions(t.Context(), f.accounts); err != nil || len(got) != 1 || got[0].Code != "second_factor_off" {
+		t.Errorf("Conditions 30 days after the last one = %+v, %v; want the warning alone", got, err)
 	}
 	if err := f.store.SetFactorOff(t.Context(), account.FactorOff{}); err != nil {
 		t.Fatal(err)

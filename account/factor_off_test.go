@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -64,6 +65,44 @@ func TestSecondFactorOff(t *testing.T) {
 		tick()
 		if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || !got.Since.After(last) || !got.First.IsZero() || got.UserID != 0 {
 			t.Errorf("off once more: %+v, %v; want it to begin anew", got, err)
+		}
+	})
+}
+
+// A store that had its policy before it had this record says it from the next start on.
+func TestSecondFactorOffOfAStoreFromBefore(t *testing.T) {
+	t.Parallel()
+	store := newFaultStore()
+	if err := accesstest.Direct(store).SetSessionPolicy(t.Context(), account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 7 * 24 * time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	f := newSF(t, account.Rules{}, pwOptions{store: store, limiter: manyTries})
+	if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || got.Since.IsZero() {
+		t.Errorf("SecondFactorOff = %+v, %v; want it off since the start", got, err)
+	}
+}
+
+// An owner without a way in at home holds the rule back, and so the warning stays.
+func TestSecondFactorOffWhileTheRuleWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newSF(t, secondFactorRule(false), pwOptions{limiter: manyTries, edit: withInterval})
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword)
+		if _, err := f.login(t.Context(), from("203.0.113.9"), "root@home", goodPassword); err != nil {
+			t.Fatalf("sign-in = %v", err)
+		}
+		before, err := f.svc.SecondFactorOff(t.Context())
+		if err != nil || before.UserID != root.u.ID {
+			t.Fatalf("SecondFactorOff = %+v, %v; want root from outside", before, err)
+		}
+		f.set(secondFactorRule(true))
+		tick()
+		if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || got != before {
+			t.Errorf("while the rule waits: %+v, %v; want %+v", got, err, before)
+		}
+		sealTOTP(t, f.mem, f.sealer, root.u)
+		tick()
+		if got, err := f.svc.SecondFactorOff(t.Context()); err != nil || !got.Since.IsZero() {
+			t.Errorf("once it is applied: %+v, %v; want nothing", got, err)
 		}
 	})
 }
