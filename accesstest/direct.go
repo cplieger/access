@@ -358,6 +358,14 @@ func (d direct) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) e
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SetSessionPolicy(ctx, p) })
 }
 
+func (d direct) FactorOff(ctx context.Context) (account.FactorOff, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) (account.FactorOff, error) { return tx.FactorOff(ctx) })
+}
+
+func (d direct) SetFactorOff(ctx context.Context, f account.FactorOff) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SetFactorOff(ctx, f) })
+}
+
 func (d direct) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	return call2(ctx, d.s.View, func(tx account.Tx) (account.FailureCount, bool, error) { return tx.AuthFailure(ctx, ref) })
 }

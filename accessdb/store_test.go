@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/storetest"
 )
@@ -73,21 +74,10 @@ func TestQueries(t *testing.T) {
 func TestSealed(t *testing.T) {
 	s, _ := newStoreB(t).(*accessdb.Store)
 	v, _ := opened.Load(s)
-	db, err := v.(place).set.DB("app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := func(n int64) {
+	want := func(n int) {
 		t.Helper()
-		err := db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-			got, err := accessdb.Sealed(ctx, tx)
-			if err == nil && got != n {
-				t.Errorf("Sealed = %d, want %d", got, n)
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
+		if k, err := v.(place).set.CheckKey(t.Context(), new(sealed.Sealer)); err != nil || k.Sealed != n {
+			t.Errorf("CheckKey = %+v, %v; want %d sealed", k, err, n)
 		}
 	}
 	want(0)

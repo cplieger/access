@@ -110,6 +110,7 @@ type state struct {
 	failures   map[account.FailureRef]account.FailureCount
 	log        map[account.LogClass]classLog
 	policy     account.SessionPolicy
+	factorOff  account.FactorOff
 	ssoMode    account.SSOMode
 	ssoSet     bool
 	policySet  bool
@@ -1055,6 +1056,13 @@ func (t *memTx) SessionPolicy(context.Context) (account.SessionPolicy, bool, err
 
 func (t *memTx) SetSessionPolicy(_ context.Context, p account.SessionPolicy) error {
 	t.s.policy, t.s.policySet = p, true
+	return nil
+}
+
+func (t *memTx) FactorOff(context.Context) (account.FactorOff, error) { return t.s.factorOff, nil }
+
+func (t *memTx) SetFactorOff(_ context.Context, f account.FactorOff) error {
+	t.s.factorOff = f
 	return nil
 }
 
