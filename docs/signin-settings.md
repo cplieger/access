@@ -126,3 +126,12 @@ All of these settings belong to the installation. A backup that is restored, or 
 ## When the settings cannot be read
 
 Nobody can sign in then, and nobody is signed out: the times that were read last stay in force. The set reads again every second and logs each attempt that fails, with the kind of error alone.
+
+**When one value cannot be read, the others still count.** It takes an edit by hand, or a later version of your app that wrote the file. `invalid` in the answer of the section names the field, and a save that changes it puts it right. Until then your app goes by this:
+
+| What cannot be read | What counts |
+| --- | --- |
+| `second_factor`, `owner_passwords_only` | On, also where `value` says `false`. An owner without an authenticator app comes back with [a temporary password](server-commands.md) |
+| The address | None. Passkeys, single sign-on and links in mails stop, as in an app that has no address yet, until an owner saves one or [`set-address`](server-commands.md) does |
+| Another name | It is left out, and the rest of the list counts |
+| A time out of its range | 7 days for a trusted device, 30 minutes for any other |

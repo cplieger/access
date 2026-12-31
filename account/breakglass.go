@@ -32,7 +32,7 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if err != nil {
 		return false, err
 	}
-	if !s.totpOn(r) {
+	if !totpOn(r) || s.totpUnwired && r.RequireSecondFactor {
 		return !r.RequireSecondFactor, nil
 	}
 	if !r.RequireSecondFactor {
@@ -67,7 +67,7 @@ func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *acce
 // factor: by a TOTP record whose codes can match there (totpAnswerable) while
 // TOTP is on, or by a recovery code that is not locked there.
 func (s *Service) factorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (in browsers, err error) {
-	if s.totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
+	if totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
 		if in, err = s.totpAnswerable(ctx, tx, u); err != nil || in == anyBrowser {
 			return in, err
 		}
@@ -221,7 +221,7 @@ const (
 // from cur turns RequireSecondFactor on.
 func (s *Service) noPathField(cur, next opRules) string {
 	switch {
-	case !next.RequireSecondFactor || s.totpOn(next):
+	case !next.RequireSecondFactor || totpOn(next) && !s.totpUnwired:
 		return ""
 	case next.DisableTOTP && breakGlassField(&cur.Rules, &next.Rules) != fieldRequireSecondFactor:
 		return fieldDisableTOTP

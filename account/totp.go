@@ -48,7 +48,7 @@ func (s *Service) BeginTOTP(ctx context.Context, c Client, p access.Principal) (
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
-	if !s.totpOn(r) {
+	if !s.totpNew(r) {
 		return TOTPEnrolment{}, ErrTOTPDisabled
 	}
 	u, err := s.ownUser(ctx, p)
@@ -87,7 +87,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Enrolled{}, err
 	}
-	if !s.totpOn(r) {
+	if !s.totpNew(r) {
 		return Enrolled{}, ErrTOTPDisabled
 	}
 	u, e, err := s.enrolmentOf(ctx, p, in)
@@ -254,7 +254,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	}); guardErr != nil {
 		return guardErr
 	}
-	usable := s.totpOn(r)
+	usable := totpOn(r)
 	pr, err := s.totpRemovalProof(ctx, r, c, p, u, rm.Proof, usable)
 	if err != nil {
 		return err
@@ -291,11 +291,11 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.
 	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
 		return guardErr
 	}
-	if !usable && s.totpOn(r) {
+	if !usable && totpOn(r) {
 		return refuse(ErrSecondFactorProofRequired) // usable since the pre-check, which took no proof
 	}
 	if usable {
-		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
+		if guardErr := guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
 			return guardErr
 		}
 		if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
@@ -318,7 +318,7 @@ func (s *Service) totpRemovalProof(ctx context.Context, r opRules, c Client, p a
 	if !usable {
 		return proven{}, s.recentAuth(r, p)
 	}
-	if err := s.view(ctx, func(tx Tx) error { return s.guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
+	if err := s.view(ctx, func(tx Tx) error { return guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
 		return proven{}, err
 	}
 	return s.verifyProof(ctx, r, c, p, u, proof)
@@ -411,7 +411,7 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 // (code_invalid) not locked for c's browser (method_locked). It answers a
 // refusal or a store error.
 func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
-	if !s.totpOn(r) {
+	if !totpOn(r) {
 		return refuse(ErrTOTPDisabled)
 	}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
@@ -421,6 +421,8 @@ func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u 
 	switch {
 	case err != nil:
 		return err
+	case !found && s.totpUnwired:
+		return refuse(ErrTOTPDisabled)
 	case !found:
 		return refuse(&CodeError{Reason: ReasonCodeInvalid})
 	}
@@ -443,13 +445,13 @@ const (
 // opens is left as is, one no key opens is logged at ERROR and counted in
 // unopenable, and one deleted meanwhile is skipped; none is counted twice.
 // It returns at the first store error with the counts so far, so a nil
-// error means the walk reached the last record. TOTP unwired is
+// error means the walk reached the last record. TOTP unwired, or its key Away, is
 // ErrTOTPDisabled.
 func (s *Service) ResealTOTP(ctx context.Context) (resealed, unopenable int, err error) {
 	if _, err := s.begin(); err != nil {
 		return 0, 0, err
 	}
-	if s.totp.Sealer == nil {
+	if s.totp.Away {
 		return 0, 0, ErrTOTPDisabled
 	}
 	var after int64

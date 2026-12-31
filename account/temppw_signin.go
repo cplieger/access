@@ -97,7 +97,11 @@ func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *acces
 	if slices.Contains(methods, access.MethodPasskey) {
 		return false, nil
 	}
-	in, err := s.factorIn(ctx, tx, r, u, nil)
+	var gone []access.Method
+	if !slices.Contains(methods, access.MethodRecoveryCode) {
+		gone = append(gone, access.MethodRecoveryCode)
+	}
+	in, err := s.factorIn(ctx, tx, r, u, gone)
 	return in&b == 0, err
 }
 
@@ -125,14 +129,18 @@ func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access
 
 // keptFactorStuckIn reports whether u's sign-in with a temporary password
 // asks for a second factor that u can never pass: an authenticator app and a
-// recovery code each absent, locked in both trust contexts or unreadable, and
-// no usable passkey.
+// recovery code each absent, locked in both trust contexts or unreadable, or a
+// recovery code with no second factor to set up after it, and no usable passkey.
 func (s *Service) keptFactorStuckIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 	if err != nil || n > 0 {
 		return false, err
 	}
-	in, err := s.temporaryFactorIn(ctx, tx, r, u, nil)
+	var gone []access.Method
+	if !s.canEnrol(ctx, tx, r, u) {
+		gone = append(gone, access.MethodRecoveryCode)
+	}
+	in, err := s.temporaryFactorIn(ctx, tx, r, u, gone)
 	return in == 0, err
 }
 
@@ -154,7 +162,7 @@ func (s *Service) temporaryWalks(ctx context.Context, tx Tx, r opRules, u *acces
 func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (browsers, error) {
 	asked := false
 	if !slices.Contains(gone, access.MethodTOTP) {
-		held, err := s.usableTOTP(ctx, tx, r, u)
+		held, err := usableTOTP(ctx, tx, r, u)
 		if err != nil {
 			return 0, err
 		}

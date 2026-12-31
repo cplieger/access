@@ -98,7 +98,7 @@ func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if u.PasswordHash.IsZero() {
 		return access.Secret{}, nil
 	}
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !held {
 		return access.Secret{}, err
 	}

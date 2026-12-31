@@ -6,7 +6,7 @@ A second factor is a passkey, or a time-based one-time password from an authenti
 
 ## Setting up TOTP
 
-TOTP is optional. Set `account.Config.TOTP` to wire it, and leave it zero to offer no authenticator apps:
+TOTP is optional. Set `account.Config.TOTP` to wire it, and leave it zero to offer no authenticator apps. Whoever has one stored is asked for it all the same, since an app may have lost only its key ([When the key file is gone](#when-the-key-file-is-gone)):
 
 ```go
 totpSealer, err := access.NewSealer(loadKey("totp.key")) // its own persisted key, shared with no other Sealer
@@ -17,7 +17,7 @@ cfg.TOTP = account.TOTPConfig{Sealer: totpSealer, Issuer: "My App"}
 ```
 
 - `Sealer` seals each user's TOTP secret before your store sees it. Keep its key ring for the life of your store, because a secret no key opens cannot check a code.
-- `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set.
+- `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set, unless `Away` takes the place of the sealer.
 - `Rules.DisableTOTP` turns enrolment and the code step off at run time. A stored record is kept and counts as absent until the switch is off again.
 
 The `totp` package does the arithmetic on Go's standard library. A code is six digits from HMAC-SHA-1 over a 30-second step, and a 20-byte secret is drawn for each enrolment. A code from the step before or after the current one is accepted, as RFC 6238 allows for the time a code is on its way ([section 5.2](https://www.rfc-editor.org/rfc/rfc6238#section-5.2)) and for a clock that drifts ([section 6](https://www.rfc-editor.org/rfc/rfc6238#section-6)), so one code works for up to 90 seconds. OWASP ASVS 6.5.5 asks for 30; [rule 1.16](app-security-standard.md#where-this-standard-departs-from-a-published-one) says why access stays with the RFC. Each accepted code moves the record's `LastStep`, so the same code, or an older one, never works twice.
@@ -38,7 +38,7 @@ The Account screen enrols an authenticator app in two calls, because the person 
 
 Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure request and a password on the account. A user with no password gets `ErrPasswordRequired`, answered 403 `auth_forbidden` with reason `totp_needs_password`, because the code is the second factor of a password sign-in. Replacing an existing authenticator app also needs a current code of the old one, sent as `current_code`.
 
-`RemoveTOTP` (`authTOTPRemove`) needs a proof of a current second factor: a code, or a passkey assertion. A user cannot remove their last usable second factor while `RequireSecondFactor` is on. A record that is dormant, because TOTP is unwired or turned off, is removed under recent auth alone. `MethodsView.totp` tells the screen whether the record is `usable` and `removable`. The screen can offer to remove and end all other sessions: `account.Removal.EndOtherSessions` (`end_other_sessions` in the body, `{ endOtherSessions: true }` in the client) ends every other session of the user in the removal's own write, so either both happen or neither does, and the session that removed it stays signed in.
+`RemoveTOTP` (`authTOTPRemove`) needs a proof of a current second factor: a code, or a passkey assertion. A user cannot remove their last usable second factor while `RequireSecondFactor` is on. A record that is dormant, because TOTP is turned off, is removed under recent auth alone. `MethodsView.totp` tells the screen whether the record is `usable` and `removable`. The screen can offer to remove and end all other sessions: `account.Removal.EndOtherSessions` (`end_other_sessions` in the body, `{ endOtherSessions: true }` in the client) ends every other session of the user in the removal's own write, so either both happen or neither does, and the session that removed it stays signed in.
 
 A user whose password sign-in asks for a second factor steps up with a code or a passkey, or with the password and a code together, never with the password alone. `StepUpCode` (`authStepUpCode`) takes a code, and `MethodsView.step_up` lists every method the request's client may step up with, by each step-up start's own admission, so the password only while no second factor is held and a code only while its record is unlocked for that device. A code is one factor, so its step-up sets the session's `StepUpTime` and keeps its `AuthTime`: it renews a recent sign-in and is never a full sign-in. Creating or rotating a key, applying a single sign-on mode, `CheckSecondFactorReady` and every app action guarded by `RequireRecentFullAuth` answer such a session `auth_recent_auth_required` with the reason `full_sign_in` once its last full sign-in is no longer recent, and `withStepUp` then offers a passkey, single sign-on, the password where it is enough, or the password and a code, never the code alone.
 
@@ -158,13 +158,21 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. Give `Config.TOTP` and `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer` for that time. Never leave one of the two out. Without `Config.TOTP` a password alone would let people in, and without `LastingKeys` the API keys of people whom the login service has let go would work again.
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer`:
+
+```go
+TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
+```
+
+Leave neither out. Without `LastingKeys` the API keys of people whom the login service has let go would work again. An empty `Config.TOTP` does not let whoever has an authenticator app in by the password alone either, but access then takes authenticator apps for something your app does not offer. Under `RequireSecondFactor` it refuses to start when passkeys are not wired, and logs that no owner has a way in when they are.
 
 **Until the key is back:**
 
 - Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
-- Whoever has an authenticator app signs in with a passkey, or with the password and their recovery code. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
-- A sign-in with the recovery code ends with a new authenticator app or a passkey, and gives the old app up for good. A new app that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
+- Whoever has an authenticator app signs in with a passkey. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
+- Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can be set up after it, and that gives the old app up for good. Unless your app requires a second factor, the password alone then opens the account until the person sets up a new app. So wait if the file may come back.
+- An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
+- A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
 - `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
