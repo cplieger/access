@@ -212,7 +212,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
 - Roles, groups of rights and rights on single objects. A user and a key have a flat list of rights your app names, and `Principal.May` answers for one of them.
 - Encrypting or signing the session cookie, because it holds only a random token.
-- SMS and email codes, and recovery by an emailed link. The library stores no phone number and sends no mail. A mail address is only the name of an account.
+- A code by SMS or email as a second factor, and a sign-in by an emailed link. The library sends no mail yet. A mail address is only the name of an account.
 
 ## Documentation
 
