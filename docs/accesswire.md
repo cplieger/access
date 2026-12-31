@@ -63,6 +63,21 @@ An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under 
 
 On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Four actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget` and `key_rotate`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those four. Any other caller gets `person_required`.
 
+## A call of the first setup
+
+Before the first owner exists nobody can sign in, and your app may still need a call of its own: the list of the backups, or bringing one back. Give its row `accesswire.SetupAccess()` as its `Access`, and put `accesswire.SetupScheme()` beside `guard.Schemes()` in the table:
+
+```go
+table.Schemes = append(guard.Schemes(), accesswire.SetupScheme())
+```
+
+- The guard admits a request that carries the live setup code in the header `X-Auth-Setup-Token`, as long as nobody has set the app up. The code stays good for the setup itself.
+- It asks for the code at home too, also in an app whose setup needs none there. A backup holds people and what they own.
+- **An app whose setup needs no code at home sets [`account.Locality.Copy`](configuration.md#local-clients),** so that it needs one as soon as there is a backup to find. Without that the first visitor from the home network sets the app up, and then lists and restores the backups as its owner.
+- The refusal is `auth_setup_refused`, a 403, with one of the reasons `setup_complete`, `setup_token_required`, `setup_token_invalid`, `too_many_tries`, `https_required` and `holds_connection`. While the accounts cannot be read it is `accounts_unavailable`, as everywhere. Wrong codes count against the address. A code is good for a day by default. The command `setup-token` prints one ([Commands on the server](server-commands.md)), so your page names that command.
+- Nobody is signed in on such a row: `accesswire.Principal` answers false in its handler. A row takes the setup code alone. With another scheme, a `Scope` or a `RecentAuth` beside it the app stops at its start. The guard decides once, when the call begins, so the row may hold no connection: no stream, no socket, no waiting call.
+- **A restored backup replaces the store, and the code in it.** After the restart the setup asks for a new one, so say on the page, before the person presses the button, that the command has to print it once more. Everybody in the backup is switched off then, and whoever sets the app up with an address from it gets that person's data.
+
 ## What a page that stays open may hear of
 
 A page that stays open is told when one of its lists has changed, and only of lists its reader could load at that moment. `Guard.MayRead` answers that for each row's `Access` at once: the kind of caller, the right and the recent sign-in, by what the accounts and the rules say now. It reads the session or key once, writes no activity and counts nothing. A session or key that has ended is a no for every row but a `Public` one, and not an error. When the accounts cannot be read, or the rules that a recent sign-in needs, the whole call is an error, and the page is told nothing of any list.

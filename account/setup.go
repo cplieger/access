@@ -296,15 +296,16 @@ func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open, owed bool, err e
 
 // tokenOwed reports whether a store nobody has set up asks everybody for a
 // token: it holds the users of a backup, whose rows the owner may get, or its
-// first log entry says that the accounts were reset on the server. A log whose
-// first entry was pruned may have said so.
+// first log entry says that the accounts were reset on the server or came from a
+// backup, which may have brought no user and other data. A log whose first entry
+// was pruned may have said so.
 func tokenOwed(ctx context.Context, tx Tx) (bool, error) {
 	if users, err := holdsUsers(ctx, tx); err != nil || users {
 		return users, err
 	}
 	first, err := tx.ListLog(ctx, LogRange{BeforeSeq: 2, Limit: 1})
 	if err != nil || len(first) == 1 {
-		return len(first) == 1 && first[0].Event.Kind == EventAccountsReset, err
+		return len(first) == 1 && (first[0].Event.Kind == EventAccountsReset || first[0].Event.Kind == EventAccountsRestored), err
 	}
 	head, err := tx.LogHead(ctx)
 	return head.Seq != 0, err

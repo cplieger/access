@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A call of your own can belong to the first setup
+
+Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code that a command on the server prints, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
+
 ## An invited person may choose a passkey alone
 
 1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and advise a second passkey. Whoever loses the only one is helped on the server, by a temporary password that also resets the second factor.

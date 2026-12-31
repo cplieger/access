@@ -341,3 +341,40 @@ func TestPersonReader(t *testing.T) {
 		}
 	}
 }
+
+// TestAdmitSetup: a call of the first setup needs the live token in every app,
+// also where the setup itself needs none, and no such call runs once somebody
+// has set the app up. The token stays good for the setup.
+func TestAdmitSetup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{rules: func() account.Rules {
+		return account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
+	}})
+	tok := setupToken(t, f.svc)
+	plain := localClient
+	plain.Secure = false
+	for name, tc := range map[string]struct {
+		want  error
+		token access.Secret
+		from  account.Client
+	}{
+		"the_live_one": {nil, tok, localClient},
+		"none":         {account.ErrSetupTokenRequired, access.Secret{}, localClient},
+		"another":      {access.ErrTokenInvalid, access.NewSecret("not-the-token"), localClient},
+		"in_clear":     {access.ErrHTTPSRequired, tok, plain},
+	} {
+		if err := f.svc.AdmitSetup(t.Context(), tc.from, tc.token); !errors.Is(err, tc.want) {
+			t.Errorf("%s: AdmitSetup = %v, want %v", name, err, tc.want)
+		}
+	}
+	in := setupIn("owner@home")
+	in.Token = tok
+	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); err != nil {
+		t.Fatalf("setup with the token the calls showed: %v", err)
+	}
+	for _, token := range []access.Secret{tok, {}} {
+		if err := f.svc.AdmitSetup(t.Context(), localClient, token); !errors.Is(err, account.ErrSetupComplete) {
+			t.Errorf("AdmitSetup after the setup = %v, want ErrSetupComplete", err)
+		}
+	}
+}

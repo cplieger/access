@@ -32,6 +32,7 @@ var notOperations = map[string]string{
 	"RequireOwnerIn":          "asks again who saves, through the caller's Tx inside the app's own transaction, asking no Policy (TestRequireOwnerIn)",
 	"RulesImpact":             "counts through the caller's Tx what a save of rules takes, asking no Policy (TestRulesImpact)",
 	"BreakGlass":              "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
+	"AdmitSetup":              "verifies the setup token in a View while nobody has set the app up, spending nothing, taking no Actor and asking no Policy (TestAdmitSetup)",
 	"CheckSetupToken":         "verifies the setup token in a View, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"CheckSetupTokenTx":       "verifies the setup token through the caller's Tx, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"Rights":                  "accessor of Config.Rights, filled in",
