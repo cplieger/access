@@ -2,12 +2,15 @@ package account
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cplieger/access"
 )
 
-// UserBrowsers is Browsers for userID's account, for a principal that lists users
-// (Service.Users); ErrNotFound for nobody.
+// UserBrowsers is where userID is signed in and which browsers their account knows, for
+// a principal that lists users (Service.Users); ErrNotFound for nobody. It is Browsers
+// with one entry more for each browser the account knows no more and somebody is still
+// signed in on, such as after ten wrong passwords there. Those come first.
 func (s *Service) UserBrowsers(ctx context.Context, p access.Principal, userID int64) ([]ListedBrowser, error) {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
@@ -27,14 +30,29 @@ func (s *Service) UserBrowsers(ctx context.Context, p access.Principal, userID i
 	}); err != nil {
 		return nil, err
 	}
-	return s.browsersOf(ctx, p, userID)
+	list, elsewhere, err := s.browsersOf(ctx, p, userID)
+	if err != nil {
+		return nil, err
+	}
+	var gone []ListedBrowser
+	for i := range elsewhere {
+		on := &elsewhere[i]
+		if slices.ContainsFunc(gone, func(b ListedBrowser) bool { return b.ID == on.BrowserID }) {
+			continue
+		}
+		gone = append(gone, ListedBrowser{
+			Browser:  access.Browser{ID: on.BrowserID, UserID: userID, UserAgent: on.UserAgent, LastIP: on.LastIP, FirstUsed: on.CreatedAt, LastUsed: on.LastActivity},
+			SignedIn: true,
+		})
+	}
+	return append(gone, list...), nil
 }
 
 // ForgetUserBrowsers ends where userID is signed in, for an admin who helps somebody
 // after a theft: the sessions on the browser whose ID is id, which the account then
-// knows no more, or with an empty id every session and every browser. Nothing else of
-// theirs ends but a sign-in under way and the temporary passwords they gave, as when
-// they do it themselves.
+// knows no more, or with an empty id every session and every browser. A sign-in under way
+// ends with them, and so does every temporary password they gave, since a thief may have
+// given one. Nothing else of theirs ends.
 //
 // p must be a full session within Rules().RecentAuth whose Policy allows
 // OpForgetBrowsers; only an owner does it to somebody who manages users. A browser the
@@ -59,13 +77,12 @@ func (s *Service) ForgetUserBrowsers(ctx context.Context, p access.Principal, us
 		if inErr != nil {
 			return inErr
 		}
-		var signedIn bool
 		if id == "" {
-			signedIn, inErr = s.forgetAllIn(ctx, tx, j, userID, eventActor(a))
+			inErr = s.forgetAllIn(ctx, tx, j, userID, eventActor(a))
 		} else {
-			signedIn, inErr = s.forgetOneIn(ctx, tx, j, access.BrowserRef{ID: id, UserID: userID}, eventActor(a))
+			inErr = s.forgetOneIn(ctx, tx, j, access.BrowserRef{ID: id, UserID: userID}, eventActor(a))
 		}
-		if inErr != nil || !signedIn {
+		if inErr != nil {
 			return inErr
 		}
 		return endGrantsIn(ctx, tx, target)
@@ -76,34 +93,33 @@ func (s *Service) ForgetUserBrowsers(ctx context.Context, p access.Principal, us
 	return err
 }
 
-// forgetOneIn ends ref's browser and the sessions on it, with their one entry, and
-// reports whether somebody was signed in there.
-func (s *Service) forgetOneIn(ctx context.Context, tx Tx, j *journal, ref access.BrowserRef, actor EventActor) (signedIn bool, err error) {
+// forgetOneIn ends ref's browser and the sessions on it, with their one entry.
+func (s *Service) forgetOneIn(ctx context.Context, tx Tx, j *journal, ref access.BrowserRef, actor EventActor) error {
 	ended, err := forgetIn(ctx, tx, ref)
 	if err != nil {
-		return false, err
+		return err
 	}
 	ids := make([]string, len(ended))
 	for i := range ended {
 		ids[i] = ended[i].ID
 	}
 	j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ids, BrowserID: ref.ID, Actor: actor})
-	return len(s.live(ended)) > 0, nil
+	return nil
 }
 
 // forgetAllIn ends every session and browser of userID's account, each with an entry
-// where there was one, and reports whether there was a session.
-func (s *Service) forgetAllIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) (signedIn bool, err error) {
+// where there was one.
+func (s *Service) forgetAllIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	ids, err := tx.DeleteUserSessions(ctx, userID, "")
 	if err != nil {
-		return false, err
+		return err
 	}
 	known, err := tx.BrowsersByUserID(ctx, userID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if err = dropBrowsersIn(ctx, tx, userID); err != nil {
-		return false, err
+	if err := dropBrowsersIn(ctx, tx, userID); err != nil {
+		return err
 	}
 	if len(ids) > 0 {
 		j.add(Event{Kind: EventUserSessionsRevoked, At: s.now(), UserID: userID, SessionIDs: ids, Actor: actor})
@@ -111,5 +127,5 @@ func (s *Service) forgetAllIn(ctx context.Context, tx Tx, j *journal, userID int
 	if len(known) > 0 {
 		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: userID, Actor: actor})
 	}
-	return len(ids) > 0, nil
+	return nil
 }

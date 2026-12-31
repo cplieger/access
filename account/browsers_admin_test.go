@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -118,6 +119,36 @@ func TestForgetUserBrowsersIsRefused(t *testing.T) {
 }
 
 // Whoever holds the stolen laptop may be waiting at the second step: that sign-in ends
+// with the others, by an admin and by the person themselves.
+func TestASignInUnderWayEndsWithTheOthers(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(t *testing.T, f *sfFixture, u *access.User) error{
+		"by_an_admin": func(t *testing.T, f *sfFixture, u *access.User) error {
+			return f.svc.ForgetUserBrowsers(t.Context(), f.sessionPrincipal(t, mustOwner(t, f.mem, "root@home"), f.now()), u.ID, "")
+		},
+		"by_the_person": func(t *testing.T, f *sfFixture, u *access.User) error {
+			return f.svc.ForgetOtherBrowsers(t.Context(), f.sessionPrincipal(t, u, f.now()))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{limiter: manyTries})
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+			secret := sealTOTP(t, f.mem, f.sealer, u)
+			now := time.Now()
+			f.at.Store(&now)
+			out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
+			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+			if err := end(t, f, u); err != nil {
+				t.Fatalf("ending the others = %v", err)
+			}
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); !errors.Is(err, access.ErrTokenInvalid) {
+				t.Errorf("the second step after it = %v, want ErrTokenInvalid", err)
+			}
+		})
+	}
+}
+
 // with the others.
 func TestForgetUserBrowsersEndsASignInUnderWay(t *testing.T) {
 	t.Parallel()
@@ -134,5 +165,54 @@ func TestForgetUserBrowsersEndsASignInUnderWay(t *testing.T) {
 	}
 	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("the second step after it = %v, want ErrTokenInvalid", err)
+	}
+}
+
+// A thief on the laptop types ten wrong passwords, so the account knows it no more. Their
+// session goes on, so the admin sees it first in the list and ends it.
+func TestUserBrowsersShowsASessionOnABrowserKnownNoMore(t *testing.T) {
+	t.Parallel()
+	w := newBrowsersWorld(t)
+	admin := w.admin(t, time.Now())
+	if err := accesstest.Direct(w.f.mem).DeleteBrowser(t.Context(), access.BrowserRef{ID: w.laptop, UserID: w.alice.ID}); err != nil {
+		t.Fatalf("DeleteBrowser: %v", err)
+	}
+	list, err := w.f.svc.UserBrowsers(t.Context(), admin, w.alice.ID)
+	if err != nil || len(list) != 3 || list[0].ID != w.laptop || !list[0].SignedIn || list[0].LastUsed.IsZero() {
+		t.Fatalf("UserBrowsers = %+v, %v; want the laptop first, signed in", list, err)
+	}
+	if err := w.f.svc.ForgetUserBrowsers(t.Context(), admin, w.alice.ID, w.laptop); err != nil {
+		t.Fatalf("ForgetUserBrowsers = %v", err)
+	}
+	w.requireSessions(t, w.phoneSession)
+	if list, err = w.f.svc.UserBrowsers(t.Context(), admin, w.alice.ID); err != nil || len(list) != 2 {
+		t.Errorf("UserBrowsers after it = %+v, %v; want the two others", list, err)
+	}
+}
+
+// A thief who managed people may have given somebody a temporary password and signed out
+// again: it ends too, with and without a session left.
+func TestForgetUserBrowsersEndsWhatAThiefGave(t *testing.T) {
+	t.Parallel()
+	for name, out := range map[string]bool{"still_signed_in": false, "signed_out": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newBrowsersWorld(t)
+			carol := mustUser(t, w.f.mem, "carol@home", adminRights)
+			theirs := w.f.sessionPrincipal(t, carol, time.Now())
+			if out {
+				if err := w.f.svc.RevokeSession(t.Context(), theirs, theirs.SessionID); err != nil {
+					t.Fatalf("RevokeSession = %v", err)
+				}
+			}
+			before := storedUser(t, w.f.mem, carol.ID).GrantGeneration
+			owner := w.f.sessionPrincipal(t, mustOwner(t, w.f.mem, "owner@home"), time.Now())
+			if err := w.f.svc.ForgetUserBrowsers(t.Context(), owner, carol.ID, ""); err != nil {
+				t.Fatalf("ForgetUserBrowsers = %v", err)
+			}
+			if after := storedUser(t, w.f.mem, carol.ID).GrantGeneration; after <= before {
+				t.Errorf("GrantGeneration = %d after %d, want it raised, which ends what carol gave", after, before)
+			}
+		})
 	}
 }

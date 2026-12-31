@@ -28,11 +28,13 @@ func (s *Service) Browsers(ctx context.Context, p access.Principal) ([]ListedBro
 	if _, err := requireSession(p); err != nil {
 		return nil, err
 	}
-	return s.browsersOf(ctx, p, p.User.ID)
+	list, _, err := s.browsersOf(ctx, p, p.User.ID)
+	return list, err
 }
 
-// browsersOf is the browsers userID's account knows, as p sees them.
-func (s *Service) browsersOf(ctx context.Context, p access.Principal, userID int64) ([]ListedBrowser, error) {
+// browsersOf is the browsers userID's account knows, as p sees them, and the live
+// sessions on one it knows no more.
+func (s *Service) browsersOf(ctx context.Context, p access.Principal, userID int64) (list []ListedBrowser, elsewhere []access.Session, err error) {
 	type own struct {
 		browsers []access.Browser
 		sessions []access.Session
@@ -44,7 +46,7 @@ func (s *Service) browsersOf(ctx context.Context, p access.Principal, userID int
 		return o, err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list, sessions := make([]ListedBrowser, 0, len(all.browsers)), s.live(all.sessions)
 	for i := range all.browsers {
@@ -62,7 +64,9 @@ func (s *Service) browsersOf(ctx context.Context, p access.Principal, userID int
 	slices.SortFunc(list, func(a, b ListedBrowser) int {
 		return cmp.Or(b.LastUsed.Compare(a.LastUsed), strings.Compare(a.ID, b.ID))
 	})
-	return list, nil
+	return list, slices.DeleteFunc(sessions, func(on access.Session) bool {
+		return slices.ContainsFunc(list, func(b ListedBrowser) bool { return b.ID == on.BrowserID })
+	}), nil
 }
 
 // ForgetBrowser ends the browser whose ID is id for p's account, and every

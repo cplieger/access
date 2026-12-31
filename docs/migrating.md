@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## An admin ends a sign-in on a stolen laptop
 
-1. **Offer it in your list of people,** for an app with several: `adminUserBrowsers(id)` shows where somebody is signed in, and `adminForgetBrowsers(id, { id: browser })` ends it, or `{}` for all of them. Everything else of the account stays ([Known browsers](configuration.md#known-browsers)).
+1. **Offer it in your list of people,** for an app with several: `adminUserBrowsers(id)` shows where somebody is signed in, and `adminForgetBrowsers(id, { id: browser })` ends it, or `{}` for all of them. Their password, passkeys, authenticator app and API keys stay, and the temporary passwords they gave to others end ([Known browsers](configuration.md#known-browsers)).
 2. **Mount the two routes** `authAdminUserBrowsers` and `authAdminUserBrowsersForget`, or leave them out with `Handler.Without`. With `accesswire` name both rows in `Mount` or `Skip`.
 3. **A `Policy` of your own** is asked `OpForgetBrowsers`. `RightsPolicy` allows it to whoever manages people.
 
