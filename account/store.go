@@ -254,8 +254,8 @@ type SessionPolicyStore interface {
 // to, and the uses from outside the home network since then. access writes it.
 type FactorOff struct {
 	Since time.Time
-	// First and Last are the first and the last use from outside, zero for none, and
-	// UserID is whose the last was.
+	// First and Last are the first and the last use from outside, with never thirty days
+	// between two of them; zero for none. UserID is whose the last was.
 	First, Last time.Time
 	UserID      int64
 }

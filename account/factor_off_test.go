@@ -116,10 +116,11 @@ func TestAUseFromOutside(t *testing.T) {
 		want("just before 30 days without one", first, last, alice.ID)
 		time.Sleep(time.Second)
 		want("30 days after the last one", time.Time{}, time.Time{}, 0)
-		if _, err := f.login(t.Context(), from("203.0.113.9"), "alice@home", goodPassword); err != nil {
+		if in, err = f.login(t.Context(), home, "alice@home", goodPassword); err != nil {
 			t.Fatal(err)
 		}
-		again := time.Now()
+		time.Sleep(time.Minute)
+		again := use("203.0.113.9")
 		want("the next one", again, again, alice.ID)
 	})
 }
@@ -167,7 +168,7 @@ func TestASignInFromOutside(t *testing.T) {
 	t.Parallel()
 	for address, outside := range map[string]bool{
 		"10.0.0.7": false, "172.18.0.1": false, "192.168.178.20": false, "127.0.0.1": false, "169.254.7.7": false, "100.64.0.9": false,
-		"fd12::7": false, "fe80::7": false, "::1": false, "::ffff:192.168.1.7": false,
+		"fd12::7": false, "fe80::7": false, "::1": false, "::ffff:192.168.1.7": false, "0.0.0.0": false, "::": false,
 		"203.0.113.9": true, "100.128.0.1": true, "172.32.0.1": true, "2001:db8::7": true, "::ffff:203.0.113.9": true,
 	} {
 		t.Run(address, func(t *testing.T) {
