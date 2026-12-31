@@ -480,7 +480,7 @@ function signedIn(out: unknown): boolean {
 
 // The fetch instance's decoder contract is to throw on a mismatch, which it turns into a
 // "decode" failure; a wire.ts validator answers undefined instead.
-function decoder<T>(validate: Validator<T>): (v: unknown) => T {
+export function decoder<T>(validate: Validator<T>): (v: unknown) => T {
   return (v) => {
     const out = validate(v);
     if (out === undefined) {
@@ -762,9 +762,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     path: string,
     body?: unknown,
   ): Promise<Settled<MeResponse>> => {
-    const res = await shows(
-      json(method, path, parseMeResponse, body === undefined ? {} : { body }),
-    );
+    const call = json(method, path, parseMeResponse, body === undefined ? {} : { body });
+    // A write is made for the account the page shows already, and its answer may come late.
+    const res = await (method === "GET" ? shows(call) : call);
     if (res.ok) {
       renewal.start();
       presence.start();
