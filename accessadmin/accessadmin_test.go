@@ -37,12 +37,16 @@ type host struct {
 	socket   string
 	logs     *logs
 	address  func(ctx context.Context, to string) (account.RulesImpact, error)
-	open     bool // the accounts are open
+	newKey   func(ctx context.Context) (int64, error) // Config.NewKey
+	open     bool                                     // the accounts are open
 }
 
-func newHost(t *testing.T) *host {
+func newHost(t *testing.T, edit ...func(*host)) *host {
 	t.Helper()
 	h := &host{store: accesstest.Direct(accesstest.NewMemStore()), logs: &logs{}, open: true}
+	for _, f := range edit {
+		f(h)
+	}
 	logger := slog.New(slog.NewTextHandler(h.logs, nil))
 	var err error
 	if h.authn, err = access.New(h.store, access.Config{Logger: logger, Cookie: access.CookieConfig{Name: "accessadmin_session"}}); err != nil {
@@ -76,7 +80,7 @@ func newHost(t *testing.T) *host {
 			return h.accounts
 		}
 		return nil
-	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }}))
+	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }, NewKey: h.newKey}))
 	h.socket = filepath.Join(t.TempDir(), "admin", "s")
 	ln, err := ownersock.Listen(ownersock.Config{Path: h.socket, Logger: logger})
 	if err != nil {
@@ -363,6 +367,34 @@ func TestAnotherAddress(t *testing.T) {
 	}
 	if want := []string{"https://notes.example.org", ""}; !slices.Equal(saved, want) {
 		t.Errorf("saved %q, want %q", saved, want)
+	}
+}
+
+// TestANewKey says what has to be entered again and how people get in, works while the
+// accounts are not open, and makes nothing while the old key is there.
+func TestANewKey(t *testing.T) {
+	t.Parallel()
+	made := 0
+	h := newHost(t, func(h *host) {
+		h.newKey = func(context.Context) (int64, error) {
+			if made++; made > 1 {
+				return 0, accessadmin.ErrKeyThere
+			}
+			return 7, nil
+		}
+	})
+	h.open = false
+	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "enter again on its settings page: 7.") || !strings.Contains(say, "recovery code") {
+		t.Errorf("new-key = %d, %q, %q", code, out, say)
+	}
+	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
+		t.Errorf("new-key with a key there = %d, %q", code, say)
+	}
+	if code, _, say := newHost(t).run(t, "new-key"); code != 1 || !strings.Contains(say, "(no_key_file)") {
+		t.Errorf("new-key of an app with none = %d, %q", code, say)
+	}
+	if code, _, _ := h.run(t, "new-key", "alice@home"); code != 2 {
+		t.Errorf("new-key for somebody = %d, want 2", code)
 	}
 }
 
