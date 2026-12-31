@@ -764,6 +764,7 @@ func TestTheProxiesOfTheApp(t *testing.T) {
 		App: "notes", Title: "Notes", ReadRight: "settings", Landed: reach.Apply,
 		Sections: []settings.Definition{reach.Definition()}, Rows: []settingsapi.Row{reach.Row()},
 	}))
+	_ = set.Breach()
 	adapter, err := set.Adapter(w.accounts)
 	if err != nil {
 		t.Fatal(err)
