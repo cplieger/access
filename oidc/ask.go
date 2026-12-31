@@ -37,8 +37,9 @@ type lastingKey struct {
 	// InBody reports that the provider takes the client's name in the body and not
 	// in the header.
 	InBody bool `json:"b,omitempty"`
-	// Until is when Token ends, as it or the provider states, zero for no end.
-	Until time.Time `json:"u,omitzero"`
+	// Until is when Token ends, as it or the provider states, in Unix seconds, zero
+	// for no end.
+	Until int64 `json:"u,omitempty"`
 }
 
 // stated is where the provider stated a claim, or the person's name under
@@ -160,9 +161,9 @@ func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
 	from, until := timesOf(k.Token)
 	switch {
 	case left > 0:
-		k.Until = p.cfg.Now().Add(left)
+		k.Until = p.cfg.Now().Add(left).Unix()
 	case !until.IsZero():
-		k.Until = until
+		k.Until = until.Unix()
 	}
 	plain, err := json.Marshal(k)
 	if err != nil {
@@ -173,7 +174,11 @@ func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
 		p.log().Warn("access.oidc.key_too_long", "issuer", p.cfg.IssuerURL, "detail", "nobody is asked about with a key that is too long to keep")
 		return wiring.OIDCKey{}
 	}
-	return wiring.OIDCKey{Sealed: value, From: from, Until: k.Until}
+	out := wiring.OIDCKey{Sealed: value, From: from}
+	if k.Until != 0 {
+		out.Until = time.Unix(k.Until, 0)
+	}
+	return out
 }
 
 // timesOf is when a token that is a readable JWT is taken (RFC 7519 §4.1.4,
@@ -215,7 +220,7 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 	out.Outcome = wiring.OIDCNoAnswer // until all of it has been read
 	left, another := statedLeft(tok), tok.RefreshToken != "" && tok.RefreshToken != k.Token
 	if another {
-		k.Token, k.Until = tok.RefreshToken, time.Time{}
+		k.Token, k.Until = tok.RefreshToken, 0
 	}
 	if another || left > 0 || !current { // the last: before the app lets its own key before go
 		if fresh := p.sealKey(&k, left); fresh.Sealed == "" || keep(fresh) != nil {

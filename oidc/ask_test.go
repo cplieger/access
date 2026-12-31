@@ -471,11 +471,12 @@ func TestKeyTimes(t *testing.T) {
 		key, more   string
 		from, until time.Time
 	}{
-		"nothing_to_read":      {key: "opaque"},
-		"rauthy":               {key: jwt(`{"nbf":1893456000,"exp":1893628800}`), from: at(1893456000), until: at(1893628800)},
-		"keycloak_without_end": {key: jwt(`{"exp":0}`)},
-		"a_broken_one":         {key: jwt(`{"nbf":"soon"}`)},
-		"google_says_it":       {key: "opaque", more: `,"refresh_token_expires_in":3600`, until: at(1_700_003_600)},
+		"nothing_to_read":        {key: "opaque"},
+		"rauthy":                 {key: jwt(`{"nbf":1893456000,"exp":1893628800}`), from: at(1893456000), until: at(1893628800)},
+		"keycloak_without_end":   {key: jwt(`{"exp":0}`)},
+		"the_last_year_there_is": {key: jwt(`{"exp":253402300799}`), until: at(253402300799)},
+		"a_broken_one":           {key: jwt(`{"nbf":"soon"}`)},
+		"google_says_it":         {key: "opaque", more: `,"refresh_token_expires_in":3600`, until: at(1_700_003_600)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -23,7 +23,7 @@ sealer := keys.Sealer()
 
 - **One key file is enough** for access and for your app's own secrets. Each value is bound to a purpose, and those of access begin with `access/`, so no value opens in the place of another.
 - **`TOTPConfig.Sealer` and `oidc.Config.LastingKeys` need the key file,** because what they seal lies in your store and has to open after a restart.
-- **`oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal cookies** that live for ten minutes. Leave them nil, and each gets a key of its own that ends with the process. Set them where a sign-in at the provider should survive a restart of your app.
+- **`oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal cookies** that live for ten minutes. Leave them nil, and each gets a key of its own that ends with the process. Where a sign-in at the provider should survive a restart of your app, give them `keys.Sealer().Derive(label)`. The label holds a random value that your app keeps with the accounts and draws anew when older accounts come back, so no cookie from before opens then ([rule 7.5](app-security-standard.md#secrets)).
 - **`access.Hash` seals nothing.** It holds the hash of a secret that nobody can turn back.
 
 [Changing the key](totp.md#changing-the-key) says how a new key takes the place of the old one.
