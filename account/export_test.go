@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -81,7 +82,7 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 
 // HoldTicket takes ticket's step lock, as a running step of that pending
 // sign-in holds it, and answers its release.
-func HoldTicket(ctx context.Context, s *Service, ticket access.Secret) (release func(), err error) {
+func HoldTicket(ctx context.Context, s *Service, ticket masked.Secret) (release func(), err error) {
 	return s.steps.Lock(ctx, ticket.Reveal())
 }
 
@@ -178,7 +179,7 @@ func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member stri
 	if err != nil {
 		t.Fatalf("marshal the pending members: %v", err)
 	}
-	if cookie.Value, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, s.now().Add(pendingLinkLifetime)); err != nil {
+	if cookie.Value, err = s.pendingSealer.SealAtRest(pendingLinkPurpose, payload); err != nil {
 		t.Fatalf("seal the pending members: %v", err)
 	}
 	return cookie
@@ -188,7 +189,7 @@ func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member stri
 // each member as sealed.
 func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
 	t.Helper()
-	payload, err := s.pendingSealer.Open(pendingLinkPurpose, cookie.Value, s.now())
+	payload, _, err := s.pendingSealer.OpenAtRest(pendingLinkPurpose, cookie.Value)
 	if err != nil {
 		t.Fatalf("open the pending cookie: %v", err)
 	}
@@ -337,7 +338,7 @@ func (p PendingCache) PutToken(purpose PendingPurpose, token access.Hash, now ti
 // PutOnTicket stores a ceremony of purpose for user on ticketID's pending
 // sign-in.
 func (p PendingCache) PutOnTicket(ticketID string, purpose PendingPurpose, user access.User, now time.Time) (string, bool) {
-	return p.c.putOnTicket(ticketID, purpose, pending{user: user, ticketID: access.NewSecret(ticketID)}, now)
+	return p.c.putOnTicket(ticketID, purpose, pending{user: user, ticketID: masked.NewSecret(ticketID)}, now)
 }
 
 // Slot is a place held in an owned list.
@@ -427,7 +428,7 @@ type Ticket struct {
 
 // TicketOf returns the live entry ticket names in s's cache, removing
 // nothing.
-func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
+func TicketOf(s *Service, ticket masked.Secret) (Ticket, bool) {
 	s.pending.mu.Lock()
 	defer s.pending.mu.Unlock()
 	e, ok := s.pending.byID[ticket.Reveal()]
@@ -450,7 +451,7 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 func CountedMethods() []access.Method { return countedMethods }
 
 // NewTemporaryPassword draws a temporary password: its shown and canonical forms.
-func NewTemporaryPassword() (access.Secret, string) { return newTemporaryPassword() }
+func NewTemporaryPassword() (masked.Secret, string) { return newTemporaryPassword() }
 
 // TemporaryPasswordFrom is the canonical temporary password of eight random bytes.
 func TemporaryPasswordFrom(random [temporaryPasswordRandomBytes]byte) string {

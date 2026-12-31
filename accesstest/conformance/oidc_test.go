@@ -10,11 +10,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // useIdP starts an identity provider and makes it the one Rules.OIDC
@@ -23,7 +23,7 @@ func (w *world) useIdP(t testing.TB) *accesstest.IdP {
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: "https://idp.example.org"})
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: origin + "/api/auth/oidc/callback", HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {

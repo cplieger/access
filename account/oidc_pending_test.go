@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // TestPendingCookie_RFC6265bis: a not-linked callback on a secure request
@@ -62,15 +64,12 @@ func TestPendingLifetime(t *testing.T) {
 func TestPendingSealer(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	key, err := access.NewSealer(access.GenerateSealerKey())
-	if err != nil {
-		t.Fatalf("NewSealer: %v", err)
-	}
+	key := sealed.New([32]byte{1})
 	// One store across the restarts, as a deployment keeps its store, with
 	// one Service over it at a time.
 	fs := newFaultStore()
 	var live *oidcFixture
-	service := func(sealer *access.Sealer) *oidcFixture {
+	service := func(sealer *sealed.Sealer) *oidcFixture {
 		t.Helper()
 		if live != nil {
 			if err := live.svc.Shutdown(t.Context()); err != nil {
@@ -142,33 +141,23 @@ func TestPendingTooLarge(t *testing.T) {
 			t.Errorf("callback = %v, redirect %q, pending cookie %v, WARN payload %d; want ErrPendingTooLarge, none, none and one WARN", a.err, a.target, a.cookie, a.payload)
 		}
 	}
-	// The value is the unpadded base64url of the nonce, the expiry frame,
-	// the payload and the tag, 40 octets besides the payload.
-	sealed := func(payload int) int { return ((payload+40)*8 + 5) / 6 }
 	small := callback(t, "u")
 	if small.err != nil || small.cookie == nil {
 		t.Fatalf("callback with a short group = %v, pending cookie %v; want the cookie set", small.err, small.cookie)
 	}
-	overhead := len(small.cookie.Value)*6/8 - 40 - 1
+	// The size of the payload with an empty group.
+	overhead := sort.Search(4096, func(n int) bool { return sealed.AtRestLen(n) >= len(small.cookie.Value) }) - 1
 	// groupFor is the group whose cookie's name and value are total octets.
 	groupFor := func(t *testing.T, total int) string {
 		t.Helper()
-		for p := overhead; p <= access.MaxSealPayload; p++ {
-			if len(small.name)+sealed(p) == total {
+		for p := overhead; p <= total; p++ {
+			if len(small.name)+sealed.AtRestLen(p) == total {
 				return strings.Repeat("u", p-overhead)
 			}
 		}
 		t.Fatalf("no payload gives a %d-octet cookie named %q", total, small.name)
 		return ""
 	}
-	t.Run("seal_refuses", func(t *testing.T) {
-		t.Parallel()
-		a := callback(t, strings.Repeat("u", access.MaxSealPayload))
-		refused(t, a)
-		if a.payload <= access.MaxSealPayload {
-			t.Errorf("payload %d, want one past MaxSealPayload", a.payload)
-		}
-	})
 	t.Run("fits_at_4096", func(t *testing.T) {
 		t.Parallel()
 		a := callback(t, groupFor(t, 4096))

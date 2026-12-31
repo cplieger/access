@@ -6,6 +6,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
@@ -117,7 +118,7 @@ func (s *Service) knownBrowser(ctx context.Context, c Client, canonical string) 
 
 // signedInOnIn is the known browser tx holds token for, when its user is enabled
 // and holds canonical.
-func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token access.Secret, canonical string) (signedInOn, error) {
+func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token masked.Secret, canonical string) (signedInOn, error) {
 	b, known, err := s.browserByToken(ctx, tx, token)
 	if err != nil || !known {
 		return signedInOn{}, err
@@ -131,11 +132,11 @@ func (s *Service) signedInOnIn(ctx context.Context, tx Tx, token access.Secret, 
 
 // Credentials is the input of PasswordLogin.
 type Credentials struct {
-	Password access.Secret
+	Password masked.Secret
 	Username string
 	// SolvedTask is what solving SignInTask's task gave, which counts for this try alone; empty
 	// where the sign-in was not asked for one.
-	SolvedTask access.Secret
+	SolvedTask masked.Secret
 }
 
 // PasswordLogin is a password sign-in's step 1. It refuses a plain c and a

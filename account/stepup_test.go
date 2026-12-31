@@ -11,11 +11,12 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // signedInVia stores a full session of u whose AuthMethod is method,
 // signed in now, and returns its principal and token.
-func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method) (access.Principal, access.Secret) {
+func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method) (access.Principal, masked.Secret) {
 	t.Helper()
 	now := time.Now()
 	return f.principalOf(t, &access.Session{
@@ -25,7 +26,7 @@ func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method
 }
 
 func (p *pwFixture) stepUp(ctx context.Context, c account.Client, pr access.Principal, pw string) (account.Issued, error) {
-	return p.svc.StepUpPassword(ctx, c, pr, access.NewSecret(pw), "")
+	return p.svc.StepUpPassword(ctx, c, pr, masked.NewSecret(pw), "")
 }
 
 // failStepUps makes n wrong step-ups of pr from c and requires each to be
@@ -365,7 +366,7 @@ func TestStepUpWithBoth(t *testing.T) {
 	}
 	both := func(t *testing.T, f *sfFixture, pr access.Principal, password, code string) (account.Issued, error) {
 		t.Helper()
-		return f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(password), code)
+		return f.svc.StepUpPassword(t.Context(), localClient, pr, masked.NewSecret(password), code)
 	}
 	t.Run("a_full_step_up", func(t *testing.T) {
 		t.Parallel()
@@ -446,13 +447,13 @@ func TestStepUpWithBothAtTheLimit(t *testing.T) {
 		c.Device = cookie
 		pr := f.sessionPrincipal(t, u, f.now())
 		setTries(t, f.mem, cookie, access.BrowserFailures-2)
-		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, masked.NewSecret(goodPassword), wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want code_invalid", err)
 		}
 		if b := browserOf(t, f.mem, cookie); b == nil || b.Failures != access.BrowserFailures-1 {
 			t.Fatalf("the browser = %+v, want one try more, the code's", b)
 		}
-		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, masked.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
 			t.Errorf("both right with one try left = %v, want it to go through", err)
 		}
 	})
@@ -464,7 +465,7 @@ func TestStepUpWithBothAtTheLimit(t *testing.T) {
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, f.now())
 		try := func(code string) error {
-			_, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), code)
+			_, err := f.svc.StepUpPassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword), code)
 			return err
 		}
 		for i := range most {
@@ -486,7 +487,7 @@ func TestStepUpWithBothAtTheLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		secret := sealTOTP(t, f.mem, f.sealer, u)
-		if _, err := f.svc.StepUpPassword(t.Context(), localClient, f.sessionPrincipal(t, u, f.now()), access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+		if _, err := f.svc.StepUpPassword(t.Context(), localClient, f.sessionPrincipal(t, u, f.now()), masked.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
 			t.Errorf("a password whose hash is made anew on the way = %v, want it to go through", err)
 		}
 		if now := storedUser(t, f.mem, u.ID); now.PasswordHash.Equal(u.PasswordHash) {

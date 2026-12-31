@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // invitedName is the account storeInvite's invites name, never the IdP's
@@ -23,7 +24,7 @@ const invitedName = "invited"
 
 // storeInvite stores an invite of invitedName for role, as CreateInvite
 // would, and returns its plaintext; edit adjusts the record first.
-func storeInvite(t *testing.T, s account.Store, role []string, edit func(*access.OneTimeToken)) access.Secret {
+func storeInvite(t *testing.T, s account.Store, role []string, edit func(*access.OneTimeToken)) masked.Secret {
 	t.Helper()
 	plaintext, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
 	rec.Rights, rec.Username, rec.IssuedByUser = role, invitedName, giverOf(t, s, 0)
@@ -37,7 +38,7 @@ func storeInvite(t *testing.T, s account.Store, role []string, edit func(*access
 }
 
 // inviteUsable reports whether token is still stored.
-func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
+func inviteUsable(t *testing.T, s account.Store, token masked.Secret) bool {
 	t.Helper()
 	_, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(token.Reveal())))
 	if err != nil {
@@ -47,7 +48,7 @@ func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
 }
 
 // inviteFlow is the acceptance of token s began that g's IdP answered.
-func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token access.Secret) callback {
+func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token masked.Secret) callback {
 	t.Helper()
 	authURL, cookie, err := inviteBegin(t, s, startClient, token)
 	if err != nil {
@@ -58,7 +59,7 @@ func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token access.Secr
 
 // inviteBegin is AcceptInviteOIDCBegin of token on s from c, with the
 // recorder holding what it set.
-func inviteBegin(t testing.TB, s *account.Service, c account.Client, token access.Secret) (string, *httptest.ResponseRecorder, error) {
+func inviteBegin(t testing.TB, s *account.Service, c account.Client, token masked.Secret) (string, *httptest.ResponseRecorder, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	authURL, err := s.AcceptInviteOIDCBegin(t.Context(), c, rec, startRequest(t), token)
@@ -134,13 +135,13 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 	policies := map[string]account.Policy{"role_policy": account.RightsPolicy{}}
 	maps.Copy(policies, singleUserPolicies())
 	for name, pol := range policies {
-		for tokenName, mk := range map[string]func(t *testing.T, s account.Store) access.Secret{
-			"made_up": func(*testing.T, account.Store) access.Secret { return access.NewSecret("not-an-invite") },
-			"empty":   func(*testing.T, account.Store) access.Secret { return access.Secret{} },
-			"expired": func(t *testing.T, s account.Store) access.Secret {
+		for tokenName, mk := range map[string]func(t *testing.T, s account.Store) masked.Secret{
+			"made_up": func(*testing.T, account.Store) masked.Secret { return masked.NewSecret("not-an-invite") },
+			"empty":   func(*testing.T, account.Store) masked.Secret { return masked.Secret{} },
+			"expired": func(t *testing.T, s account.Store) masked.Secret {
 				return storeInvite(t, s, userRights, func(r *access.OneTimeToken) { r.ExpiresAt = time.Now().Add(-time.Second) })
 			},
-			"other_purpose": func(t *testing.T, s account.Store) access.Secret {
+			"other_purpose": func(t *testing.T, s account.Store) masked.Secret {
 				return storeInvite(t, s, userRights, func(r *access.OneTimeToken) { r.Purpose = access.PurposeSetup })
 			},
 		} {

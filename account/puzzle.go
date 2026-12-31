@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/signinproof"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // SignInTask makes a task for a browser that signs in by password. It takes a second or a
@@ -32,7 +33,7 @@ func (s *Service) SignInTask(_ context.Context, c Client) (string, error) {
 
 // proved reports whether a new browser's try on the typed name brought the proof of a
 // task, which it uses up. One without is refused while the limiter asks for it.
-func (s *Service) proved(ip ratelimit.IP, typed ratelimit.Account, proof access.Secret) (bool, error) {
+func (s *Service) proved(ip ratelimit.IP, typed ratelimit.Account, proof masked.Secret) (bool, error) {
 	if !s.puzzle {
 		return false, nil
 	}

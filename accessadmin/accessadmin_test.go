@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/ownersock"
 )
 
@@ -104,7 +105,7 @@ func (h *host) run(t *testing.T, args ...string) (code int, out, say string) {
 
 // secret runs a command that makes one, which stands alone in what a script
 // gets, and nowhere else.
-func (h *host) secret(t *testing.T, args ...string) access.Secret {
+func (h *host) secret(t *testing.T, args ...string) masked.Secret {
 	t.Helper()
 	code, out, say := h.run(t, args...)
 	secret := strings.TrimSuffix(out, "\n")
@@ -114,7 +115,7 @@ func (h *host) secret(t *testing.T, args ...string) access.Secret {
 	if strings.Contains(say, secret) || h.logs.contains(secret) {
 		t.Errorf("%v: the secret stands in the texts or the log too", args)
 	}
-	return access.NewSecret(secret)
+	return masked.NewSecret(secret)
 }
 
 func (h *host) user(t *testing.T, name string, owner bool, rights ...string) *access.User {
@@ -135,7 +136,7 @@ func TestTheFirstStart(t *testing.T) {
 	h := newHost(t)
 	earlier := h.secret(t, "setup-token")
 	token := h.secret(t, "setup-token")
-	set := account.SetupPassword{Username: "alice@home", Password: access.NewSecret(password), Token: earlier}
+	set := account.SetupPassword{Username: "alice@home", Password: masked.NewSecret(password), Token: earlier}
 	if _, err := h.accounts.SetupWithPassword(t.Context(), client, set); err == nil {
 		t.Error("the earlier code still works")
 	}
@@ -159,10 +160,10 @@ func TestSomebodyCannotSignIn(t *testing.T) {
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
 		t.Fatalf("the sign-in with it = %+v, %v; want a password of her own asked", out.Pending, err)
 	}
-	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, access.NewSecret(password), false); err != nil {
+	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, masked.NewSecret(password), false); err != nil {
 		t.Fatalf("her own password = %v", err)
 	}
-	if out, err = h.accounts.PasswordLogin(t.Context(), client, account.Credentials{Username: "alice@home", Password: access.NewSecret(password)}); err != nil || out.SignedIn.User == nil {
+	if out, err = h.accounts.PasswordLogin(t.Context(), client, account.Credentials{Username: "alice@home", Password: masked.NewSecret(password)}); err != nil || out.SignedIn.User == nil {
 		t.Errorf("the sign-in with it = %+v, %v", out, err)
 	}
 	entries, err := h.store.ListLog(t.Context(), account.LogRange{Limit: 20})

@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // looseStore answers a read by key with the record stored under another
@@ -192,7 +193,7 @@ const bobPassword = "bob-own-battery-staple-41" // gitleaks:allow (test fixture 
 
 // putToken stores a live one-time token of purpose and rights whose
 // plaintext is plain, and returns its hash.
-func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access.TokenPurpose, rights []string) access.Hash {
+func putToken(t *testing.T, s account.Store, plain masked.Secret, purpose access.TokenPurpose, rights []string) access.Hash {
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
@@ -268,11 +269,11 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		held := putToken(t, f.mem, access.NewSecret("the-issued-setup-token"), access.PurposeSetup, nil)
-		wrong := access.NewSecret("a-guessed-setup-token")
+		held := putToken(t, f.mem, masked.NewSecret("the-issued-setup-token"), access.PurposeSetup, nil)
+		wrong := masked.NewSecret("a-guessed-setup-token")
 		ls.answerRead(tokenHashOf(wrong), held)
 		ls.updates.Store(0)
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: wrong, Username: "root@home", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: wrong, Username: "root@home", Password: masked.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("setup with a token no record holds = %v, want access.ErrTokenInvalid", err)
 		}
@@ -286,11 +287,11 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		presented := access.NewSecret("the-presented-setup-token")
+		presented := masked.NewSecret("the-presented-setup-token")
 		own := putToken(t, f.mem, presented, access.PurposeSetup, nil)
-		other := putToken(t, f.mem, access.NewSecret("another-setup-token"), access.PurposeSetup, nil)
+		other := putToken(t, f.mem, masked.NewSecret("another-setup-token"), access.PurposeSetup, nil)
 		ls.answerInTx(own, other)
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: presented, Username: "root@home", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: presented, Username: "root@home", Password: masked.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("setup whose consume answered another token = %v, want access.ErrTokenInvalid", err)
 		}
@@ -303,11 +304,11 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
 		mustUser(t, f.mem, "root@home", adminRights)
-		held := putToken(t, f.mem, access.NewSecret("the-issued-invite"), access.PurposeInvite, userRights)
-		wrong := access.NewSecret("a-guessed-invite")
+		held := putToken(t, f.mem, masked.NewSecret("the-issued-invite"), access.PurposeInvite, userRights)
+		wrong := masked.NewSecret("a-guessed-invite")
 		ls.answerRead(tokenHashOf(wrong), held)
 		ls.updates.Store(0)
-		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: wrong, Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: wrong, Password: masked.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("acceptance of an invite no record holds = %v, want access.ErrTokenInvalid", err)
 		}
@@ -322,11 +323,11 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
 		mustUser(t, f.mem, "root@home", adminRights)
-		presented := access.NewSecret("the-presented-user-invite")
+		presented := masked.NewSecret("the-presented-user-invite")
 		own := putToken(t, f.mem, presented, access.PurposeInvite, userRights)
-		admin := putToken(t, f.mem, access.NewSecret("an-admin-invite"), access.PurposeInvite, adminRights)
+		admin := putToken(t, f.mem, masked.NewSecret("an-admin-invite"), access.PurposeInvite, adminRights)
 		ls.answerInTx(own, admin)
-		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Password: masked.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("acceptance whose consume answered the admin invite = %v, want access.ErrTokenInvalid", err)
 		}

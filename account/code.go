@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // The code inputs a MalformedError names.
@@ -124,7 +125,7 @@ func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, e
 	case !found:
 		return counted{}, refuse(ch.missing)
 	}
-	secret, _, err := s.openTOTP(&rec)
+	secret, err := s.openTOTP(&rec)
 	if err != nil {
 		return counted{unopenable: true}, refuse(ErrSecondFactorUnavailable)
 	}
@@ -188,7 +189,7 @@ func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, uncon
 // missing), refuses a step at or below its LastStep (RFC 6238 §5.2's one
 // acceptance), so of two parallel matches of one step only one commits
 // (Gitea GHSA-gx3v-q759-g323), then writes the step with the secret sealed
-// under the first key and runs resetFailures on the check's record,
+// under the current key and runs resetFailures on the check's record,
 // returning its answer.
 func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMatch) (reenabled bool, err error) {
 	rec, found, err := tx.TOTPByUserID(ctx, ch.userID)
@@ -200,7 +201,7 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 	case rec.LastStep >= m.step:
 		return false, refuse(&CodeError{Reason: ReasonCodeReused})
 	}
-	secret, _, err := s.openTOTP(&rec)
+	secret, err := s.openTOTP(&rec)
 	if err != nil {
 		return false, refuse(ErrSecondFactorUnavailable)
 	}
@@ -216,16 +217,23 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 
 // totpPurpose is the at-rest purpose of userID's TOTP secret, so a record
 // copied onto another user's row does not open.
-func totpPurpose(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
+func totpPurpose(userID int64) sealed.Purpose {
+	return sealed.Purpose("access/totp:" + strconv.FormatInt(userID, 10))
+}
 
-// sealTOTP seals secret at rest for userID under the sealer's first key.
+// keyless reports a Sealer that opens and seals nothing, such as one that was
+// built from a key nobody has set; nil is one.
+func keyless(s *sealed.Sealer) bool { return s.KeyIDs().Current == "" }
+
+// sealTOTP seals secret at rest for userID under the sealer's current key.
 func (s *Service) sealTOTP(userID int64, secret []byte) (string, error) {
 	return s.totp.Sealer.SealAtRest(totpPurpose(userID), secret)
 }
 
-// openTOTP opens rec's secret; current reports the first key opened it.
-func (s *Service) openTOTP(rec *access.TOTP) (secret []byte, current bool, err error) {
-	return s.totp.Sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
+// openTOTP opens rec's secret.
+func (s *Service) openTOTP(rec *access.TOTP) ([]byte, error) {
+	secret, _, err := s.totp.Sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
+	return secret, err
 }
 
 // proven is a verified code or assertion: a code's match, which the site's

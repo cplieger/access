@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // pendingDimension is the RefusedError dimension of every full in-memory
@@ -125,7 +126,7 @@ type pending struct {
 	enrol    enrolment
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
-	ticketID access.Secret
+	ticketID masked.Secret
 	// proof is what an add-passkey ceremony's begin proved, nil when it
 	// took no proof.
 	proof *heldProof
@@ -146,7 +147,7 @@ func (v *pending) ownedBy(p *access.Principal) bool {
 // from a session or inside a pending sign-in.
 type enrolment struct {
 	issued time.Time
-	secret access.Secret
+	secret masked.Secret
 }
 
 type pendingEntry struct {

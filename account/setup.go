@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (
@@ -22,8 +23,8 @@ const (
 
 // SetupPassword is the input of SetupWithPassword.
 type SetupPassword struct {
-	Token    access.Secret // zero when the setup rule asks for none
-	Password access.Secret
+	Token    masked.Secret // zero when the setup rule asks for none
+	Password masked.Secret
 	Username string
 	// Choice is the request's setup_choice, passed unchanged to
 	// Config.FirstOwner's Save; nil when the request has none.
@@ -45,7 +46,7 @@ func tokenTTL(ttl, def time.Duration) (time.Duration, error) {
 }
 
 // tokenHash is the stored hash of a presented one-time token.
-func tokenHash(token access.Secret) access.Hash {
+func tokenHash(token masked.Secret) access.Hash {
 	return access.NewHash(access.HexSHA256(token.Reveal()))
 }
 
@@ -105,7 +106,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 // (toSetUp, else ErrSetupComplete). It asks no Policy: the token creates the account only
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
-func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
+func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (masked.Secret, error) {
 	return s.issueSetupToken(ctx, a, ttl, func(context.Context, Tx, *journal) error { return nil })
 }
 
@@ -116,7 +117,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 // client, whatever Rules.SetupTokenRequired says, also once this one has
 // expired. Only an out-of-band actor may call it, and a store that holds a user or a
 // log entry is refused. ttl is IssueSetupToken's.
-func (s *Service) AccountsReset(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
+func (s *Service) AccountsReset(ctx context.Context, a Actor, ttl time.Duration) (masked.Secret, error) {
 	return s.issueSetupToken(ctx, a, ttl, func(ctx context.Context, tx Tx, j *journal) error {
 		users, err := holdsUsers(ctx, tx)
 		if err != nil {
@@ -136,16 +137,16 @@ func (s *Service) AccountsReset(ctx context.Context, a Actor, ttl time.Duration)
 
 // issueSetupToken is IssueSetupToken, with first run in its Update once the
 // caller may set the app up.
-func (s *Service) issueSetupToken(ctx context.Context, a Actor, ttl time.Duration, first func(context.Context, Tx, *journal) error) (access.Secret, error) {
+func (s *Service) issueSetupToken(ctx context.Context, a Actor, ttl time.Duration, first func(context.Context, Tx, *journal) error) (masked.Secret, error) {
 	if _, err := s.begin(); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if _, err := outOfBandOnly(OpCreateUser, a); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	plaintext, rec := access.NewOneTimeToken(access.PurposeSetup, ttl, s.now())
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
@@ -165,7 +166,7 @@ func (s *Service) issueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 		return nil
 	})
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	return plaintext, nil
 }
@@ -256,7 +257,7 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // hash nor a ceremony: the user count, the token when the rule asks for
 // one or the store owes one (pastOf), then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
-func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
+func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token masked.Secret, name string) (spend access.Hash, username string, err error) {
 	var past setupPast
 	openErr := s.view(ctx, func(tx Tx) (err error) {
 		if err = s.requireToSetUp(ctx, tx); err == nil {
@@ -493,7 +494,7 @@ func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Tim
 // peekSetupToken requires a presented setup token live at now in tx
 // without consuming it: ErrSetupTokenRequired when none was presented, else
 // access.ErrTokenInvalid.
-func peekSetupToken(ctx context.Context, tx Tx, token access.Secret, now time.Time) error {
+func peekSetupToken(ctx context.Context, tx Tx, token masked.Secret, now time.Time) error {
 	if token.IsZero() {
 		return refuse(ErrSetupTokenRequired)
 	}

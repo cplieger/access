@@ -10,12 +10,13 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // stepTicket heads a step that names its ticket: the Rules, then
 // access.ErrHTTPSRequired for a plain c, then ticketUnder's read of ticket.
 // found is false for no live ticket, which each step answers itself.
-func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client) (r opRules, entry pending, found bool, release func(), err error) {
+func (s *Service) stepTicket(ctx context.Context, ticket masked.Secret, c Client) (r opRules, entry pending, found bool, release func(), err error) {
 	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, func() {}, err
 	}
@@ -29,7 +30,7 @@ func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client
 // has settled its answer, so a concurrent step of the ticket reads it only
 // after that. The ticket of a password that rests by now is dropped, as
 // access.ErrTokenInvalid.
-func (s *Service) ticketUnder(ctx context.Context, r *Rules, ticket access.Secret) (entry pending, found bool, release func(), err error) {
+func (s *Service) ticketUnder(ctx context.Context, r *Rules, ticket masked.Secret) (entry pending, found bool, release func(), err error) {
 	if s.hooks.stepLockWait != nil {
 		s.hooks.stepLockWait(ctx)
 	}
@@ -68,7 +69,7 @@ func (s *Service) ceremonyTicket(ctx context.Context, r *Rules, ceremonyID strin
 // passkeyBegin is the shared head of the pending passkey begins, after their
 // ticket check. A relying party unwired, or rules that no longer allow the
 // ticket's user passkeys (read in a View), is ErrPasskeysUnavailable.
-func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket access.Secret, entry *pending) (wiring.PasskeyOps, *access.User, []access.PasskeyCredential, error) {
+func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket masked.Secret, entry *pending) (wiring.PasskeyOps, *access.User, []access.PasskeyCredential, error) {
 	set, on := r.passkeyOps()
 	if !on {
 		return set, nil, nil, ErrPasskeysUnavailable
@@ -251,7 +252,7 @@ func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) fun
 // NextSetCredential in its place (afterFactorIn).
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) {
+func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket masked.Secret, code string) (LoginResult, error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -309,7 +310,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 // other refusal keeps it, and the ticket's first refusal of the proof
 // itself (refusedProof) journals EventSecondFactorFailed, with a refused
 // code's Reason as its Detail.
-func (s *Service) stepAnswered(ctx context.Context, c Client, ticket access.Secret, entry *pending, m access.Method, out LoginResult, err error) (LoginResult, error) {
+func (s *Service) stepAnswered(ctx context.Context, c Client, ticket masked.Secret, entry *pending, m access.Method, out LoginResult, err error) (LoginResult, error) {
 	switch {
 	case err == nil && out.Pending != nil:
 		return out, nil
@@ -359,7 +360,7 @@ func refusedProof(err error, m access.Method) bool {
 // under the relying party's ID.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) {
+func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret) (PendingCeremony, error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {

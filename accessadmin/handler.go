@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/ownersock"
 )
 
@@ -70,7 +71,7 @@ func (h *handler) log() *slog.Logger {
 type done struct {
 	user   *access.User // as before the command; nil for none
 	say    string
-	secret access.Secret
+	secret masked.Secret
 	key    int64
 }
 

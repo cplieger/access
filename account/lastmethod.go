@@ -283,7 +283,7 @@ func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (br
 	if err != nil || !held {
 		return 0, err
 	}
-	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
+	if _, openErr := s.openTOTP(&rec); openErr != nil {
 		return 0, nil
 	}
 	return s.unlockedIn(ctx, tx, u, access.MethodTOTP)

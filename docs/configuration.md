@@ -312,13 +312,13 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | Field | What it sets | Default |
 | --- | --- | --- |
 | `IssuerURL` | The identity provider's issuer | required |
-| `ClientID`, `ClientSecret` | The client registration; the secret is an `access.Secret` | required |
+| `ClientID`, `ClientSecret` | The client registration; the secret is a `masked.Secret` | required |
 | `RedirectURL` | The callback URL registered with the provider | required |
 | `Name` | The provider's display name, which the sign-in screens show. It must pass `access.NormalizeDisplayName` at 64 code points, and the provider keeps the mapped form | required |
 | `Scopes` | The requested scopes, which must include `openid` | `openid`, `profile` and `email`, and each scope the provider lists under the name of a claim your `Rules` read, such as `groups` |
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. No call follows a redirect, and `CheckRedirect` is never asked | a client with a 10 s timeout |
-| `FlowSealer` | The `*access.Sealer` for the flow cookie | a new ephemeral sealer per provider |
-| `LastingKeys` | The `*access.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 24 hours |
+| `FlowSealer` | The `*sealed.Sealer` for the flow cookie ([What access seals](primitives.md#what-access-seals)) | a new ephemeral sealer per provider |
+| `LastingKeys` | The `*sealed.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 24 hours |
 | `Now` | The clock for the flow cookie, the ID token's time claims and the key set's refresh timing | `time.Now` |
 | `Logger` | The `*slog.Logger` for the key set's warnings. A failed fetch logs its error's Go type as `error_type`, never its text | `slog.Default()` at each call |
 
@@ -336,9 +336,9 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Hasher` | The `*access.Hasher` for every password | required |
 | `Limiter` | The `*ratelimit.Limiter` every attempt goes through | required |
 | `Rules` | A function returning the app's `Rules`, read once per operation, again when a single sign-on write commits, and at every session verification; it must not block | required |
-| `FailureKey` | The 32-byte HMAC key that names failure records. Persist it beside the device-cookie key ring: a new key resets every count and clears every lock, with no event | required |
+| `FailureKey` | The 32-byte HMAC key that names failure records. Persist it: a new key resets every count and clears every lock, with no event | required |
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
-| `PendingSealer` | The `*access.Sealer` for the pending-link cookie, which a single sign-on callback sets for an identity no account is linked to and for a link that waits for the person's yes. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
+| `PendingSealer` | The `*sealed.Sealer` for the pending-link cookie, which a single sign-on callback sets for an identity no account is linked to and for a link that waits for the person's yes. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
 | `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry. The change ends the [held requests](primitives.md#held-requests) it affects before the first call | nil: none |
 | `Breach` | The HTTP client for the breached-password check | nil: required only when `Rules.Breach` is not `BreachOff` |
 | `Rights` | What people and API keys may do in your app ([Rights](#rights)) | none: no row of a gate may name a right |

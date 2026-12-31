@@ -21,6 +21,8 @@ import (
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const (
@@ -50,7 +52,7 @@ type env struct {
 	// around, when set, wraps the handler of every route route returns.
 	around func(Route) http.Handler
 	// sealer is Config.TOTP.Sealer under envOptions.totp.
-	sealer *access.Sealer
+	sealer *sealed.Sealer
 }
 
 type envOptions struct {
@@ -226,7 +228,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
 	}
 	if o.totp {
-		e.sealer = access.NewEphemeralSealer()
+		e.sealer = sealed.NewEphemeral()
 		cfg.TOTP = account.TOTPConfig{Sealer: e.sealer, Issuer: "Example"}
 	}
 	if o.edit != nil {
@@ -392,7 +394,7 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 // session cookie.
 func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
+	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: masked.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}

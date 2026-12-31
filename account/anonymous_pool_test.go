@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // fillAnonymous takes h's anonymous share until it refuses and returns the
@@ -316,7 +317,7 @@ func TestUnprovedCreationHashesAnonymously(t *testing.T) {
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger@home")); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("registration with the anonymous share full = %v, want access.ErrHashBusy", err)
 		}
-		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
+		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})); err != nil {
 			t.Errorf("invite acceptance with the anonymous share full = %v, want a sign-in", err)
 		}
 		release()

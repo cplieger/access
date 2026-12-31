@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jsonmember"
+	"github.com/cplieger/go/core/sealed"
 	"golang.org/x/oauth2"
 )
 
@@ -130,8 +132,8 @@ func (p *Provider) refusedScope(code string) bool {
 }
 
 // keyPurpose binds a sealed key to the issuer and the client it was given to.
-func (p *Provider) keyPurpose() string {
-	return "oidc-lasting-key\x00" + string(appendString(appendString(nil, p.cfg.IssuerURL), p.cfg.ClientID))
+func (p *Provider) keyPurpose() sealed.Purpose {
+	return "access/oidc-lasting-key\x00" + sealed.Purpose(appendString(appendString(nil, p.cfg.IssuerURL), p.cfg.ClientID))
 }
 
 // firstKey is the key of a sign-in that tok answers, none where the provider gave
@@ -153,12 +155,12 @@ func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
 	if err != nil {
 		return wiring.OIDCKey{}
 	}
-	sealed, err := p.cfg.LastingKeys.SealAtRest(p.keyPurpose(), plain)
+	value, err := p.cfg.LastingKeys.SealAtRest(p.keyPurpose(), plain)
 	if err != nil {
 		p.log().Warn("access.oidc.key_too_long", "issuer", p.cfg.IssuerURL, "detail", "nobody is asked about with a key that is too long to keep")
 		return wiring.OIDCKey{}
 	}
-	out := wiring.OIDCKey{Sealed: sealed}
+	out := wiring.OIDCKey{Sealed: value}
 	out.From, out.Until = timesOf(k.Token)
 	if left > 0 {
 		out.Until = p.cfg.Now().Add(left)
@@ -192,8 +194,8 @@ func timesOf(token string) (from, until time.Time) {
 // ask is wiring.OIDCOps.Ask: a refresh (RFC 6749 §6), then the checks of OpenID
 // Connect Core 1.0 §12.2 on an ID token, where the answer has one, and what
 // UserInfo states now.
-func (p *Provider) ask(ctx context.Context, sealed string, needed []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
-	plain, _, err := p.cfg.LastingKeys.OpenAtRest(p.keyPurpose(), sealed)
+func (p *Provider) ask(ctx context.Context, value string, needed []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
+	plain, current, err := p.cfg.LastingKeys.OpenAtRest(p.keyPurpose(), value)
 	var k lastingKey
 	if err != nil || json.Unmarshal(plain, &k) != nil || !k.From.has(needed) {
 		return wiring.OIDCAnswer{Outcome: wiring.OIDCUnusable}
@@ -203,10 +205,11 @@ func (p *Provider) ask(ctx context.Context, sealed string, needed []string, keep
 		return out
 	}
 	out.Outcome = wiring.OIDCNoAnswer // until all of it has been read
-	if tok.RefreshToken != "" && tok.RefreshToken != k.Token {
-		k.Token = tok.RefreshToken
+	next := cmp.Or(tok.RefreshToken, k.Token)
+	if next != k.Token || !current { // sealed again too, before the app lets its key before go
+		k.Token = next
 		left, _ := tok.Extra("refresh_token_expires_in").(float64)
-		if next := p.sealKey(&k, time.Duration(left)*time.Second); next.Sealed == "" || keep(next) != nil {
+		if fresh := p.sealKey(&k, time.Duration(left)*time.Second); fresh.Sealed == "" || keep(fresh) != nil {
 			return out
 		}
 	}

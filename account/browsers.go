@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // maxBrowsers is how many browsers one user has (makeRoomIn).
@@ -24,33 +25,33 @@ const maxSharing = 4
 // which it stands as hex.
 const browserTokenBytes = 32
 
-func newBrowserToken() access.Secret {
+func newBrowserToken() masked.Secret {
 	b := make([]byte, browserTokenBytes)
 	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
-	return access.NewSecret(hex.EncodeToString(b))
+	return masked.NewSecret(hex.EncodeToString(b))
 }
 
-func browserHash(token access.Secret) access.Hash {
+func browserHash(token masked.Secret) access.Hash {
 	return access.NewHash(access.HexSHA256("browser:" + token.Reveal()))
 }
 
 // tokensOf are the tokens in c's cookie, one for each person who has completed a
 // sign-in there, the last one first. A value rememberIn could not have made has
 // none, and so costs no read.
-func tokensOf(c Client) []access.Secret {
-	var tokens []access.Secret
+func tokensOf(c Client) []masked.Secret {
+	var tokens []masked.Secret
 	for t := range strings.SplitSeq(c.Device.Reveal(), ".") {
 		if len(tokens) == maxSharing || len(t) != 2*browserTokenBytes || strings.Trim(t, "0123456789abcdef") != "" {
 			return nil
 		}
-		tokens = append(tokens, access.NewSecret(t))
+		tokens = append(tokens, masked.NewSecret(t))
 	}
 	return tokens
 }
 
 // browserByToken is the known browser tx holds token for; a store answering one
 // of another hash has found none (rule 4).
-func (s *Service) browserByToken(ctx context.Context, tx Tx, token access.Secret) (access.Browser, bool, error) {
+func (s *Service) browserByToken(ctx context.Context, tx Tx, token masked.Secret) (access.Browser, bool, error) {
 	hash := browserHash(token)
 	b, found, err := tx.BrowserByHash(ctx, hash)
 	if err != nil || !found || !b.TokenHash.Equal(hash) || !b.Known(s.now()) {
@@ -117,7 +118,7 @@ func (s *Service) enrolsIn(ctx context.Context, tx Tx, id string, u *access.User
 // the session keeps, whether the account did not know it before, and its cookie.
 type remembered struct {
 	id     string
-	cookie access.Secret
+	cookie masked.Secret
 	first  bool
 }
 
@@ -149,7 +150,7 @@ func (s *Service) rememberIn(ctx context.Context, tx Tx, c Client, u *access.Use
 	}
 	b.TokenHash, b.UserAgent, b.LastIP = browserHash(token), sanitizeUserAgent(c.UserAgent), ipText(c)
 	b.LastUsed, b.Generation, b.Failures = now, u.RecoveryGeneration, 0
-	out := remembered{id: b.ID, cookie: access.NewSecret(strings.Join(cookie, ".")), first: !known}
+	out := remembered{id: b.ID, cookie: masked.NewSecret(strings.Join(cookie, ".")), first: !known}
 	if known {
 		return out, tx.UpdateBrowser(ctx, b)
 	}

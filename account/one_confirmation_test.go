@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // One confirmation holds ten minutes for the whole sign-in, whatever page it
@@ -23,7 +24,7 @@ func TestOneConfirmationHoldsTenMinutes(t *testing.T) {
 		if err := p.svc.RevokeOtherSessions(t.Context(), laptop); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Fatalf("a sensitive change of a sign-in 20 minutes old = %v, want it to ask", err)
 		}
-		signedIn := func(token access.Secret) access.Principal {
+		signedIn := func(token masked.Secret) access.Principal {
 			t.Helper()
 			pr, err := p.authenticate(t.Context(), token)
 			if err != nil {

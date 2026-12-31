@@ -166,7 +166,7 @@ func (s *Service) opensTOTPIn(ctx context.Context, tx Tx, u *access.User, admitt
 	if err != nil || !found {
 		return err
 	}
-	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
+	if _, openErr := s.openTOTP(&rec); openErr != nil {
 		return refuse(ErrSecondFactorUnavailable)
 	}
 	return nil

@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const (
@@ -91,7 +92,7 @@ type world struct {
 	svc     *account.Service
 	limiter *ratelimit.Limiter
 	mux     *http.ServeMux
-	sealer  *access.Sealer
+	sealer  *sealed.Sealer
 	hasher  *access.Hasher
 	// snapshot is the last /__control/snapshot's holdings; it lives as
 	// long as the world, so a reset leaves nothing behind.
@@ -112,7 +113,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 	default:
 		return nil, errUnknownPolicy
 	}
-	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer()}
+	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: sealed.NewEphemeral()}
 	cfg := access.Config{Bypass: func() bool { return o.Bypass }, Logger: quiet}
 	if sp.loopback {
 		cfg.ClientAddr = loopbackAddr

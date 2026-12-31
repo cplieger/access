@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // The user's words of 26 and 27 December: an admin gives a temporary password
@@ -285,7 +286,7 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 						return
 					}
 				}
-				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), access.NewSecret(ticket), access.NewSecret(newPassword), false)
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), masked.NewSecret(ticket), masked.NewSecret(newPassword), false)
 				if (err == nil) != tc.works || err != nil && !errors.Is(err, access.ErrTokenInvalid) {
 					t.Errorf("a new password = %v, want it set: %t", err, tc.works)
 				}

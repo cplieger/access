@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const defaultInviteTTL = 7 * 24 * time.Hour
@@ -18,8 +19,8 @@ const MaxInviteTTL = maxTTLFactor * defaultInviteTTL
 
 // AcceptInvite is the input of AcceptInvitePassword.
 type AcceptInvite struct {
-	Token    access.Secret
-	Password access.Secret
+	Token    masked.Secret
+	Password masked.Secret
 }
 
 // CreateInvite mints an invite for the account in names, for a principal with

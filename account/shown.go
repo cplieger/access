@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // maxShown bounds shownSecrets. A begin finds no room there and remembers
@@ -27,7 +28,7 @@ type shownSecrets struct {
 
 type shownSecret struct {
 	until  time.Time // ticketLifetime from the first begin, however often it is shown again
-	secret access.Secret
+	secret masked.Secret
 	owner  enrollee
 	// generation is the user's RecoveryGeneration then: a password set or a
 	// second factor reset since cuts off whoever saw the secret before.
@@ -63,21 +64,21 @@ func newShownSecrets() *shownSecrets {
 // begin is the secret an enrolment of who, at their RecoveryGeneration, starts
 // with: the one named shows live for both, or a new one. name is the one to give
 // the browser, zero where it has it or nothing is remembered.
-func (t *shownSecrets) begin(who enrollee, generation uint64, named access.Secret, now time.Time) (secret []byte, name access.Secret) {
+func (t *shownSecrets) begin(who enrollee, generation uint64, named masked.Secret, now time.Time) (secret []byte, name masked.Secret) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if e, ok := t.byName[named.Reveal()]; ok && who != (enrollee{}) && e.owner == who && e.generation == generation && now.Before(e.until) {
-		return []byte(e.secret.Reveal()), access.Secret{}
+		return []byte(e.secret.Reveal()), masked.Secret{}
 	}
 	secret = totp.NewSecret()
 	t.forgetLocked(who)
 	if who == (enrollee{}) || !t.roomLocked(now) {
-		return secret, access.Secret{}
+		return secret, masked.Secret{}
 	}
 	id := newPendingID()
-	t.byName[id] = shownSecret{secret: access.NewSecret(string(secret)), owner: who, generation: generation, until: now.Add(ticketLifetime)}
+	t.byName[id] = shownSecret{secret: masked.NewSecret(string(secret)), owner: who, generation: generation, until: now.Add(ticketLifetime)}
 	t.byOwner[who] = id
-	return secret, access.NewSecret(id)
+	return secret, masked.NewSecret(id)
 }
 
 // forget ends who's entry: they have bound a factor, or signed out.

@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // labels numbers uniqueLabel's answers.
@@ -40,7 +41,7 @@ func keyOptions(o options, policy account.Policy) options {
 
 // bearer is the principal the Authenticator grants for key plaintext on a
 // request a route admits, so the key's use is recorded.
-func (f *fixture) bearer(t testing.TB, plaintext access.Secret) (access.Principal, error) {
+func (f *fixture) bearer(t testing.TB, plaintext masked.Secret) (access.Principal, error) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+plaintext.Reveal())

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // RFC 9110 §9.3.5: an admin withdraws an unspent invite by the ID the token
@@ -15,7 +16,7 @@ import (
 func TestInviteRevokeMounted(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
-	issue := func(name string) access.Secret {
+	issue := func(name string) masked.Secret {
 		t.Helper()
 		issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: name, Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
@@ -43,7 +44,7 @@ func TestInviteRevokeMounted(t *testing.T) {
 	e.requireStatus(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, root)), http.StatusNoContent)
 	e.requireRefused(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, root)), access.CodeNotFound)
 
-	accept := func(token access.Secret) *http.Request {
+	accept := func(token masked.Secret) *http.Request {
 		return e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword))
 	}
 	e.requireRefused(t, do(e.route(t, "authInviteAcceptPassword"), accept(gone)), access.CodeTokenInvalid)

@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // attempt is one one-time proof, spent through either entry point: req
@@ -67,14 +68,14 @@ func proofCases() []proofCase {
 					return w.post(t, "authSetupPassword", "", jsonOf(t, accesshttp.SetupPasswordRequest{Token: token.Reveal(), Username: "root@home", Password: password}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetupWithPassword(ctx, client(), account.SetupPassword{Token: token, Username: "root@home", Password: access.NewSecret(password)})
+					_, err := w.svc.SetupWithPassword(ctx, client(), account.SetupPassword{Token: token, Username: "root@home", Password: masked.NewSecret(password)})
 					return err
 				},
 			}
 		}},
 		{route: "authLoginCode", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			code := codeNow(w.giveTOTP(t, "root@home"))
-			ticket := w.pending(t, "root@home", access.NewSecret(password))
+			ticket := w.pending(t, "root@home", masked.NewSecret(password))
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code}), cred{})
@@ -88,7 +89,7 @@ func proofCases() []proofCase {
 		{route: "authLoginSecondPasskeyFinish", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			dev := w.enrolPasskey(t, "root@home")
 			w.turnOn(requireSecondFactor)
-			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root@home", access.NewSecret(password)))
+			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root@home", masked.NewSecret(password)))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -101,7 +102,7 @@ func proofCases() []proofCase {
 		// spent by the enrolment that follows it.
 		{route: "authLoginRecoveryCode", arrange: func(t testing.TB, w *world) attempt {
 			code := w.enrolTOTP(t, "root@home")
-			ticket := w.pending(t, "root@home", access.NewSecret(password))
+			ticket := w.pending(t, "root@home", masked.NewSecret(password))
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginRecoveryCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code.Reveal()}), cred{})
@@ -119,7 +120,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authLoginSetPassword", "", jsonOf(t, accesshttp.SetPasswordRequest{Ticket: ticket.Reveal(), Password: newPassword}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, access.NewSecret(newPassword), false)
+					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, masked.NewSecret(newPassword), false)
 					return err
 				},
 			}
@@ -189,7 +190,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authInviteAcceptPassword", "", jsonOf(t, accesshttp.InviteAcceptRequest{Token: inv.Plaintext.Reveal(), Password: password}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.AcceptInvitePassword(ctx, client(), account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(password)})
+					_, err := w.svc.AcceptInvitePassword(ctx, client(), account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(password)})
 					return err
 				},
 			}
@@ -285,7 +286,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authPasswordSet", "", jsonOf(t, accesshttp.PasswordChangeRequest{CurrentPassword: password, Password: newPassword}), c)
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, client(), p, account.PasswordChange{Current: access.NewSecret(password), Password: access.NewSecret(newPassword)})
+					_, err := w.svc.SetPassword(ctx, client(), p, account.PasswordChange{Current: masked.NewSecret(password), Password: masked.NewSecret(newPassword)})
 					return err
 				},
 			}

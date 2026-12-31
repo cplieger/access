@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -110,7 +111,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	w.api = must(w.table(must(w.set.Adapter(w.accounts))))
@@ -153,7 +154,7 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := w.accounts.SetupWithPassword(t.Context(), w.client(from), account.SetupPassword{Username: "owner@example.org", Password: access.NewSecret(pass), Token: token})
+	out, err := w.accounts.SetupWithPassword(t.Context(), w.client(from), account.SetupPassword{Username: "owner@example.org", Password: masked.NewSecret(pass), Token: token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 }
 
 // codeFor is the code of now of the secret an app showed as text.
-func codeFor(t *testing.T, text access.Secret) string {
+func codeFor(t *testing.T, text masked.Secret) string {
 	t.Helper()
 	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(text.Reveal())
 	if err != nil {

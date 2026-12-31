@@ -12,6 +12,8 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // oidcIssuer is the issuer every test IdP presents, so the identities of
@@ -45,7 +47,7 @@ func newNamedRig(t testing.TB, o accesstest.IdPOptions, name string) *oidcRig {
 	}
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: name, Now: o.Now, LastingKeys: lastingKeys(o),
 	})
 	if err != nil {
@@ -55,11 +57,11 @@ func newNamedRig(t testing.TB, o accesstest.IdPOptions, name string) *oidcRig {
 }
 
 // lastingKeys seals what an IdP that gives lasting keys gives.
-func lastingKeys(o accesstest.IdPOptions) *access.Sealer {
+func lastingKeys(o accesstest.IdPOptions) *sealed.Sealer {
 	if !o.LastingKeys {
 		return nil
 	}
-	return access.NewEphemeralSealer()
+	return sealed.NewEphemeral()
 }
 
 // rigFor is a rig whose IdP signs in subject.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // docs/configuration.md, account.New, and CWE-367 (time-of-check,
@@ -36,7 +37,7 @@ func TestNewReadsRulesOnce(t *testing.T) {
 			store := newFaultStore()
 			storeUser(t, store.mem, access.User{Username: "admin@home", Owner: true, Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 			f := newFixture(t, options{store: store, rules: rules, edit: func(c *account.Config) {
-				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+				c.TOTP = account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: testIssuer}
 			}})
 			if n := f.logs.CountMsg("access.rules.owner_shut_out"); n != tc.says {
 				t.Errorf("New logged %d ERRORs about the rules, want %d", n, tc.says)

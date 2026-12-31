@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // The user, 27 December: the app shows an admin days before that the login service
@@ -25,8 +27,8 @@ func TestConditions(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"unauthorized_client"}`)) // RFC 6749 section 5.2
 	}})
 	provider, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()), Name: "Authelia",
-		RedirectURL: "https://app.example/callback", HTTPClient: idp.Client(), LastingKeys: access.NewEphemeralSealer(),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()), Name: "Authelia",
+		RedirectURL: "https://app.example/callback", HTTPClient: idp.Client(), LastingKeys: sealed.NewEphemeral(),
 	})
 	if err != nil {
 		t.Fatal(err)

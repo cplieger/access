@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/masked"
 )
 
 // writeCalls names every faultStore call that writes.
@@ -81,9 +82,9 @@ func fastHasher(t testing.TB) *access.Hasher {
 }
 
 // accept redeems an invite with goodPassword.
-func (f *fixture) accept(t testing.TB, token access.Secret) (account.SignedIn, error) {
+func (f *fixture) accept(t testing.TB, token masked.Secret) (account.SignedIn, error) {
 	t.Helper()
-	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}))
+	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)}))
 }
 
 func TestUpdateUser(t *testing.T) {
@@ -398,7 +399,7 @@ func inviteCases() map[string]inviteCase {
 // invited is a world with a target of c's rights, three invites the target
 // issued where it is an admin, the last by a key (root otherwise), one root
 // issued, and one root's key issued.
-func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own []access.Secret, other, keyed access.Secret) {
+func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own []masked.Secret, other, keyed masked.Secret) {
 	t.Helper()
 	w = newAdminWorld(t, options{rules: keyRules}, nil)
 	target = mustUser(t, w.f.mem, "target", c.rights)
@@ -409,7 +410,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 	// A mint rotates its session, so root mints from another one than w.pr.
 	minter := w.f.sessionPrincipal(t, w.root, time.Now())
 	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	invite := func(p access.Principal, u account.NewUser) access.Secret {
+	invite := func(p access.Principal, u account.NewUser) masked.Secret {
 		t.Helper()
 		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0, account.DeliverLink)
 		if err != nil {
@@ -422,7 +423,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		// A mint rotates its session, so the target mints from another one too.
 		issuerKey = w.f.mint(t, account.As(w.f.sessionPrincipal(t, target, time.Now())), target.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	}
-	own = []access.Secret{invite(issuer, account.NewUser{Username: "own@home", Rights: userRights}), invite(issuer, account.NewUser{Username: "second@home", Rights: plainRights})}
+	own = []masked.Secret{invite(issuer, account.NewUser{Username: "own@home", Rights: userRights}), invite(issuer, account.NewUser{Username: "second@home", Rights: plainRights})}
 	own = append(own, invite(issuerKey.p, account.NewUser{Username: "third@home", Rights: plainRights}))
 	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: plainRights})
 	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: plainRights})
@@ -453,7 +454,7 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 					t.Errorf("the target's invite after %s = %v, want it withdrawn: %t", name, err, tc.withdrawn)
 				}
 			}
-			for whose, token := range map[string]access.Secret{"another admin's": other, "another admin's key-issued": keyed} {
+			for whose, token := range map[string]masked.Secret{"another admin's": other, "another admin's key-issued": keyed} {
 				if _, err := w.f.accept(t, token); err != nil {
 					t.Errorf("%s invite after %s = %v, want it accepted", whose, name, err)
 				}

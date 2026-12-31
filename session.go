@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/sessioncookie"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Sentinel errors for session operations.
@@ -34,9 +35,9 @@ func generateRandomHex(n int) string {
 // (256 bits / 32 bytes). It returns the hex-encoded plaintext token, to
 // Reveal only into the cookie, and its [SessionHash], to store. It cannot
 // fail; see [generateRandomHex].
-func GenerateSessionToken() (plaintext Secret, hash Hash) {
+func GenerateSessionToken() (plaintext masked.Secret, hash Hash) {
 	tok := generateRandomHex(32)
-	return NewSecret(tok), SessionHash(tok)
+	return masked.NewSecret(tok), SessionHash(tok)
 }
 
 // SessionTimeouts is how long a session lasts since its last use. A session in

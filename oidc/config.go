@@ -16,6 +16,8 @@ import (
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"golang.org/x/oauth2"
 )
 
@@ -33,12 +35,12 @@ type Config struct {
 	// per Provider, so a flow begun under one Provider value cannot finish
 	// under a rebuilt one; an app that rebuilds providers passes one sealer
 	// that outlives them.
-	FlowSealer *access.Sealer
+	FlowSealer *sealed.Sealer
 	// LastingKeys seals the key by which access asks the provider about once an
 	// hour whether a person is still there, for the store. nil asks nothing. Its
 	// keys have to outlive a restart, as TOTPConfig.Sealer's do: a key that no
 	// longer opens asks nothing until the person signs in again.
-	LastingKeys *access.Sealer
+	LastingKeys *sealed.Sealer
 	// Now is the clock for the flow cookie, the ID token's time claims, and
 	// the key set's age and refetch gate; nil means time.Now.
 	Now func() time.Time
@@ -46,7 +48,7 @@ type Config struct {
 	// does not answer; nil means slog.Default() at
 	// each call.
 	Logger       *slog.Logger
-	ClientSecret access.Secret
+	ClientSecret masked.Secret
 	IssuerURL    string
 	ClientID     string
 	RedirectURL  string
@@ -115,10 +117,10 @@ func (c Config) checked() (Config, error) {
 	if c.HTTPClient != nil && c.HTTPClient.Timeout < 0 {
 		return Config{}, fmt.Errorf("%w: HTTPClient.Timeout must not be negative", ErrConfigInvalid)
 	}
-	if c.FlowSealer != nil && c.FlowSealer.IsZero() {
+	if c.FlowSealer != nil && keyless(c.FlowSealer) {
 		return Config{}, fmt.Errorf("%w: FlowSealer holds no key", ErrConfigInvalid)
 	}
-	if c.LastingKeys != nil && c.LastingKeys.IsZero() {
+	if c.LastingKeys != nil && keyless(c.LastingKeys) {
 		return Config{}, fmt.Errorf("%w: LastingKeys holds no key", ErrConfigInvalid)
 	}
 	c = c.withDefaults()
@@ -127,6 +129,10 @@ func (c Config) checked() (Config, error) {
 	}
 	return c, nil
 }
+
+// keyless reports a Sealer that opens and seals nothing, such as one that was
+// built from a key nobody has set.
+func keyless(s *sealed.Sealer) bool { return s.KeyIDs().Current == "" }
 
 // withDefaults is c with the Scopes, FlowSealer and Now NewProvider uses
 // when they are unset. A sealed value's length depends only on its
@@ -137,7 +143,7 @@ func (c Config) withDefaults() Config {
 		c.Scopes = slices.Clone(defaultScopes)
 	}
 	if c.FlowSealer == nil {
-		c.FlowSealer = access.NewEphemeralSealer()
+		c.FlowSealer = sealed.NewEphemeral()
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -235,7 +241,7 @@ func providerFailure(err error) error {
 func (p *Provider) Issuer() string { return p.cfg.IssuerURL }
 
 // LogValue prints the issuer and client ID. Provider has no Format: its
-// config holds ClientSecret as an access.Secret, and no field stores an
+// config holds ClientSecret as an masked.Secret, and no field stores an
 // oauth2.Config, which would hold the secret in clear.
 func (p *Provider) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("issuer", p.cfg.IssuerURL), slog.String("client_id", p.cfg.ClientID))

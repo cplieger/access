@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // giver is the owner of w signed in, who invites people.
@@ -56,7 +57,7 @@ func TestAnInviteByMail(t *testing.T) {
 			} else if len(got) != 0 {
 				t.Errorf("by link the letters are %+v, want none", got)
 			}
-			out, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: secret, Password: access.NewSecret(chosenPassword)})
+			out, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: secret, Password: masked.NewSecret(chosenPassword)})
 			if err != nil {
 				t.Fatalf("AcceptInvitePassword = %v", err)
 			}
@@ -103,7 +104,7 @@ func TestHowAnInviteIsOnItsWay(t *testing.T) {
 	if now := w.listed(t).Token; now.ExpiresAt.Sub(now.CreatedAt) != first.ExpiresAt.Sub(first.CreatedAt) || now.Username != "carol@home" || len(now.Rights) != len(first.Rights) {
 		t.Errorf("sent again it is %+v, want the same as %+v from now on", now, first)
 	}
-	if _, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: l.Secret, Password: access.NewSecret(chosenPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
+	if _, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: l.Secret, Password: masked.NewSecret(chosenPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("the link from before = %v, want ErrTokenInvalid", err)
 	}
 	if _, err := w.svc.SendInvite(t.Context(), w.giver(t), first.ID); !errors.Is(err, account.ErrNotFound) {

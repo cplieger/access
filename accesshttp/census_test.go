@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // censusMark is the context key every census request carries, so the
@@ -220,7 +221,7 @@ func newCensus(t *testing.T, bypass bool) *census {
 		return func(r *http.Request) { r.Header.Set("X-Agent-Fault", how) }
 	}
 	c.faults = []censusPrincipal{
-		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { withBearer(r, access.NewSecret("not-a-key")) }},
+		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { withBearer(r, masked.NewSecret("not-a-key")) }},
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeAccountsUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
