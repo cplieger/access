@@ -157,16 +157,18 @@ func (w *linkWorld) open(t *testing.T, secret access.Secret, next account.Next, 
 }
 
 // owned gives alice what ends with her old password: a session, a known browser, an API
-// key and an open invitation.
+// key and an open invitation. An invitation of somebody else is open beside it.
 func (w *linkWorld) owned(t *testing.T) {
 	t.Helper()
-	p := w.sessionPrincipal(t, w.alice, w.now())
+	w.sessionPrincipal(t, w.alice, w.now())
 	knownCookie(t, w.mem, w.alice)
 	w.keyPrincipal(t, w.alice, access.RightView)
-	_, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, w.now())
-	rec.Username, rec.Rights, rec.IssuedByUser = "newcomer@home", userRights, p.User.ID
-	if err := w.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
-		t.Fatalf("CreateOneTimeToken: %v", err)
+	for name, issuer := range map[string]int64{"newcomer@home": w.alice.ID, "somebody@home": w.giver(t).User.ID} {
+		_, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, w.now())
+		rec.Username, rec.Rights, rec.IssuedByUser = name, userRights, issuer
+		if err := w.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
+			t.Fatalf("CreateOneTimeToken: %v", err)
+		}
 	}
 }
 
@@ -179,6 +181,7 @@ func (w *linkWorld) left(t *testing.T) map[string]int {
 	if err := errors.Join(err, err2, err3); err != nil {
 		t.Fatal(err)
 	}
+	invites = slices.DeleteFunc(invites, func(rec access.OneTimeToken) bool { return rec.IssuedByUser != w.alice.ID })
 	return map[string]int{"sessions": len(sessionsOf(t, w.mem, w.alice.ID)), "browsers": len(browsers), "keys": len(keys), "invites": len(invites)}
 }
 
@@ -482,6 +485,17 @@ func TestALinkEnds(t *testing.T) {
 		},
 		"turned_off":  func(t *testing.T, w *linkWorld) { w.change(t, w.alice, func(u *access.User) { u.Enabled = false }) },
 		"mail_is_off": func(_ *testing.T, w *linkWorld) { w.set(account.Rules{HTTPSOrigin: testHTTPSOrigin}) },
+		"the_provider_took_over": func(t *testing.T, w *linkWorld) {
+			w.change(t, w.alice, func(u *access.User) {
+				u.PasswordHash, u.OIDC = access.Hash{}, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"}
+			})
+		},
+		"single_sign_on_alone": func(t *testing.T, w *linkWorld) {
+			w.change(t, w.alice, func(u *access.User) {
+				u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"}
+			})
+			storeMode(t, w.mem, account.SSOOnly)
+		},
 		"a_new_password": func(t *testing.T, w *linkWorld) {
 			p := w.sessionPrincipal(t, w.alice, w.now())
 			if _, err := w.svc.SetPassword(t.Context(), localClient, p, account.PasswordChange{Current: access.NewSecret(goodPassword), Password: access.NewSecret(chosenPassword)}); err != nil {
