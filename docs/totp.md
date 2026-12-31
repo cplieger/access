@@ -180,7 +180,7 @@ The lasting keys of the login service are not in the hook. access seals one agai
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/main/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
 
 ```go
 TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
