@@ -55,7 +55,7 @@ func TestTheSecondStepApart(t *testing.T) {
 	}
 }
 
-// TestAFailureTheAccountDidNotLookAt counts on its address alone.
+// TestAFailureTheAccountDidNotLookAt counts on its address, and on the name it was typed with.
 func TestAFailureTheAccountDidNotLookAt(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
@@ -77,4 +77,10 @@ func TestAFailureTheAccountDidNotLookAt(t *testing.T) {
 	if got := room(t, l, UserKey(1)); got != 1 {
 		t.Errorf("after a counted failure the account has room for %d, want 1", got)
 	}
+
+	names, _ := newTest(t, testConfig())
+	for i := range 3 {
+		open(t, names, typedBy(nthIP(10+i), "alice@home", true)).FailUncounted()
+	}
+	suspects(t, names, nthIP(20), NameKey("alice@home"), true, "after three on her name that brought their task")
 }
