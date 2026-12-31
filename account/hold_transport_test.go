@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // transportBound is how long a client waits for its held request to end
@@ -256,14 +257,14 @@ func (fd *feed) publish(ev account.Event) {
 }
 
 // heldSession stores a session of u and returns its principal and token.
-func heldSession(t *testing.T, f *fixture, u *access.User) (access.Principal, access.Secret) {
+func heldSession(t *testing.T, f *fixture, u *access.User) (access.Principal, masked.Secret) {
 	t.Helper()
 	now := time.Now()
 	return f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
 }
 
 // request is a GET of path on s carrying token as the session cookie.
-func (s *heldServer) request(t *testing.T, path string, token access.Secret) *http.Request {
+func (s *heldServer) request(t *testing.T, path string, token masked.Secret) *http.Request {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, s.URL+path, http.NoBody)
 	if err != nil {

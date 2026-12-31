@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // canonical is the username an audit may name: the normalised form, or ""
@@ -40,8 +41,8 @@ func serveSetupPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token := access.NewSecret(req.Token)
-	password := access.NewSecret(req.Password)
+	token := masked.NewSecret(req.Token)
+	password := masked.NewSecret(req.Password)
 	c.username = canonical(req.Username)
 	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username, Choice: req.SetupChoice})
 	if err != nil {
@@ -65,9 +66,9 @@ func serveLoginPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password := access.NewSecret(req.Password)
+	password := masked.NewSecret(req.Password)
 	c.username = canonical(req.Username)
-	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username, SolvedTask: access.NewSecret(req.SolvedTask)})
+	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username, SolvedTask: masked.NewSecret(req.SolvedTask)})
 	if err != nil {
 		return err
 	}
@@ -176,8 +177,8 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token := access.NewSecret(req.Token)
-	password := access.NewSecret(req.Password)
+	token := masked.NewSecret(req.Token)
+	password := masked.NewSecret(req.Password)
 	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password})
 	if err != nil {
 		return err
@@ -191,7 +192,7 @@ func serveInviteAcceptPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	pc, err := h.acct.AcceptInvitePasskeyBegin(c.r.Context(), c.client, access.NewSecret(req.Token))
+	pc, err := h.acct.AcceptInvitePasskeyBegin(c.r.Context(), c.client, masked.NewSecret(req.Token))
 	if err != nil {
 		return err
 	}

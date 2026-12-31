@@ -16,6 +16,21 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
+## Where a request comes from, read by one function
+
+An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.
+
+## One type for a secret and one key for all of them
+
+access had a type of its own for a secret and one for what seals. Both are gone, and it takes those of `github.com/cplieger/go/core`, which your app has for its own secrets already.
+
+1. **Write `masked.Secret` for `access.Secret`** and `masked.NewSecret` for `access.NewSecret`, from `github.com/cplieger/go/core/masked`. Both do the same as before. `access.Hash` stays.
+2. **Give access the sealer of your key file** ([What access seals](primitives.md#what-access-seals)): `keys.Sealer()` in `account.TOTPConfig.Sealer` and in `oidc.Config.LastingKeys`. A key file that you kept for access alone is not needed any more. `sealed.NewEphemeral()` takes the place of `access.NewEphemeralSealer()`, and `crypto/rand` that of `access.GenerateSealerKey()` for `FailureKey`.
+3. **Change the key with `sealed.RunRotateKey`** and `account.ResealHook(store)` ([Changing the key](totp.md#changing-the-key)), in place of `Service.ResealTOTP` with two keys in a ring.
+4. **Start with empty accounts,** or have everybody with an authenticator app set it up again: what was sealed before does not open.
+
+The errors `ErrSealInvalid`, `ErrSealExpired` and `ErrSealTooLarge` are `sealed.ErrInvalid`, `sealed.ErrExpired` and `sealed.ErrTooLarge`. access keeps a login service's key of up to about 60 KB now, where the limit was 3 KB.
+
 ## An API key works over plain HTTP at home
 
 For an app that wants it, two lines ([An API key at home](plain-http.md#an-api-key-at-home)):

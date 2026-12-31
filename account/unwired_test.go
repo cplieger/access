@@ -11,6 +11,8 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // unwiredWorld is a Service with passkeys wired and TOTP unwired, under
@@ -32,7 +34,7 @@ func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	storeRecoveryCode(t, f.mem, alice)
-	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), alice)
+	secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), alice)
 	stored, _ := totpRecord(t, f.mem, alice.ID)
 	return &unwiredWorld{pkFixture: f, alice: alice, pr: f.sessionPrincipal(t, alice, time.Now()), secret: secret, stored: stored}
 }
@@ -53,7 +55,7 @@ func (w *unwiredWorld) untouched(t *testing.T) {
 // ErrSecondFactorUnavailable, all write nothing, and a stored record still counts.
 func TestTOTPUnwired(t *testing.T) {
 	t.Parallel()
-	ticket := access.NewSecret("any-ticket")
+	ticket := masked.NewSecret("any-ticket")
 	for _, tc := range []struct {
 		name string
 		call func(t *testing.T, w *unwiredWorld) error
@@ -81,10 +83,6 @@ func TestTOTPUnwired(t *testing.T) {
 		}, nil},
 		{"PendingTOTPFinish", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.PendingTOTPFinish(t.Context(), localClient, ticket, "123456")
-			return err
-		}, nil},
-		{"ResealTOTP", func(t *testing.T, w *unwiredWorld) error {
-			_, _, err := w.svc.ResealTOTP(t.Context())
 			return err
 		}, nil},
 		{"RegenerateRecoveryCode_code_proof", func(t *testing.T, w *unwiredWorld) error {
@@ -150,7 +148,7 @@ func TestAForgottenKeyLetsNobodyIn(t *testing.T) {
 	f := newPK(t, pwOptions{})
 	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
-	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), bob)
+	secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), bob)
 	out, err := f.step1(t.Context(), clientAt(1), "bob@home", goodPassword)
 	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {

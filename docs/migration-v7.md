@@ -19,20 +19,20 @@ Functional options are gone. Each constructor takes one struct whose zero values
 | `NewSessionVerifier`, `NewAPIKeyVerifier`, `SessionVerifier`, `APIKeyVerifier` and their store interfaces | built inside `New` from its `Config`; the store side is `AuthenticatorStore` |
 | `NewHasher(params, opts...)`, `HasherOption` | `NewHasher(access.HasherConfig{Params, Budget, Wait})` |
 | `WithPepper` | none |
-| `oidc.NewProvider(ctx, cfg, opts...)`, `oidc.Config = auth.OIDCConfig` | `oidc.NewProvider(ctx, oidc.Config{...})` with its own struct. `RedirectURI` is renamed `RedirectURL`, `ClientSecret` is an `access.Secret`, and `HTTPClient`, `FlowSealer` and `Now` are fields. `Name`, the provider's display name, is required |
+| `oidc.NewProvider(ctx, cfg, opts...)`, `oidc.Config = auth.OIDCConfig` | `oidc.NewProvider(ctx, oidc.Config{...})` with its own struct. `RedirectURI` is renamed `RedirectURL`, `ClientSecret` is a `masked.Secret`, and `HTTPClient`, `FlowSealer` and `Now` are fields. `Name`, the provider's display name, is required |
 | `oidc.ValidateConfig(cfg)` | `oidc.Config.Validate()` |
 | `ratelimit.New(ctx, cfg) *RateLimiter` | `ratelimit.New(ctx, cfg) (*Limiter, error)`. |
 
 ## Secrets and hashes are their own types
 
-Every plaintext credential is an `access.Secret` and every stored hash an `access.Hash`. Both print as redacted, neither compiles under `==`, and neither has a JSON or text decoder. Call `Reveal()` where the value leaves your process, and wrap a string you decoded with `NewSecret` or `NewHash`. Compare hashes with `Hash.Equal` and key a map on `Hash.Key()`.
+Every plaintext credential is a `masked.Secret` and every stored hash an `access.Hash`. Both print as redacted, neither compiles under `==`, and neither has a JSON or text decoder. Call `Reveal()` where the value leaves your process, and wrap a string you decoded with `NewSecret` or `NewHash`. Compare hashes with `Hash.Equal` and key a map on `Hash.Key()`.
 
 | auth v6 | access |
 | --- | --- |
 | `User.PasswordHash`, `Session.TokenHash`, `Key.KeyHash` as `string` | `access.Hash` |
-| `GenerateSessionToken`, `SessionHash`, `APIKeyHash` | the hash is an `access.Hash`, and `GenerateSessionToken`'s token an `access.Secret` |
-| `GenerateOpaqueToken`, `VerifyOpaqueToken` | `GenerateOpaqueToken() (access.Secret, access.Hash)`; `VerifyOpaqueToken` takes the stored `access.Hash` |
-| `GenerateAPIKey(prefix)` returning four strings | `GenerateAPIKey(prefix) (GeneratedKey, error)`, with `Plaintext` an `access.Secret` and `Hash` an `access.Hash` |
+| `GenerateSessionToken`, `SessionHash`, `APIKeyHash` | the hash is an `access.Hash`, and `GenerateSessionToken`'s token a `masked.Secret` |
+| `GenerateOpaqueToken`, `VerifyOpaqueToken` | `GenerateOpaqueToken() (masked.Secret, access.Hash)`; `VerifyOpaqueToken` takes the stored `access.Hash` |
+| `GenerateAPIKey(prefix)` returning four strings | `GenerateAPIKey(prefix) (GeneratedKey, error)`, with `Plaintext` a `masked.Secret` and `Hash` an `access.Hash` |
 | `SessionReader.SessionByHash`, `APIKeyReader.APIKeyByHash` | take an `access.Hash` |
 
 ## Authentication returns a Principal
@@ -183,7 +183,7 @@ Code written against an earlier development release, one that predates the secur
 
 ## Tokens and display text in account
 
-`account.Service.CreateInvite` returns an `account.IssuedToken{Plaintext, ExpiresAt}` in place of an `access.Secret`. `ExpiresAt` is the stored expiry, which an API key's own `ExpiresAt` caps when a key issues the token, so the expiry you show is the one the token has. `accesshttp` copies it into `TokenResponse.ExpiresAt`.
+`account.Service.CreateInvite` returns an `account.IssuedToken{Plaintext, ExpiresAt}` in place of a `masked.Secret`. `ExpiresAt` is the stored expiry, which an API key's own `ExpiresAt` caps when a key issues the token, so the expiry you show is the one the token has. `accesshttp` copies it into `TokenResponse.ExpiresAt`.
 
 A label (a key or session label, or a passkey name) and a display name follow RFC 8266's Nickname profile, `access.NormalizeDisplayName`: a valid one is stored in its mapped form, with its spaces trimmed and collapsed and NFKC applied, and one that is too long, or that holds a disallowed character, returns an `*account.TextError{Field, Reason}` before any write. A disallowed character is invalid UTF-8, a control, or an invisible, bidi-override or private-use character, which includes an emoji written with a variation selector or a joiner. A display name, session label or passkey name that maps to empty clears the field. `Field` is `label` or `display_name`, and `Reason` is `empty`, `too_long` or `disallowed_character`; `account.TextErrors()` lists the pairs an operation returns. `accesshttp` answers it with 400 `auth_bad_request` and the `Reason` `<field>_<reason>`, for example `label_too_long`, never with a 500.
 

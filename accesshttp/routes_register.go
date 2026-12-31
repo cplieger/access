@@ -1,8 +1,8 @@
 package accesshttp
 
 import (
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 func serveRegisterPassword(h *Handler, c *call) error {
@@ -10,7 +10,7 @@ func serveRegisterPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password := access.NewSecret(req.Password)
+	password := masked.NewSecret(req.Password)
 	c.username = canonical(req.Username)
 	out, err := h.acct.RegisterPassword(c.r.Context(), c.client, account.Registration{Username: req.Username, Password: password})
 	if err != nil {

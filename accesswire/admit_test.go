@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/core/errcode"
@@ -740,6 +741,17 @@ func TestRecentAuthServiceClosed(t *testing.T) {
 	}
 	if !f.logs.contains("level=WARN msg=access.recent_sign_in.unavailable") {
 		t.Errorf("no WARN line for the closed service:\n%s", f.logs.String())
+	}
+}
+
+// A line about a request names the app's row, not a word of the guard's own.
+func TestTheLogNamesTheRow(t *testing.T) {
+	store := &counted{Store: accesstest.NewMemStore()}
+	f := newFixture(t, setup{store: accesstest.Direct(store)})
+	store.down.Store(true)
+	checkRefused(t, f, f.do(t, "/me", credentialNamed("admin")), un)
+	if !f.logs.contains("msg=access.credential.unavailable part=gate route=me.get ") {
+		t.Errorf("no line names the row:\n%s", f.logs.String())
 	}
 }
 

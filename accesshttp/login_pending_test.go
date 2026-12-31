@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // requireRule is an env under RequireSecondFactor with passkeys wired.
@@ -155,7 +156,7 @@ func TestTicketIsNoCredential(t *testing.T) {
 
 // storedInvite is invite's token, issued through a session written to the
 // store, since root's password sign-in pends under the rule.
-func (e *env) storedInvite(t testing.TB) access.Secret {
+func (e *env) storedInvite(t testing.TB) masked.Secret {
 	t.Helper()
 	e.createUser(t, "root@home", adminRights)
 	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root@home", 0, 0)), account.NewUser{Username: "invitee@home", Rights: userRights}, 0, account.DeliverLink)

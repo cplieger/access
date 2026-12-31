@@ -11,6 +11,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // singleAllowAll declares one account and allows every decision, so only
@@ -90,7 +92,7 @@ func TestServiceOwner(t *testing.T) {
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
 			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("SetupWithPassword = %v", err)
 		}
@@ -110,7 +112,7 @@ func TestServiceOwner(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "new@home", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "new@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil || in.User.ID != was.ID {
 			t.Errorf("setup under another address = %+v, %v; want the only account's number, %d", in.User, err, was.ID)
 		}
@@ -185,7 +187,7 @@ type appWorld struct {
 	rules  atomic.Pointer[account.Rules]
 }
 
-var appSealer = access.NewEphemeralSealer()
+var appSealer = sealed.NewEphemeral()
 
 func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	t.Helper()
@@ -291,7 +293,7 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
-			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: access.NewSecret(goodPassword)})
+			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: masked.NewSecret(goodPassword)})
 			return err
 		}},
 		{name: "enable_a_disabled_account", run: func() error {
@@ -329,7 +331,7 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 // rowSetup: first setup creates the owner under every Policy.
 func rowSetup(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = ap.policy }})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}

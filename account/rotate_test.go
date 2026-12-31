@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 func TestRotationKeepsSession(t *testing.T) {
@@ -55,7 +56,7 @@ func TestRotationKeepsSession(t *testing.T) {
 		}},
 		{name: "password_removal", remembers: true, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			p.enrol(t, pr.User, accesstest.NewPasskeyDevice(t))
-			return p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+			return p.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword))
 		}},
 		{name: "key_minting", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
 			created, err := p.svc.CreateAPIKey(t.Context(), account.As(pr), pr.User.ID, account.NewKey{Label: "ci", Rights: []string{"read"}})
@@ -162,14 +163,14 @@ func withoutToken(s access.Session) access.Session {
 // no token of that session authenticates and the store holds none.
 func TestRotateRacingRevoke(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T) (*pwFixture, access.Principal, access.Secret, access.Principal) {
+	setup := func(t *testing.T) (*pwFixture, access.Principal, masked.Secret, access.Principal) {
 		p := newPW(t, pwOptions{})
 		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		target, token := p.signedInVia(t, u, access.MethodPassword)
 		other, _ := p.signedInVia(t, u, access.MethodPassword)
 		return p, target, token, other
 	}
-	dead := func(t *testing.T, p *pwFixture, target access.Principal, tokens ...access.Secret) {
+	dead := func(t *testing.T, p *pwFixture, target access.Principal, tokens ...masked.Secret) {
 		t.Helper()
 		for _, tok := range tokens {
 			if tok.IsZero() {

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // clock is a Maker's time in a test.
@@ -340,7 +340,7 @@ func TestTheExample(t *testing.T) {
 	for i := range key {
 		key[i] = byte(i)
 	}
-	m.key = access.NewSecret(string(key))
+	m.key = masked.NewSecret(string(key))
 	fields := make([]byte, sealedLen)
 	var want example
 	for { // a number with a low counter, so that the tests are quick

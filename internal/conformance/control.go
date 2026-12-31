@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // controlError is a control request the fixture refuses, naming the
@@ -165,10 +167,10 @@ func (w *world) user(ctx context.Context, name string) (*access.User, error) {
 	return u, err
 }
 
-func (w *world) session(ctx context.Context, name string, authAge time.Duration) (access.Secret, *access.Session, error) {
+func (w *world) session(ctx context.Context, name string, authAge time.Duration) (masked.Secret, *access.Session, error) {
 	u, err := w.user(ctx, name)
 	if err != nil {
-		return access.Secret{}, nil, err
+		return masked.Secret{}, nil, err
 	}
 	token, hash := access.GenerateSessionToken()
 	now := time.Now()
@@ -234,9 +236,9 @@ func (w *world) object(ctx context.Context, in objectRequest) (object, error) {
 		return object{ID: strconv.FormatInt(p.ID, 10)}, err
 	case "totp":
 		secret := totp.NewSecret()
-		sealed, err := w.sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), secret)
+		value, err := w.sealer.SealAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), secret)
 		if err == nil {
-			err = w.mem.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: time.Now().Add(-time.Minute)})
+			err = w.mem.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: value, CreatedAt: time.Now().Add(-time.Minute)})
 		}
 		return object{Code: totp.Code(secret, totp.Step(time.Now()))}, err
 	}

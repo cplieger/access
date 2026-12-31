@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (
@@ -171,7 +172,7 @@ func linkFor(ctx context.Context, tx Tx, j *journal, origin string, u *access.Us
 }
 
 // storeLinkIn stores a new link for u.
-func storeLinkIn(ctx context.Context, tx Tx, u *access.User, now time.Time) (access.Secret, access.OneTimeToken, error) {
+func storeLinkIn(ctx context.Context, tx Tx, u *access.User, now time.Time) (masked.Secret, access.OneTimeToken, error) {
 	secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, linkLives, now)
 	rec.Username, rec.UserID, rec.Generation = u.Username, u.ID, u.RecoveryGeneration
 	return secret, rec, tx.CreateOneTimeToken(ctx, rec)
@@ -213,7 +214,7 @@ func linkStands(r *Rules, u *access.User, sentTo string, sentAt time.Time, gener
 // password or passkey, as a temporary password's does. It changes nothing: the old
 // password stays in force, and the link good, until the last step's write. A link that
 // is not good is access.ErrTokenInvalid.
-func (s *Service) OpenLink(ctx context.Context, c Client, secret access.Secret) (LoginResult, error) {
+func (s *Service) OpenLink(ctx context.Context, c Client, secret masked.Secret) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err

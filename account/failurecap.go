@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // hashing is the part of *access.Hasher account reaches, only through
@@ -170,7 +171,7 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // when the store holds none of it (the standard's rule 12.2), Fail once the
 // store may hold it. A panic settles by the same rule (countHold.end); one
 // past the verified compare is the caller's, whose deferred Cancel acts.
-func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, password access.Secret, slot bool) error {
+func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, password masked.Secret, slot bool) error {
 	held := a.anonymous
 	if held == nil {
 		var err error
@@ -240,7 +241,7 @@ func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 // zero hash, which fails after the same derivations. A masked attempt
 // compares the zero hash, so it never signs in, and so does a sign-in with a
 // dormant password, or a right one would take longer to be refused than a wrong one.
-func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
+func (a *passwordAttempt) compared(lockedBefore bool, password masked.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
 	switch {

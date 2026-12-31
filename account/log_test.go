@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // wholeLog is a LogRange Limit no test log reaches.
@@ -686,7 +687,7 @@ func TestLogActorSnapshot(t *testing.T) {
 }
 
 // mustPrincipal is the principal the Authenticator grants for token.
-func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Principal {
+func mustPrincipal(t *testing.T, f *fixture, token masked.Secret) access.Principal {
 	t.Helper()
 	p, err := f.authenticate(t.Context(), token)
 	if err != nil {
@@ -861,7 +862,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 	t.Run("no_secret_type", func(t *testing.T) {
 		t.Parallel()
 		if path, found := secretField(reflect.TypeFor[account.LogEntry](), "LogEntry", map[reflect.Type]bool{}); found {
-			t.Errorf("%s holds an access.Secret or access.Hash", path)
+			t.Errorf("%s holds an masked.Secret or access.Hash", path)
 		}
 	})
 	t.Run("reviewed_text_fields", func(t *testing.T) {
@@ -880,13 +881,13 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 }
 
 var (
-	secretType = reflect.TypeFor[access.Secret]()
+	secretType = reflect.TypeFor[masked.Secret]()
 	hashType   = reflect.TypeFor[access.Hash]()
 )
 
 // secretField walks t's type graph through structs, pointers, slices,
 // arrays and maps, and returns the path of the first field whose type is
-// access.Secret or access.Hash.
+// masked.Secret or access.Hash.
 func secretField(t reflect.Type, path string, seen map[reflect.Type]bool) (string, bool) {
 	if t == secretType || t == hashType {
 		return path, true
@@ -1015,7 +1016,7 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			t.Parallel()
 			w := newLinkWorld(t, linkRules())
 			ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false); err != nil {
+			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); err != nil {
 				t.Fatalf("SetCredentialPassword = %v", err)
 			}
 			note(logOf(t, w.mem))

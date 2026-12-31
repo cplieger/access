@@ -11,6 +11,8 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // testIssuer is the issuer every test IdP presents unless a test names
@@ -23,7 +25,7 @@ const testCallback = testOrigin + "/api/auth/oidc/callback"
 // useIdP starts an IdP for o, presenting testIssuer unless o.URL names
 // another, and makes its Provider, sealing flows with sealer (nil: the
 // Provider's own), the one Rules.OIDC resolves to.
-func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *access.Sealer) *accesstest.IdP {
+func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *sealed.Sealer) *accesstest.IdP {
 	t.Helper()
 	if o.URL == "" {
 		o.URL = testIssuer
@@ -34,11 +36,11 @@ func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *access.Seale
 	return idp
 }
 
-func newProvider(t testing.TB, idp *accesstest.IdP, sealer *access.Sealer) *oidc.Provider {
+func newProvider(t testing.TB, idp *accesstest.IdP, sealer *sealed.Sealer) *oidc.Provider {
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer, Name: "Authelia", LastingKeys: access.NewEphemeralSealer(),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
+		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer, Name: "Authelia", LastingKeys: sealed.NewEphemeral(),
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)

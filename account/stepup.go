@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/core/masked"
 )
 
 // StepUpPassword re-proves p's user with password and rotates p's session to
@@ -19,7 +20,7 @@ import (
 // password alone steps nobody up (ErrSecondFactorHeld). It is looked at once the
 // password is right, counted and matched as StepUpCode's, with its answers. The two
 // together are what a sign-in asks, so the step-up is a full one.
-func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret, code string) (Issued, error) {
+func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password masked.Secret, code string) (Issued, error) {
 	withCode := code != ""
 	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p, withCode)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 func noForwarder(netip.Addr) bool { return false }
@@ -176,7 +177,7 @@ func TestLocalityAsSetupRule(t *testing.T) {
 	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) {
 		r.SetupTokenRequired = account.Locality{Forwarder: noForwarder}.TokenRequired
 	}), edit: withBusyHasher(t)})
-	in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
+	in := account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 	secure := direct("127.0.0.1")
 	secure.Secure = true
 	if _, err := f.svc.SetupWithPassword(t.Context(), account.Client{ClientAddr: secure, Host: "localhost:8080"}, in); !errors.Is(err, access.ErrHashBusy) {

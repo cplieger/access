@@ -6,14 +6,15 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 	"golang.org/x/text/unicode/norm"
 )
 
 // PasswordChange is a person's new password.
 type PasswordChange struct {
 	// Current is the password they hold, zero for somebody who has none.
-	Current  access.Secret
-	Password access.Secret
+	Current  masked.Secret
+	Password masked.Secret
 	// KeepKeys keeps their API keys, and the invites they or a key of theirs gave.
 	// All of them end otherwise: a password is often changed because somebody else
 	// may know it, and whoever did could have made some.
@@ -64,7 +65,7 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 }
 
 // sameNFC reports whether a and b are one password to the hasher.
-func sameNFC(a, b access.Secret) bool {
+func sameNFC(a, b masked.Secret) bool {
 	return subtle.ConstantTimeCompare([]byte(norm.NFC.String(a.Reveal())), []byte(norm.NFC.String(b.Reveal()))) == 1
 }
 
@@ -77,7 +78,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		return PasswordSet{}, err
 	}
 	ch := credentialChange{keepKeys: change.KeepKeys}
-	var shown access.Secret
+	var shown masked.Secret
 	err = s.issuingChange(ctx, byClient(As(p), c).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
 		switch {
@@ -210,7 +211,7 @@ func (s *Service) resetVerified(ctx context.Context, o origin, p access.Principa
 // It commits only while both guards pass and the verified hash is stored, resets
 // the failure record of c's trust context, deletes the TOTP record and recovery
 // code it protected, and rotates p's session into Issued with the device cookie.
-func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) {
+func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current masked.Secret) (Issued, error) {
 	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, err

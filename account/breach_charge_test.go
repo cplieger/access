@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // lookupWindow is, for each password path, the limiter window its breach
@@ -152,7 +153,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		accept := func(c account.Client) error {
-			_, err := f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(breachedPassword)})
+			_, err := f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(breachedPassword)})
 			return err
 		}
 		requirePasswordError(t, accept(clientAt(1)), access.PasswordBreached)
@@ -165,9 +166,9 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(breachedPassword), false)
+		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, masked.NewSecret(breachedPassword), false)
 		requirePasswordError(t, err, access.PasswordBreached)
-		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, access.NewSecret(breachedPassword), false)
+		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, masked.NewSecret(breachedPassword), false)
 		requireRefusedOn(t, err, "lookup")
 		if n := h.requests.Load(); n != 1 {
 			t.Errorf("breach lookups = %d, want 1 from two IP keys", n)
@@ -309,7 +310,7 @@ func TestEndedRequestChargesNoLookup(t *testing.T) {
 	f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	in := account.SetupPassword{Username: "alice@home", Password: access.NewSecret(breachedPassword)}
+	in := account.SetupPassword{Username: "alice@home", Password: masked.NewSecret(breachedPassword)}
 	if _, err := f.svc.SetupWithPassword(ended, localClient, in); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a setup on an ended context = %v, want context.Canceled", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/masked"
 )
 
 // passkeysOff wires passkeys to a relying party that is off now.
@@ -152,8 +153,8 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	}
 	strict.Store(true)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
-	var sfTicket, enrolTicket, setTicket access.Secret
-	ticketOf := func(to *access.Secret, out account.LoginResult, err error) error {
+	var sfTicket, enrolTicket, setTicket masked.Secret
+	ticketOf := func(to *masked.Secret, out account.LoginResult, err error) error {
 		if err == nil && out.Pending == nil {
 			return errors.New("no pending sign-in")
 		}

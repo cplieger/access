@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // storeSession writes a session of u whose activity times are created and
@@ -166,7 +167,7 @@ func TestRotationEndsOldTokenStreams(t *testing.T) {
 	f := newPW(t, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	old := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, old, access.NewSecret(goodPassword), "")
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, old, masked.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
 	}

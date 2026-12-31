@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // client is what the request tells account about its caller, from the
@@ -46,9 +47,9 @@ func (h *Handler) presented(c *account.Client, r *http.Request) {
 		c.Presented = access.SessionHash(token)
 	}
 	device := deviceCookie(session)
-	c.Device = access.NewSecret(device.ReadCookie(r))
+	c.Device = masked.NewSecret(device.ReadCookie(r))
 	setup := setupCookie(session)
-	c.TOTPSetup = access.NewSecret(setup.ReadCookie(r))
+	c.TOTPSetup = masked.NewSecret(setup.ReadCookie(r))
 }
 
 // wireTrue is how a header and a query say yes.

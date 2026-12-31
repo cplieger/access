@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // liveRules is the Rules a test changes while a sign-in is pending.
@@ -291,7 +292,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, role []string) {
+func restoreInvite(t *testing.T, s accesstest.DirectStore, token masked.Secret, role []string) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -312,7 +313,7 @@ func rigAt(t testing.TB, issuer string) *oidcRig {
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: issuer})
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {
@@ -387,7 +388,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 			t.Fatalf("LinkPendingOIDC with a role claim the link did not carry = %v, want linked", err)
 		}
 	})
-	adminUnder := func(t *testing.T) (*oidcFixture, *liveRules, *access.User, access.Secret, *http.Cookie) {
+	adminUnder := func(t *testing.T) (*oidcFixture, *liveRules, *access.User, masked.Secret, *http.Cookie) {
 		t.Helper()
 		live := newLiveRules(staff)
 		f, _, alice := adminLinkFixture(t, pwOptions{rules: live.get}, nil)
@@ -398,7 +399,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		})
 		return f, live, alice, issued.Password, cookie
 	}
-	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret access.Secret, cookie *http.Cookie, want error) {
+	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret masked.Secret, cookie *http.Cookie, want error) {
 		t.Helper()
 		if err := f.adminLink(t, localClient, cookie, "alice@home", secret.Reveal()); !errors.Is(err, want) {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v, want %v", err, want)
@@ -530,7 +531,7 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 		refused(tc.name+": CreatePendingOIDC", err, tc.want)
 		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookies["linked"])
 		refused(tc.name+": LinkPendingOIDC", err, tc.want)
-		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice@home", access.NewSecret("not-a-temporary-password"))
+		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice@home", masked.NewSecret("not-a-temporary-password"))
 		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)

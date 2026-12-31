@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestFirstSetupOnce runs two first setups at once, each under its own
@@ -36,7 +37,7 @@ func TestFirstSetupOnce(t *testing.T) {
 					wg.Go(func() {
 						<-start
 						if via == "go" {
-							_, err := w.svc.SetupWithPassword(context.WithoutCancel(t.Context()), client(), account.SetupPassword{Username: name, Password: access.NewSecret(password)})
+							_, err := w.svc.SetupWithPassword(context.WithoutCancel(t.Context()), client(), account.SetupPassword{Username: name, Password: masked.NewSecret(password)})
 							refused[i] = errors.Is(err, account.ErrSetupComplete)
 							return
 						}

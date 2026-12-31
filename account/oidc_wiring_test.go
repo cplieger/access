@@ -12,6 +12,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // TestOIDCUnavailable: with Rules.OIDC zero, and with it wired to a
@@ -103,7 +105,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr := p.sessionPrincipal(t, alice, time.Now())
 	ctx := t.Context()
-	signedIn := func(token access.Secret) error {
+	signedIn := func(token masked.Secret) error {
 		next, err := p.authenticate(ctx, token)
 		if err == nil {
 			pr = next
@@ -232,11 +234,11 @@ func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 	const otherIssuer = "https://idp.other.example.com"
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
 	other := accesstest.NewIdP(t, accesstest.IdPOptions{URL: otherIssuer})
-	sealer := access.NewEphemeralSealer()
+	sealer := sealed.NewEphemeral()
 	build := func(t *testing.T, at *accesstest.IdP, edit func(*oidc.Config)) *oidc.Provider {
 		t.Helper()
 		cfg := oidc.Config{
-			IssuerURL: at.Issuer(), ClientID: at.ClientID(), ClientSecret: access.NewSecret(at.ClientSecret()),
+			IssuerURL: at.Issuer(), ClientID: at.ClientID(), ClientSecret: masked.NewSecret(at.ClientSecret()),
 			RedirectURL: oidcCallback, HTTPClient: at.Client(), FlowSealer: sealer, Name: "Authelia",
 		}
 		if edit != nil {
@@ -248,7 +250,7 @@ func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 		}
 		return p
 	}
-	rotatedOut := func(c *oidc.Config) { c.ClientSecret = access.NewSecret("a-secret-the-idp-no-longer-accepts") }
+	rotatedOut := func(c *oidc.Config) { c.ClientSecret = masked.NewSecret("a-secret-the-idp-no-longer-accepts") }
 	for _, tc := range []struct {
 		at   *accesstest.IdP
 		edit func(*oidc.Config)

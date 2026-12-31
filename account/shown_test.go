@@ -7,12 +7,13 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // browser is a client whose browser keeps the set-up cookie it is given.
 type browser struct{ c account.Client }
 
-func (b *browser) keep(setup access.Secret) {
+func (b *browser) keep(setup masked.Secret) {
 	if !setup.IsZero() {
 		b.c.TOTPSetup = setup
 	}
@@ -30,7 +31,7 @@ func (b *browser) begin(t *testing.T, f *sfFixture, p access.Principal) (text st
 }
 
 // beginPending is what b's sign-in page shows for ticket.
-func (b *browser) beginPending(t *testing.T, f *sfFixture, ticket access.Secret) string {
+func (b *browser) beginPending(t *testing.T, f *sfFixture, ticket masked.Secret) string {
 	t.Helper()
 	e, err := f.svc.PendingTOTPBegin(t.Context(), b.c, ticket)
 	if err != nil {
@@ -41,7 +42,7 @@ func (b *browser) beginPending(t *testing.T, f *sfFixture, ticket access.Secret)
 }
 
 // signIn is the ticket alice's password is answered with, to enrol.
-func (b *browser) signIn(t *testing.T, f *sfFixture, password string) access.Secret {
+func (b *browser) signIn(t *testing.T, f *sfFixture, password string) masked.Secret {
 	t.Helper()
 	out, err := f.step1(t.Context(), b.c, "alice@home", password)
 	return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -165,7 +166,7 @@ func TestFirstSignInShowsTheSameCode(t *testing.T) {
 		if again := b.beginPending(t, f, ticket); again != first {
 			t.Fatal("the second sign-in shows another code")
 		}
-		if _, err := f.svc.PendingTOTPFinish(t.Context(), b.c, ticket, codeNow(secretOf(t, account.TOTPEnrolment{Text: access.NewSecret(first)}))); err != nil {
+		if _, err := f.svc.PendingTOTPFinish(t.Context(), b.c, ticket, codeNow(secretOf(t, account.TOTPEnrolment{Text: masked.NewSecret(first)}))); err != nil {
 			t.Errorf("PendingTOTPFinish with the code scanned before = %v, want enrolled", err)
 		}
 		if after, _ := b.begin(t, f, f.sessionPrincipal(t, alice, time.Now())); after == first {
@@ -217,7 +218,7 @@ func TestFirstSignInShowsTheSameCode(t *testing.T) {
 		r.SetupTokenRequired = tokenless
 		f := newSF(t, r, pwOptions{})
 		b := &browser{c: localClient}
-		draft := func(name string) access.Secret {
+		draft := func(name string) masked.Secret {
 			return setupDraft(t, f, localClient, setupIn(name), access.MethodTOTP, access.MethodPasskey)
 		}
 		first := b.beginPending(t, f, draft("owner@home"))
@@ -236,7 +237,7 @@ func TestFirstSignInShowsTheSameCode(t *testing.T) {
 		f := newSF(t, r, pwOptions{})
 		passwordUser(t, f.mem, f.hasher, "owner@home", goodPassword) // nobody signs up before the app is set up
 		b := &browser{c: localClient}
-		draft := func() access.Secret {
+		draft := func() masked.Secret {
 			out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("eve@home"))
 			if err != nil || out.Pending == nil {
 				t.Fatalf("RegisterPassword = %+v, %v; want a pending enrolment", out, err)

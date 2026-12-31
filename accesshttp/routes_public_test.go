@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
@@ -269,17 +270,17 @@ func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Cli
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
 }
 
-func (c *tokenCounting) AcceptInvitePasskeyBegin(ctx context.Context, cl account.Client, token access.Secret) (account.PendingCeremony, error) {
+func (c *tokenCounting) AcceptInvitePasskeyBegin(ctx context.Context, cl account.Client, token masked.Secret) (account.PendingCeremony, error) {
 	c.calls.Add(1)
 	return c.accountAPI.AcceptInvitePasskeyBegin(ctx, cl, token)
 }
 
-func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
+func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token masked.Secret) (string, error) {
 	c.calls.Add(1)
 	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
 }
 
-func (c *tokenCounting) OpenLink(ctx context.Context, cl account.Client, secret access.Secret) (account.LoginResult, error) {
+func (c *tokenCounting) OpenLink(ctx context.Context, cl account.Client, secret masked.Secret) (account.LoginResult, error) {
 	c.calls.Add(1)
 	return c.accountAPI.OpenLink(ctx, cl, secret)
 }
@@ -341,7 +342,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		{"setup_token_missing", tokenRequired, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
 		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, "") }, true, access.CodeRateLimited},
 		{"invite_token_invalid", envOptions{}, "authInviteAcceptPassword", func(t *testing.T, _ *env) string {
-			return inviteBody(t, access.NewSecret("not-an-invite"), testPassword)
+			return inviteBody(t, masked.NewSecret("not-an-invite"), testPassword)
 		}, true, access.CodeTokenInvalid},
 	}
 	for _, tc := range cases {

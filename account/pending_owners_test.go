@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // mustPutToken is c.PutToken, failing t on a refusal.
@@ -360,7 +361,7 @@ func TestStepOneFullList(t *testing.T) {
 	f := newSF(t, account.Rules{}, pwOptions{})
 	f.at.Store(&t0)
 	login := func(name string) (account.LoginResult, error) {
-		return f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: access.NewSecret(goodPassword)})
+		return f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: masked.NewSecret(goodPassword)})
 	}
 	for _, name := range []string{"alice@home", "bob@home"} {
 		storeTOTP(t, f.mem, passwordUser(t, f.mem, f.hasher, name, goodPassword))
@@ -395,7 +396,7 @@ func TestInviteDraftOwnEntry(t *testing.T) {
 	if _, live := account.TicketOf(f.svc, old); live {
 		t.Error("an invite's earlier draft survived its acceptance again")
 	}
-	for name, ticket := range map[string]access.Secret{"fresh": fresh, "other invite's": first} {
+	for name, ticket := range map[string]masked.Secret{"fresh": fresh, "other invite's": first} {
 		if _, live := account.TicketOf(f.svc, ticket); !live {
 			t.Errorf("the %s draft is gone", name)
 		}

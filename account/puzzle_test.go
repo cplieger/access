@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // newPuzzle is an app whose sign-in page solves tasks, with alice@home.
@@ -35,7 +36,7 @@ func (p *pwFixture) proved(t *testing.T, c account.Client, name, pw string) (acc
 	if err != nil {
 		t.Fatalf("SignInTask: %v", err)
 	}
-	return completed(p.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(pw), SolvedTask: access.NewSecret(accesstest.SolveTask(t, task))}))
+	return completed(p.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: masked.NewSecret(pw), SolvedTask: masked.NewSecret(accesstest.SolveTask(t, task))}))
 }
 
 func (p *pwFixture) asksProof(t *testing.T, c account.Client, name, pw, when string) {
@@ -94,7 +95,7 @@ func TestOneProofIsOneTry(t *testing.T) {
 	}
 	proof := accesstest.SolveTask(t, task)
 	try := func(name, proof string) error {
-		_, err := completed(f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: access.NewSecret(wrongPassword), SolvedTask: access.NewSecret(proof)}))
+		_, err := completed(f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: name, Password: masked.NewSecret(wrongPassword), SolvedTask: masked.NewSecret(proof)}))
 		return err
 	}
 	for name, p := range map[string]string{"alice@home": proof, "bob@home": "no proof at all", "carol@home": ""} {
@@ -232,6 +233,6 @@ func TestATemporaryPasswordWithAProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: access.NewSecret(temporary), SolvedTask: access.NewSecret(accesstest.SolveTask(t, task))})
+	out, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: masked.NewSecret(temporary), SolvedTask: masked.NewSecret(accesstest.SolveTask(t, task))})
 	pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 }

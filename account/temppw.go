@@ -5,8 +5,8 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
+	"github.com/cplieger/go/core/masked"
 )
 
 // temporaryPasswordRandomBytes is a temporary password's entropy: 64 bits,
@@ -21,11 +21,11 @@ const temporaryPasswordBytes = temporaryPasswordRandomBytes + 2
 // newTemporaryPassword draws a temporary password from crypto/rand: shown is
 // its displayed form, XXXX-XXXX-XXXX-XXXX, and canonical the 16 symbols its
 // hash covers.
-func newTemporaryPassword() (shown access.Secret, canonical string) {
+func newTemporaryPassword() (shown masked.Secret, canonical string) {
 	var r [temporaryPasswordRandomBytes]byte
 	_, _ = rand.Read(r[:]) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	canonical = temporaryPasswordFrom(r)
-	return access.NewSecret(groupFours(canonical)), canonical
+	return masked.NewSecret(groupFours(canonical)), canonical
 }
 
 // temporaryPasswordFrom is the canonical value of random: the bytes, then

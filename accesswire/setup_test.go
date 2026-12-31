@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 )
@@ -136,7 +137,7 @@ func TestSetupRow(t *testing.T) {
 				t.Errorf("the call ran %d times, want 2", a.ran)
 			}
 			client := account.Client{Secure: true}
-			if _, err := a.accounts.SetupWithPassword(t.Context(), client, account.SetupPassword{Token: access.NewSecret(a.code), Username: "owner@example.org", Password: access.NewSecret("a-long-owner-password-9")}); err != nil {
+			if _, err := a.accounts.SetupWithPassword(t.Context(), client, account.SetupPassword{Token: masked.NewSecret(a.code), Username: "owner@example.org", Password: masked.NewSecret("a-long-owner-password-9")}); err != nil {
 				t.Fatalf("the setup with the same code = %v", err)
 			}
 			for _, sent := range []string{a.code, ""} {

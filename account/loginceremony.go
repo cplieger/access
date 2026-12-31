@@ -2,12 +2,14 @@ package account
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const loginSealPurpose = "access/passkey-login"
@@ -41,7 +43,7 @@ type loginCeremonies struct {
 // random GCM nonces a key may take, and goes with its uses at retires.
 type loginKey struct {
 	since  time.Time
-	sealer *access.Sealer
+	sealer *sealed.Sealer
 	used   map[[sha256.Size]byte]struct{}
 	byUser map[int64]int
 	id     uint64
@@ -79,11 +81,12 @@ func (l *loginCeremonies) seal(state []byte, now time.Time) string {
 	l.retireLocked(now)
 	if l.keys[1] == nil || !l.keys[1].seals(now) {
 		l.nextID++
-		l.keys = [2]*loginKey{l.keys[1], {since: now, sealer: access.NewEphemeralSealer(), used: make(map[[sha256.Size]byte]struct{}), byUser: make(map[int64]int), id: l.nextID}}
+		l.keys = [2]*loginKey{l.keys[1], {since: now, sealer: sealed.NewEphemeral(), used: make(map[[sha256.Size]byte]struct{}), byUser: make(map[int64]int), id: l.nextID}}
 	}
 	sealer := l.keys[1].sealer
 	l.mu.Unlock()
-	id, _ := sealer.Seal(loginSealPurpose, state, now.Add(access.PasskeyCeremonyTimeout)) // BeginLogin's state has one size, far below access.MaxSealPayload
+	ends := now.Add(access.PasskeyCeremonyTimeout).UnixNano()
+	id, _ := sealer.SealAtRest(loginSealPurpose, append(binary.BigEndian.AppendUint64(nil, uint64(ends)), state...)) //nolint:gosec // G115: open reads the same bits back. BeginLogin's state has one size, far below what a Sealer takes
 	return id
 }
 
@@ -98,10 +101,11 @@ func (l *loginCeremonies) open(id string, now time.Time) ([]byte, loginUse, erro
 		if k == nil {
 			continue
 		}
-		state, err := k.sealer.Open(loginSealPurpose, id, now)
-		if err != nil {
+		plain, _, err := k.sealer.OpenAtRest(loginSealPurpose, id)
+		if err != nil || now.UnixNano() >= int64(binary.BigEndian.Uint64(plain)) { //nolint:gosec // G115: as seal wrote them
 			continue
 		}
+		state := plain[8:]
 		use := loginUse{digest: sha256.Sum256(state), key: k.id}
 		l.mu.Lock()
 		_, used := k.used[use.digest]
@@ -122,14 +126,14 @@ func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.retireLocked(now)
-	var sealed, oldest *loginKey
+	var by, oldest *loginKey
 	held := 0
 	for _, k := range l.keys {
 		if k == nil {
 			continue
 		}
 		if k.id == use.key {
-			sealed = k
+			by = k
 		}
 		if n := k.byUser[user]; n > 0 {
 			held += n
@@ -138,16 +142,16 @@ func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 			}
 		}
 	}
-	if sealed == nil {
+	if by == nil {
 		return errLoginUnsealed
 	}
-	if _, used := sealed.used[use.digest]; used {
+	if _, used := by.used[use.digest]; used {
 		return errLoginSpent
 	}
 	if held >= maxSpentPerUser {
 		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: oldest.retires().Sub(now)}
 	}
-	sealed.used[use.digest] = struct{}{}
-	sealed.byUser[user]++
+	by.used[use.digest] = struct{}{}
+	by.byUser[user]++
 	return nil
 }
