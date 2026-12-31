@@ -21,28 +21,32 @@ import (
 // check needs and returns its attempt, a wrong secret.
 type countedCheck struct {
 	prep   func(t *testing.T, f *sfFixture) func() error
+	key    keyOf // of the window it is counted in
 	name   string
 	method access.Method
 	slot   bool // the check takes an untrusted slot
 }
 
+// keyOf is a kind of limiter key.
+type keyOf = func(userID int64) ratelimit.Account
+
 func countedChecks() []countedCheck {
 	return []countedCheck{
-		{name: "password", method: access.MethodPassword, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
+		{name: "password", method: access.MethodPassword, key: ratelimit.UserKey, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
 			passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			return func() error {
 				_, err := f.step1(t.Context(), clientAt(1), "alice@home", wrongPassword)
 				return err
 			}
 		}},
-		{name: "recovery_code", method: access.MethodRecoveryCode, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
+		{name: "recovery_code", method: access.MethodRecoveryCode, key: ratelimit.StepKey, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
 			_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			return func() error {
 				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, "0000-0000-0000-0000")
 				return err
 			}
 		}},
-		{name: "totp_code", method: access.MethodTOTP, prep: func(t *testing.T, f *sfFixture) func() error {
+		{name: "totp_code", method: access.MethodTOTP, key: ratelimit.StepKey, prep: func(t *testing.T, f *sfFixture) func() error {
 			_, ticket, _ := codeTicket(t, f, clientAt(1))
 			return func() error {
 				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000")
@@ -87,7 +91,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 				if got := account.AllowanceUsed(f.svc); got != want {
 					t.Errorf("untrusted slots taken = %d, want %d: a slot follows what the store may hold", got, want)
 				}
-				wantWindowFailure(t, f, "alice@home", published)
+				wantWindowFailure(t, f, "alice@home", c.key, published)
 			})
 		}
 	}
@@ -241,7 +245,7 @@ func TestRecoveryCodeChargesFollowTheClear(t *testing.T) {
 			if got := account.AllowanceUsed(f.svc); got != used+1 {
 				t.Errorf("untrusted slots taken = %d, want %d: the count committed", got, used+1)
 			}
-			wantWindowFailure(t, f, "alice@home", c.failed)
+			wantWindowFailure(t, f, "alice@home", ratelimit.StepKey, c.failed)
 		})
 	}
 }
@@ -254,33 +258,33 @@ func twoPerHour(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 2, Wind
 // failed it holds one failure, which a later success forgives, so the
 // attempt was settled by Fail and is not left pending; otherwise it holds
 // nothing.
-func wantWindowFailure(t *testing.T, f *sfFixture, name string, failed bool) {
+func wantWindowFailure(t *testing.T, f *sfFixture, name string, key keyOf, failed bool) {
 	t.Helper()
 	free := 2
 	if failed {
 		free = 1
 	}
-	if got := windowRoom(t, f, name); got != free {
+	if got := windowRoom(t, f, name, key); got != free {
 		t.Errorf("%s's account window admits %d more attempts, want %d: the window counts what the store may hold", name, got, free)
 	}
 	if !failed {
 		return
 	}
-	res, err := f.limiter.Attempt(windowProbe(t, f, name))
+	res, err := f.limiter.Attempt(windowProbe(t, f, name, key))
 	if err != nil {
 		t.Fatalf("the attempt that succeeds = %v", err)
 	}
 	res.Succeed()
-	if got := windowRoom(t, f, name); got != 2 {
+	if got := windowRoom(t, f, name, key); got != 2 {
 		t.Errorf("%s's account window admits %d attempts after a success, want 2: a settled failure is forgiven, a pending one is not", name, got)
 	}
 }
 
 // windowRoom reports how many more attempts name's account window admits
 // now, up to twoPerHour's 2 and one more.
-func windowRoom(t *testing.T, f *sfFixture, name string) int {
+func windowRoom(t *testing.T, f *sfFixture, name string, key keyOf) int {
 	t.Helper()
-	a := windowProbe(t, f, name)
+	a := windowProbe(t, f, name, key)
 	var held []*ratelimit.Reservation
 	for range 3 {
 		res, err := f.limiter.Attempt(a)
@@ -297,13 +301,13 @@ func windowRoom(t *testing.T, f *sfFixture, name string) int {
 
 // windowProbe is an attempt on name's account window from an address no
 // test signs in from.
-func windowProbe(t *testing.T, f *sfFixture, name string) ratelimit.Attempt {
+func windowProbe(t *testing.T, f *sfFixture, name string, key keyOf) ratelimit.Attempt {
 	t.Helper()
 	u, found, err := f.mem.UserByUsername(t.Context(), name)
 	if err != nil || !found {
 		t.Fatalf("UserByUsername(%s) = %t, %v", name, found, err)
 	}
-	return ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(u.ID)}
+	return ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: key(u.ID)}
 }
 
 // TestStoreErrorAfterApply runs every writing operation over an Update that

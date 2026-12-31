@@ -264,6 +264,7 @@ type FailureRef struct {
 // verification, for one name and method.
 type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
+	LastAt   time.Time // the time of the last failure Count holds
 	FailureRef
 	Count int
 	// Revision changes on every count account writes, one that adds

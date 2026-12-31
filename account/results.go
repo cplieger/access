@@ -324,6 +324,9 @@ type ListedUser struct {
 	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+	// PasswordTries is how many passwords in a row were wrong on browsers the user is not
+	// known on, and until when none is looked at there; the zero value for none.
+	PasswordTries FailedTries
 	// NoWayIn is whether the user has nothing to sign in with: no password, no passkey,
 	// no link to a provider and no live temporary password.
 	NoWayIn bool

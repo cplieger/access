@@ -35,7 +35,7 @@ func (ip IP) bucket(bits int) netip.Addr {
 	return p.Addr()
 }
 
-// Account is the account dimension's key. Build it with UserKey, NameKey
+// Account is the account dimension's key. Build it with UserKey, StepKey, NameKey
 // or IdentityKey; the zero value means no account, an IP-only Attempt.
 type Account struct {
 	// digest is the SHA-256 of a flag byte naming the key's kind and the
@@ -44,7 +44,7 @@ type Account struct {
 	digest [sha256.Size]byte
 	// id is a UserKey's user ID, which its known browsers belong to.
 	id int64
-	// user marks UserKey's keys, the only ones with known browsers.
+	// user marks UserKey's and StepKey's keys, the only ones with known browsers.
 	user bool
 }
 
@@ -54,6 +54,14 @@ type Account struct {
 // freed name inherits neither.
 func UserKey(id int64) Account {
 	key := binary.BigEndian.AppendUint64([]byte{flagUser}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
+	return Account{digest: sha256.Sum256(key), id: id, user: true}
+}
+
+// StepKey returns the key of the second step of a sign-in of the user whose ID is id. Only
+// who has passed the first step fails on it, so the wrong passwords of others on UserKey
+// keep nobody from it. The user's known browsers are known on it too.
+func StepKey(id int64) Account {
+	key := binary.BigEndian.AppendUint64([]byte{flagStep}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
 	return Account{digest: sha256.Sum256(key), id: id, user: true}
 }
 
@@ -86,6 +94,7 @@ const (
 	flagRaw
 	flagIdentity
 	flagUser
+	flagStep
 )
 
 func accountOf(raw bool, key string) Account {

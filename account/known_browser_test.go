@@ -297,9 +297,15 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 	fullAccountWindow := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	fillAccountWindow := func(t *testing.T, f *sfFixture) {
 		t.Helper()
-		if _, err := f.login(t.Context(), clientAt(9), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("the window's one failure from a new browser = %v, want ErrInvalidCredentials", err)
+		alice, found, err := f.mem.UserByUsername(t.Context(), "alice@home")
+		if err != nil || !found {
+			t.Fatalf("UserByUsername = %v, %v", found, err)
 		}
+		res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.StepKey(alice.ID)})
+		if err != nil {
+			t.Fatalf("the window's one failure of a second step from a new browser = %v", err)
+		}
+		res.Fail()
 	}
 	// enrolTOTP is a TOTP enrolment's begin and finish on ticket from c; a
 	// finish from step 1's known browser is admitted beside the full account

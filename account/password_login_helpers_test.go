@@ -291,13 +291,24 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 }
 
 // failN makes n wrong-password attempts for name from c, one after the other, since
-// guests admits no more, and requires each to be ErrInvalidCredentials.
+// guests admits no more, and requires each to be ErrInvalidCredentials. The wait each one
+// asks for (waitAfter) is over at once.
 func (p *pwFixture) failN(t testing.TB, c account.Client, name string, n int) {
 	t.Helper()
 	for range n {
 		if _, err := p.login(t.Context(), c, name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("wrong password for %s = %v, want ErrInvalidCredentials", name, err)
 		}
+		p.waited(t, name)
+	}
+}
+
+// waited ends the wait on name, as twelve hours would.
+func (p *pwFixture) waited(t testing.TB, name string) {
+	t.Helper()
+	if rec, found := failureOf(t, p.mem, p.svc, name, access.MethodPassword); found {
+		rec.LastAt = time.Time{}
+		storeFailure(t, p.mem, p.svc, rec, name)
 	}
 }
 

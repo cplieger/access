@@ -823,8 +823,9 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != attempts/2 || !rec.Locked {
-				t.Errorf("alice's record = count %d locked %t, want %d and locked", rec.Count, rec.Locked, attempts/2)
+			// The tenth begins a wait, so that is all that many at once get.
+			if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 10 || rec.Locked {
+				t.Errorf("alice's record = count %d locked %t, want 10 and no lock", rec.Count, rec.Locked)
 			}
 			for g := range ghosts {
 				if rec, _ := record(t, p.mem, p.svc, fmt.Sprintf("ghost%d", g)); rec.Count != attempts/2/ghosts {

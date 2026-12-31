@@ -372,13 +372,14 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 	return completion{Pending: minted}, nil
 }
 
-// accountKey is u's limiter key: its ID, or, for a draft that is no user
-// yet, its name, on which no browser is known.
-func accountKey(u *access.User) ratelimit.Account {
+// stepKey is u's limiter key for a second step, which the wrong passwords of others do not
+// reach: its ID, or, for a draft that is no user yet, its name, on which no browser is
+// known.
+func stepKey(u *access.User) ratelimit.Account {
 	if u.ID == 0 {
 		return ratelimit.NameKey(u.Username)
 	}
-	return ratelimit.UserKey(u.ID)
+	return ratelimit.StepKey(u.ID)
 }
 
 // writeSession is complete's change, from c's address: op.in, op.pend,

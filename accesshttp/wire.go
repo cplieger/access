@@ -554,6 +554,9 @@ type UserMethodsView struct {
 	// mail with their link is doing; absent when none went since the app was started.
 	NoWayIn  bool               `json:"no_way_in"`
 	LinkMail account.InviteMail `json:"link_mail,omitempty"`
+	// PasswordTries is how many passwords in a row were wrong on browsers the account does
+	// not know, and until when none is looked at there; absent when none was.
+	PasswordTries *FailedTriesView `json:"password_tries,omitempty"`
 }
 
 // TemporaryPasswordView is a listed user's live temporary password.
@@ -1068,9 +1071,12 @@ type ActivityView struct {
 
 // FailedTriesView is one method's failed tries.
 type FailedTriesView struct {
-	Method access.Method `json:"method"`
-	Count  Count         `json:"count"`
-	Locked bool          `json:"locked"`
+	// WaitUntil is until when a password is not looked at on a browser the account does
+	// not know, since too many were wrong; absent for no wait.
+	WaitUntil time.Time     `json:"wait_until,omitzero"`
+	Method    access.Method `json:"method"`
+	Count     Count         `json:"count"`
+	Locked    bool          `json:"locked"`
 }
 
 // ActivityEntryView is one entry about the caller's own account. IP, Label,
@@ -1182,7 +1188,15 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}
 	}
+	if l.PasswordTries != (account.FailedTries{}) {
+		tries := failedTriesView(l.PasswordTries)
+		v.Methods.PasswordTries = &tries
+	}
 	return v
+}
+
+func failedTriesView(f account.FailedTries) FailedTriesView {
+	return FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked, WaitUntil: f.WaitUntil}
 }
 
 func passkeyView(pk *account.Passkey) PasskeyView {
@@ -1285,7 +1299,7 @@ func activityView(p *account.ActivityPage) ActivityView {
 		v.Entries[i] = activityEntryView(&p.Entries[i])
 	}
 	for i, f := range p.FailedTries {
-		v.FailedTries[i] = FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked}
+		v.FailedTries[i] = failedTriesView(f)
 	}
 	return v
 }

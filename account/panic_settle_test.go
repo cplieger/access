@@ -311,14 +311,14 @@ func TestPanicSettlesReservation(t *testing.T) {
 		}},
 		{name: "a_recovery_code_count_before_its_compare", want: failed, slots: 1, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
-			return own(u), func() {
+			return ratelimit.Attempt{OmitIP: true, Account: ratelimit.StepKey(u.ID)}, func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
 				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 			}
 		}},
 		{name: "a_recovery_code_clear_after_its_match", want: givenBack, slots: 1, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
-			return own(u), func() {
+			return ratelimit.Attempt{OmitIP: true, Account: ratelimit.StepKey(u.ID)}, func() {
 				afterCount(hk, fs)
 				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 			}

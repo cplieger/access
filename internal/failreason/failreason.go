@@ -15,6 +15,9 @@ const (
 	// ErrInvalidCredentials after the same work, so the answer never tells
 	// an anonymous caller that others failed on the name.
 	AccountLimited = "account_limited"
+	// AccountWaiting is a password sign-in on a name under attack, before its wait
+	// is over. The client sees the same as for AccountLimited.
+	AccountWaiting = "account_waiting"
 	// FullSignIn is a recent-sign-in refusal that a step-up by a code alone
 	// cannot cure; it is also the refusal's public Reason.
 	FullSignIn = "full_sign_in"

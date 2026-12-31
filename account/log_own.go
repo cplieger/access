@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"net/netip"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -34,9 +35,12 @@ type Activity struct {
 // secret of that method from such a browser ends the count, also when its
 // sign-in goes no further. A locked method can stand at 0.
 type FailedTries struct {
-	Method access.Method
-	Count  int
-	Locked bool
+	// WaitUntil is until when a password is not looked at on such a browser, since too
+	// many were wrong; zero for no wait.
+	WaitUntil time.Time
+	Method    access.Method
+	Count     int
+	Locked    bool
 }
 
 // ActivityPage is one page of a person's own log.
@@ -113,6 +117,14 @@ func activityOf(e *LogEntry, userID int64) Activity {
 	return a
 }
 
+func (s *Service) triesOf(rec *FailureCount, m access.Method) FailedTries {
+	t := FailedTries{Method: m, Count: rec.Count, Locked: rec.Locked}
+	if m == access.MethodPassword {
+		t.WaitUntil = rec.waitUntil(s.now())
+	}
+	return t
+}
+
 func (s *Service) failedTriesIn(ctx context.Context, tx Tx, u *access.User) ([]FailedTries, error) {
 	name := failureName(s.failureMAC(), u.ID, u.Username)
 	tries := []FailedTries{}
@@ -122,7 +134,7 @@ func (s *Service) failedTriesIn(ctx context.Context, tx Tx, u *access.User) ([]F
 			return nil, err
 		}
 		if rec.Count > 0 || rec.Locked {
-			tries = append(tries, FailedTries{Method: m, Count: rec.Count, Locked: rec.Locked})
+			tries = append(tries, s.triesOf(&rec, m))
 		}
 	}
 	return tries, nil

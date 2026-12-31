@@ -246,7 +246,7 @@ create table access_log_classes(
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",
-		Steps: []sqlitestore.Step{{SQL: step1}},
+		Steps: []sqlitestore.Step{{SQL: step1}, {SQL: "alter table access_failures add column last_at integer"}},
 		NoBackup: []string{
 			"access_sessions", "access_browsers", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
 			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_provider_checks",

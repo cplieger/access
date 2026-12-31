@@ -1,0 +1,247 @@
+package account_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
+)
+
+// attacked is an app where strangers fail on alice@home, from as many addresses as it takes.
+type attacked struct {
+	*sfFixture
+	alice *access.User
+	from  int
+}
+
+func newAttacked(t *testing.T, o pwOptions) *attacked {
+	t.Helper()
+	f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, o)
+	at := time.Now().Truncate(time.Millisecond) // it stands until pass
+	f.at.Store(&at)
+	return &attacked{sfFixture: f, alice: passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)}
+}
+
+func (a *attacked) pass(d time.Duration) {
+	at := a.now().Add(d)
+	a.at.Store(&at)
+}
+
+// fail is n wrong passwords on name, each from an address of its own, and none of them
+// waits for the one before it.
+func (a *attacked) fail(t *testing.T, name string, n int) {
+	t.Helper()
+	for i := range n {
+		if i > 0 {
+			a.waited(t, name)
+		}
+		a.from++
+		if _, err := a.login(t.Context(), clientAt(1000+a.from), name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("a wrong password on %s = %v, want ErrInvalidCredentials", name, err)
+		}
+	}
+}
+
+// looked reports whether a password on name is compared now, by its count.
+func (a *attacked) looked(t *testing.T, name, pw string) bool {
+	t.Helper()
+	before, _ := failureOf(t, a.mem, a.svc, name, access.MethodPassword)
+	a.from++
+	_, err := a.step1(t.Context(), clientAt(1000+a.from), name, pw)
+	if err != nil && !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("a sign-in on %s = %v", name, err)
+	}
+	after, _ := failureOf(t, a.mem, a.svc, name, access.MethodPassword)
+	return after.Count != before.Count
+}
+
+// TestTheWaitDoubles from half a minute at the tenth wrong password in a row to twelve
+// hours, the same for a name nobody has.
+func TestTheWaitDoubles(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"alice@home", "nobody@home"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAttacked(t, pwOptions{})
+			a.fail(t, name, 10)
+			wait := 30 * time.Second
+			for i := range 13 {
+				a.pass(wait - time.Millisecond)
+				if a.looked(t, name, wrongPassword) {
+					t.Fatalf("a try before the end of wait %d of %s is looked at", i+1, wait)
+				}
+				a.pass(time.Millisecond)
+				if !a.looked(t, name, wrongPassword) {
+					t.Fatalf("a try after wait %d of %s is not looked at", i+1, wait)
+				}
+				wait = min(2*wait, 12*time.Hour)
+			}
+		})
+	}
+}
+
+// TestATryDuringTheWait answers as a wrong password and is none: a right one too, and it
+// makes the wait no longer.
+func TestATryDuringTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{})
+	a.fail(t, "alice@home", 9)
+	if !a.looked(t, "alice@home", wrongPassword) {
+		t.Fatal("the tenth in a row is not looked at")
+	}
+	before, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword)
+	a.pass(20 * time.Second)
+	for _, pw := range []string{goodPassword, wrongPassword} {
+		out, err := a.step1(t.Context(), clientAt(1), "alice@home", pw)
+		if !errors.Is(err, account.ErrInvalidCredentials) || err.Error() != account.ErrInvalidCredentials.Error() || failreason.Of(err) != failreason.AccountWaiting {
+			t.Errorf("%q during the wait = %+v, %v (%q); want the answer to a wrong password, for the log account_waiting", pw, out, err, failreason.Of(err))
+		}
+	}
+	after, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword)
+	if after.Count != before.Count || !after.LastAt.Equal(before.LastAt) || after.Revision == before.Revision {
+		t.Errorf("the record = %+v, want %+v with another revision, or the store has less to do", after, before)
+	}
+	a.pass(10 * time.Second)
+	if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+		t.Errorf("the right password after the wait = %v, want a session", err)
+	}
+	if rec, found := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword); found {
+		t.Errorf("the record after a right password = %+v, want none", rec)
+	}
+}
+
+// TestWhoGetsInDuringTheWait: everybody who has something better than a password on a
+// browser nobody knows.
+func TestWhoGetsInDuringTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{})
+	in, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := clientAt(1)
+	known.Device = in.DeviceCookie
+	a.fail(t, "alice@home", 12)
+	if _, err := a.login(t.Context(), known, "alice@home", goodPassword); err != nil {
+		t.Errorf("a browser she uses = %v, want a session", err)
+	}
+	if a.looked(t, "alice@home", wrongPassword) {
+		t.Error("her sign-in on a known browser ends the strangers' wait")
+	}
+	if !a.looked(t, "bob@home", wrongPassword) {
+		t.Error("another name waits too")
+	}
+}
+
+// TestATemporaryPasswordDuringAnAttack gets its person in, also while the wait or the
+// account's window lets nobody else try. A wrong one still counts nothing.
+func TestATemporaryPasswordDuringAnAttack(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		limiter func(*ratelimit.Config)
+		fail    int
+	}{
+		"the_wait":           {fail: 12},
+		"the_window_is_full": {fail: 3, limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 3, Window: time.Hour} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAttacked(t, pwOptions{limiter: tc.limiter})
+			temporary := issueTemp(t, a.sfFixture, account.OutOfBand("cli"), a.alice)
+			a.fail(t, "alice@home", tc.fail)
+			if a.looked(t, "alice@home", wrongPassword) {
+				t.Fatal("the fixture lets a stranger try")
+			}
+			out, err := a.step1(t.Context(), clientAt(1), "alice@home", temporary)
+			pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+		})
+	}
+}
+
+// TestTheSecondStepDuringAnAttack: whoever has passed the first step, by a link or a
+// temporary password, is not stopped at the code by the wrong passwords of others.
+func TestTheSecondStepDuringAnAttack(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 3, Window: time.Hour} }})
+	secret := sealTOTP(t, a.mem, a.sealer, a.alice)
+	temporary := issueTemp(t, a.sfFixture, account.OutOfBand("cli"), a.alice)
+	a.fail(t, "alice@home", 3)
+	out, err := a.step1(t.Context(), clientAt(1), "alice@home", temporary)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	for range 2 {
+		if _, err := a.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrongCodeAt(secret, a.now())); !errors.Is(err, account.ErrCodeInvalid) {
+			t.Fatalf("a wrong code = %v, want ErrCodeInvalid", err)
+		}
+	}
+	out, err = a.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, a.now()))
+	pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+}
+
+// TestTheLockTakesWeeks of an attack that never stops, and a clock that is set back keeps
+// nobody waiting for it.
+func TestTheLockTakesWeeks(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{})
+	began := a.now()
+	for tries := 0; ; tries++ {
+		if rec, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword); rec.Locked {
+			break
+		}
+		if tries > 2000 {
+			t.Fatal("no lock after 2000 tries")
+		}
+		a.fail(t, "alice@home", 1)
+		a.pass(4 * time.Hour)
+	}
+	if took := a.now().Sub(began); took < 35*24*time.Hour {
+		t.Errorf("the lock came after %s, want five weeks or more", took)
+	}
+
+	b := newAttacked(t, pwOptions{})
+	b.fail(t, "alice@home", 12)
+	b.pass(-24 * time.Hour)
+	if _, err := b.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+		t.Errorf("the right password after the clock was set back = %v, want a session", err)
+	}
+}
+
+// TestWhoSeesTheWait: an admin in the list of people, and its person on their own page.
+func TestWhoSeesTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAttacked(t, pwOptions{})
+	owner := passwordUser(t, a.mem, a.hasher, "root@home", goodPassword)
+	owner.Owner = true
+	if err := a.mem.UpdateUser(t.Context(), owner); err != nil {
+		t.Fatal(err)
+	}
+	same := func(a, b account.FailedTries) bool {
+		return a.WaitUntil.Equal(b.WaitUntil) && a.Method == b.Method && a.Count == b.Count && a.Locked == b.Locked
+	}
+	seen := func(want account.FailedTries, when string) {
+		t.Helper()
+		listed, err := a.svc.Users(t.Context(), a.sessionPrincipal(t, owner, a.now()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range listed {
+			tries := listed[i].PasswordTries
+			if listed[i].User.ID == a.alice.ID && !same(tries, want) || listed[i].User.ID == owner.ID && tries != (account.FailedTries{}) {
+				t.Errorf("%s the list says %+v of %s, want %+v of alice", when, tries, listed[i].User.Username, want)
+			}
+		}
+		page, err := a.svc.Activity(t.Context(), a.sessionPrincipal(t, a.alice, a.now()), account.ActivityFilter{})
+		if err != nil || len(page.FailedTries) != 1 || !same(page.FailedTries[0], want) {
+			t.Errorf("%s her own page says %+v, %v; want %+v", when, page.FailedTries, err, want)
+		}
+	}
+	a.fail(t, "alice@home", 9)
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 9}, "after nine")
+	a.fail(t, "alice@home", 1)
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 10, WaitUntil: a.now().Add(30 * time.Second)}, "after ten")
+	a.pass(30 * time.Second)
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 10}, "after the wait")
+}

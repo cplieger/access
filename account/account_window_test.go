@@ -73,6 +73,7 @@ func TestDefaultAccountRateMasksBeforeLock(t *testing.T) {
 		if _, err := p.login(t.Context(), clientAt(10+i), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("failure %d = %v, want ErrInvalidCredentials", i, err)
 		}
+		p.waited(t, "alice@home")
 	}
 	if rec, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); rec.Count != d.Account.Limit || rec.Locked {
 		t.Errorf("alice's untrusted record after %d failures = %+v, want count %d, unlocked", account.FailureCap, rec, d.Account.Limit)
