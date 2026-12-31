@@ -17,6 +17,11 @@ func Method(p *Provider) wiring.OIDC {
 	return wiring.NewOIDC(new(p.ops()))
 }
 
+// Unreached answers a provider that is set up as cfg and could not be reached yet,
+// for account.Rules.OIDC until NewProvider answers one. Nobody signs in through it.
+// The sign-in page can name it, and whoever is linked to it keeps it as a way in.
+func Unreached(cfg *Config) wiring.OIDC { return wiring.NewOIDCUnreached(cfg.IssuerURL, cfg.Name) }
+
 func (p *Provider) ops() wiring.OIDCOps {
 	ops := wiring.OIDCOps{Issuer: p.cfg.IssuerURL, Name: p.cfg.Name, Binding: p.binding, Begin: p.begin, Finish: p.finish}
 	if p.cfg.LastingKeys != nil {

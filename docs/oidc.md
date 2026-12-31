@@ -26,6 +26,10 @@ A failed `NewProvider` matches exactly one of two errors, and neither names a UR
 
 `oidc.Method(provider)` puts the provider into `account.Rules.OIDC`, which `Config.Rules` answers for each operation. A nil provider is single sign-on that is off now ([Account service](configuration.md#account-service)). An app that leaves the field unset links none of this package. A `Provider` does not change after `NewProvider` returns. When the settings change, build a new one and answer it from then on.
 
+`oidc.Unreached(&cfg)` stands in `Rules.OIDC` for a provider that is set up and could not be reached yet. Nobody signs in through it, the sign-in page can name it, and whoever is linked to it keeps it as a way in when a save is judged. [`accesswire/signin`](signin-settings.md#the-login-service) does all of this for an app: it keeps the values, builds the provider in the background and tries again.
+
+`provider.CheckClient(ctx)` asks whether the provider knows your client and its secret before anybody signs in, and `provider.Lists(scope)` says what its discovery document names.
+
 ## The flow cookie
 
 A flow begins in one of `account`'s operations: `OIDCStart` for a sign-in, `OIDCStartLink` and `OIDCStartStepUp` from a session, `AcceptInviteOIDCBegin` for an invite, `OIDCStartConfirm` for the identity a pending-link cookie holds, and `OIDCStartRecover` for a recovery. Each builds the flow from its entry point, seals the flow's state, nonce and PKCE verifier into one cookie with what the flow is for, and returns the URL to send the browser to. Nothing is stored on the server. The cookie's name comes from your session cookie config through `session.Derive("oidc", http.SameSiteLaxMode)`, so it never collides with the session cookie. The begins and `OIDCFinish` always use its secure name, `__Host-<Name>_oidc` with Secure, because every OIDC route needs a secure request: over plain HTTP the browser drops the cookie and the flow fails closed. It is `HttpOnly` and expires after 10 minutes. It is `SameSite=Lax`, because the provider sends the browser back with a cross-site navigation.

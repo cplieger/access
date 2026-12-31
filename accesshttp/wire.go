@@ -406,8 +406,11 @@ type StateResponse struct {
 	HTTPSOrigin string `json:"https_origin,omitempty"`
 	// OIDCProvider is account.State's; absent while single sign-on is
 	// unwired or its provider is not built.
-	OIDCProvider string              `json:"oidc_provider,omitempty"`
-	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
+	OIDCProvider string `json:"oidc_provider,omitempty"`
+	// OIDCUnreachable is account.State's: the name of a provider that is set up
+	// and cannot be reached now.
+	OIDCUnreachable string              `json:"oidc_unreachable,omitempty"`
+	SSO             account.SSOModeName `json:"sso"` // the stored SSO mode
 	// Registration is account.State's: "off" in a single-user app, before
 	// owner setup and under the stored mode SSOOnly.
 	Registration  account.RegistrationModeName `json:"registration"`
@@ -1186,7 +1189,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
 		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
-		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
+		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, OIDCUnreachable: st.OIDCUnreachable, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
 	}

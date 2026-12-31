@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -18,7 +17,6 @@ import (
 	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
@@ -107,8 +105,6 @@ const (
 
 const (
 	secretPassword = "password" //nolint:gosec // G101: a field's name
-	testsAnHour    = 10
-	testTime       = 30 * time.Second
 )
 
 func defaultMail() Mail {
@@ -179,9 +175,7 @@ type mailer struct {
 	given   atomic.Bool // the app has asked for the Sender
 	sender  *mailsend.Sender
 	section *settings.Section[Mail]
-	tests   []time.Time // of the last hour
-	busy    sync.Mutex  // one test at a time
-	mu      sync.Mutex
+	tests   turnstile
 }
 
 // Mailer is account.Config.Mailer; nil for an app that names no [Config.Pages].
@@ -200,27 +194,6 @@ func (s *Set) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	return s.mail.sender.Shutdown(ctx)
-}
-
-// Conditions are what an admin has to know about the mails, to be read each time the
-// app builds its status, beside [accesswire.Conditions].
-func (s *Set) Conditions() []health.Condition {
-	if s.mail == nil {
-		return nil
-	}
-	if f, failing := s.mail.sender.Failing(); failing {
-		return []health.Condition{accesswire.MailCondition(f)}
-	}
-	return nil
-}
-
-// Secrets are the secrets of the settings as the app uses them now, for what keeps them
-// out of its log.
-func (s *Set) Secrets() []masked.Secret {
-	if now := s.now.Load(); now != nil && !now.mail.Password.IsZero() {
-		return []masked.Secret{now.mail.Password}
-	}
-	return nil
 }
 
 // mailServer is mailsend.Config.Server.
@@ -372,13 +345,11 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 	if server.Username != "" && server.Password.IsZero() {
 		return MailTested{}, invalid(errcode.Field{Path: "secrets." + secretPassword, Code: errcode.FieldRequired})
 	}
-	if !m.busy.TryLock() {
-		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: testTime}
-	}
-	defer m.busy.Unlock()
-	if wait := m.next(time.Now()); wait > 0 {
+	leave, wait := m.tests.enter(time.Now())
+	if wait > 0 {
 		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: wait}
 	}
+	defer leave()
 	ctx, cancel := context.WithTimeout(ctx, testTime)
 	defer cancel()
 	out := tested(mailsend.Try(ctx, &server, c.set.cfg.Title, string(in.To)))
@@ -398,18 +369,6 @@ func tested(err error) MailTested {
 		out = MailTested{Outcome: MailOutcome(e.Reason), Help: mailHelp(e.Reason), Said: e.Said, Reply: Reply(e.Reply)}
 	}
 	return out
-}
-
-// next counts a test at now, or answers how long there is none.
-func (m *mailer) next(now time.Time) time.Duration {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.tests = slices.DeleteFunc(m.tests, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
-	if len(m.tests) >= testsAnHour {
-		return m.tests[0].Add(time.Hour).Sub(now)
-	}
-	m.tests = append(m.tests, now)
-	return 0
 }
 
 func invalid(fields ...errcode.Field) error {

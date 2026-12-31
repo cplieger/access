@@ -183,12 +183,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	browser := account.ListedBrowser{ID: "b1", UserID: 7, UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	wantBrowser := BrowserView{ID: "b1", UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	state := account.State{
-		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", OIDCUnreachable: "Zitadel", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
-		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", OIDCUnreachable: "Zitadel", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}

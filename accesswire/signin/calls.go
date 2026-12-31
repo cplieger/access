@@ -54,8 +54,7 @@ const (
 )
 
 func codeSpecs() map[errcode.Code]httpwire.Spec {
-	out := map[errcode.Code]httpwire.Spec{}
-	for code, say := range map[errcode.Code]string{
+	out, all := map[errcode.Code]httpwire.Spec{}, map[errcode.Code]string{
 		CodeAddressElsewhere: "Open the app under the new address, and save it there.",
 		CodeAddressHidden:    "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.",
 		CodeAddressByName:    "Open the app by its number in your network, and take the address away there.",
@@ -69,7 +68,9 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodeMailInClear:      "Choose an encryption, or leave the name empty for a server that asks for none.",
 		CodeMailNoPassword:   "Type the password that belongs to this name.",
 		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. A passkey needs the app to have an address.",
-	} {
+	}
+	maps.Copy(all, providerSpecs())
+	for code, say := range all {
 		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
 	}
 	return out
@@ -84,25 +85,9 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
 	save := httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn}
-	rows := []settingsapi.Row{
-		&settingsapi.Section[Address, settingsapi.NoSecrets]{
-			Section: s.address, Title: "Address", Rule: c.address,
-			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
-			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
-		},
-		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
-			Section: s.factors, Title: "How people sign in", Rule: c.factors,
-			Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
-		},
-		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
-	}
-	if s.mail != nil {
-		if !s.mail.given.Load() { // an owner who switches mail on would shut everybody out
-			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
-		}
-		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
-			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
-		})
+	rows, err := c.rows()
+	if err != nil {
+		return nil, err
 	}
 	a, err := settingsapi.Adapter(append([]settingsapi.Set{{
 		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
@@ -128,6 +113,9 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 	if s.mail != nil {
 		c.testRow(a, save)
 	}
+	if s.login != nil {
+		c.providerTestRow(a, save)
+	}
 	for i := range a.Endpoints {
 		if e := &a.Endpoints[i]; strings.HasPrefix(e.Name, name+".") && e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
 			return nil, fmt.Errorf("signin: %s asks for the right %q; an owner alone saves on this page, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
@@ -143,6 +131,37 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 type calls struct {
 	set      *Set
 	accounts *account.Service
+}
+
+// rows are the sections of the page.
+func (c calls) rows() ([]settingsapi.Row, error) {
+	rows := []settingsapi.Row{
+		&settingsapi.Section[Address, settingsapi.NoSecrets]{
+			Section: c.set.address, Title: "Address", Rule: c.address,
+			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts, CodeProviderNoAddress},
+			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeProviderReturn}, Owners: []*httpwire.Owner{owner.Owner},
+		},
+		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
+			Section: c.set.factors, Title: "How people sign in", Rule: c.factors,
+			Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
+		},
+		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: c.set.stay, Title: "How long somebody stays signed in"},
+	}
+	if c.set.mail != nil {
+		if !c.set.mail.given.Load() { // an owner who switches mail on would shut everybody out
+			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
+		}
+		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
+			Section: c.set.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
+		})
+	}
+	if c.set.login != nil {
+		if c.set.cfg.OnePerson != c.accounts.OnePerson() {
+			return nil, errors.New("signin: Config.OnePerson says otherwise than the app's account.Policy")
+		}
+		rows = append(rows, c.providerRow())
+	}
+	return rows, nil
 }
 
 // owner asks again, inside the save and before it changes anything, who saves.
@@ -177,7 +196,18 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if err != nil {
 		return err
 	}
-	rules, err := c.set.rulesOf(now, factors.Value)
+	provider, err := c.set.providerIn(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if provider.Enabled && now.Address == "" {
+		f.Refuse("address", CodeProviderNoAddress, "address")
+		return nil
+	}
+	if provider.Enabled {
+		f.Warn(CodeProviderReturn)
+	}
+	rules, err := c.set.rulesOf(now, factors.Value, provider)
 	if err != nil {
 		return nil //nolint:nilerr // the section's own check has refused it at the field
 	}
@@ -212,7 +242,11 @@ func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if err != nil {
 		return err
 	}
-	rules, err := c.set.rulesOf(address, now)
+	provider, err := c.set.providerIn(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rules, err := c.set.rulesOf(address, now, provider)
 	if err != nil {
 		return err
 	}

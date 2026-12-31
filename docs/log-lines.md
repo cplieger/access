@@ -179,6 +179,9 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 
 | Line | Level | When |
 | --- | --- | --- |
+| `access.oidc.provider_unreachable` | WARN | It could not be reached, or cannot be used. `reason` says why. Said once, and again when the reason changes |
+| `access.oidc.provider_reached` | INFO | It was reached again. `since` is when it was lost |
+| `access.oidc.provider_tested` | INFO | An owner tried a login service. `outcome` says how it went |
 | `access.oidc.keys_fetch_failed` | WARN | Its keys could not be fetched. The ones from before stay in use |
 | `access.oidc.keys_old` | WARN | The ones in use are older than a day |
 | `access.oidc.keys_expired` | WARN | They are older than 7 days, so nobody can sign in through it |

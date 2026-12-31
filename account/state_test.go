@@ -108,6 +108,28 @@ func TestStateTransport(t *testing.T) {
 	}
 }
 
+// A provider that is set up and cannot be reached is named as that, so the page can say
+// so in place of its button.
+func TestStateOfAProviderThatIsAway(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		oidc account.OIDCMethod
+		want string
+	}{
+		"not_reached_yet": {oidc.Unreached(&oidc.Config{IssuerURL: "https://login.example", Name: "Authentik"}), "Authentik"},
+		"off":             {oidc.Method(nil), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newPW(t, pwOptions{rules: func() account.Rules { return account.Rules{OIDC: tc.oidc} }})
+			st, err := f.svc.State(t.Context(), localClient)
+			if err != nil || st.OIDCProvider != "" || st.OIDCUnreachable != tc.want {
+				t.Errorf("State names %q, and %q as away, %v; want none, and %q", st.OIDCProvider, st.OIDCUnreachable, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestStatePasskeyLogin: the passkey button is for a page where a passkey works,
 // once somebody in the app has one for this app's address.
 func TestStatePasskeyLogin(t *testing.T) {

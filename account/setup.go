@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
 )
@@ -78,7 +79,8 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpNew(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly, PasswordLink: offersLink(&r.Rules, mode, open)}
+	provider, unreachable := providerNames(&r)
+	st := State{OIDCProvider: provider, OIDCUnreachable: unreachable, SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpNew(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly, PasswordLink: offersLink(&r.Rules, mode, open)}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
@@ -91,14 +93,21 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	needs(st.SetupRequired, HTTPSSetup)
 	needs(r.passkeysOn, HTTPSPasskeys)
 	st.Passkeys, st.PasskeyLogin = offered, passkey
-	if set, err := r.oidcOps(); err == nil {
-		st.OIDCProvider = set.Name // named on every transport
-	}
 	needs(r.oidcOff == nil, HTTPSOIDC)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
 	}
 	return st, nil
+}
+
+// providerNames is the provider's name for the page, on every transport: as one people
+// can sign in through now, or as one that is set up and cannot be reached.
+func providerNames(r *opRules) (reached, unreachable string) {
+	if set, err := r.oidcOps(); err == nil {
+		return set.Name, ""
+	}
+	_, unreachable = wiring.OIDCUnreached(r.OIDC)
+	return "", unreachable
 }
 
 // IssueSetupToken mints the token for the first account. Only an

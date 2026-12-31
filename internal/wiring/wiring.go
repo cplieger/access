@@ -40,12 +40,22 @@ func ResolvePasskeys(p Passkeys) (PasskeyOps, bool) {
 // OIDC carries the single sign-on operation set. The zero value wires
 // nothing.
 type OIDC struct {
-	ops   *OIDCOps
-	wired bool
+	ops *OIDCOps
+	// issuer and name are what is known of a provider that is set up and could not
+	// be reached yet.
+	issuer, name string
+	wired        bool
 }
 
 // NewOIDC answers the carrier of ops, wired and off for a nil ops.
 func NewOIDC(ops *OIDCOps) OIDC { return OIDC{ops: ops, wired: true} }
+
+// NewOIDCUnreached answers the carrier of a provider that is set up and could not be
+// reached yet: wired and off, with its issuer and its name.
+func NewOIDCUnreached(issuer, name string) OIDC { return OIDC{issuer: issuer, name: name, wired: true} }
+
+// OIDCUnreached answers both, empty for every other carrier.
+func OIDCUnreached(o OIDC) (issuer, name string) { return o.issuer, o.name }
 
 // OIDCWired reports whether o is non-zero, a provider that is off included.
 func OIDCWired(o OIDC) bool { return o.wired }

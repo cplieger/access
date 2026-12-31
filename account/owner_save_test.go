@@ -118,6 +118,11 @@ func TestRulesImpact(t *testing.T) {
 		}
 		return u
 	}
+	unreached := func(issuer string) account.Rules {
+		r := in(rpID, "")
+		r.OIDC = oidc.Unreached(&oidc.Config{IssuerURL: issuer, Name: "Authentik"})
+		return r
+	}
 	add("passkeys-alone@home", false, rpID, rpID)
 	add("both@home", true, rpID)
 	add("older-address@home", false, elsewhere)
@@ -137,6 +142,8 @@ func TestRulesImpact(t *testing.T) {
 		"no_address":       {next: in("", usableIssuer), want: account.RulesImpact{Passkeys: 4, LockedOut: 2}},
 		"another_provider": {next: in(rpID, foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
 		"neither":          {next: in("", ""), want: account.RulesImpact{Passkeys: 4, LockedOut: 3}},
+		"not_reached_yet":  {next: unreached(usableIssuer)},
+		"another_not_yet":  {next: unreached(foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
 	} {
 		got, err := p.svc.RulesImpact(t.Context(), p.mem, tc.next)
 		if err != nil || got != tc.want {
@@ -157,6 +164,7 @@ func TestRulesImpact(t *testing.T) {
 		"it_comes_back":    {next: in(rpID, usableIssuer)},
 		"another_provider": {next: in(rpID, foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
 		"none":             {next: in(rpID, ""), want: account.RulesImpact{LockedOut: 1}},
+		"another_not_yet":  {next: unreached(foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
 	} {
 		if got, err := q.svc.RulesImpact(t.Context(), q.mem, tc.next); err != nil || got != tc.want {
 			t.Errorf("while the provider is down, %s: RulesImpact = %+v, %v; want %+v", name, got, err, tc.want)

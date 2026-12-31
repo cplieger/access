@@ -14,6 +14,7 @@ const (
 	conditionSilent = "login_service_silent"
 	conditionDenied = "login_service_not_asked"
 	conditionMail   = "mail_failing"
+	conditionAway   = "login_service_unreachable"
 	factPeople      = "people_count"
 	factReason      = "reason"
 	factEnds        = "signed_out_at"
@@ -39,6 +40,13 @@ func ConditionCodes() health.Codes {
 		{
 			Name: conditionDenied, Level: health.LevelWarning,
 			Meaning: "The login service does not let this app ask whether people are still there, so they sign in through it again every day.",
+		},
+		{
+			Name: conditionAway, Level: health.LevelWarning,
+			Facts: []health.FactSpec{
+				{Name: factReason, Kind: health.FactText, Meaning: "Why it cannot be used, one of the outcomes of the test on its page."},
+			},
+			Meaning: "The app cannot reach its login service, so nobody signs in through it. Passwords, passkeys and running sign-ins go on. The app tries again by itself, and a test on the page of the login service says more.",
 		},
 		{
 			Name: conditionMail, Level: health.LevelWarning,
@@ -68,6 +76,15 @@ func Conditions(ctx context.Context, accounts *account.Service) ([]health.Condit
 		out = append(out, health.Condition{Code: conditionDenied, Level: health.LevelWarning, Since: silence.Denied.UTC().Truncate(time.Second)})
 	}
 	return out, nil
+}
+
+// ProviderCondition is the condition of a login service that cannot be reached since
+// since, for reason: signin.Set.Conditions raises it, and so does an app that builds
+// its provider by itself.
+func ProviderCondition(since time.Time, reason string) health.Condition {
+	c := health.Condition{Code: conditionAway, Level: health.LevelWarning, Since: since.UTC().Truncate(time.Second)}
+	c.Facts.SetText(factReason, health.Text(reason))
+	return c
 }
 
 // MailCondition is the condition of a mail server that takes no mail: signin.Set.Conditions

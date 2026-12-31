@@ -1878,6 +1878,10 @@
       "optional": true
     },
     {
+      "name": "oidc_unreachable",
+      "optional": true
+    },
+    {
       "name": "sso",
       "values": [
         "alongside",

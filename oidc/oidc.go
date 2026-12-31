@@ -22,6 +22,7 @@ var ErrConfigInvalid = errors.New("oidc: invalid configuration")
 // none has.
 const (
 	codeInvalidRequest     = "invalid_request"
+	codeInvalidClient      = "invalid_client"
 	codeInvalidGrant       = "invalid_grant"
 	codeInvalidScope       = "invalid_scope"
 	codeUnauthorizedClient = "unauthorized_client"

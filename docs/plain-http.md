@@ -62,6 +62,7 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and lis
 - `setup_required` says that nobody has set the app up, and `setup_token_required` that this client needs the setup token for it ([Local clients](configuration.md#local-clients)).
 - `passkeys` says whether they are offered and admitted over this transport, so it is false over plain HTTP. `https_required` lists `password` there, so show no password field.
 - `oidc_provider` is the single sign-on provider's display name, the mapped `oidc.Config.Name`, present whenever single sign-on is wired and its provider is built, over either transport. It names the provider and does not say single sign-on is offered: the provider button shows only when `oidc_provider` is present and `https_required` does not list `oidc`. When `oidc_provider` is absent, copy says "single sign-on".
+- `oidc_unreachable` is the name of a provider that is set up and cannot be reached now. Say so where the button would be. The app tries again by itself.
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.
 - `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. On the screen it is a link only ([Rules](configuration.md#rules)).
 

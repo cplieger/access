@@ -4,6 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The login service is set up on the page "Sign-in"
+
+An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer builds its provider by itself.
+
+1. **Name `Callback` in `signin.Config`,** the path of your OIDC callback, and take your own settings for the login service, its retry loop and `oidc.NewProvider` out. An app for one person sets `OnePerson` too.
+2. **Mount the four rows** `signin.provider.get`, `signin.provider.save`, `signin.provider.save.check` and `signin.provider.test`.
+3. **Tell your owner before the update:** they type the address, the client ID and the secret once more. Until then everybody comes in with a password or a passkey, so at least one owner needs one of these. Without it, a temporary password from the [command on the server](server-commands.md) helps.
+4. **Append `set.Conditions()` to your status,** if you do not have it for the mail server already. It has `login_service_unreachable`.
+
+`authState` has the new field `oidc_unreachable`: the name of a login service that is set up and cannot be reached now. An app that builds its provider itself puts `oidc.Unreached(&cfg)` into `Rules.OIDC` in place of `oidc.Method(nil)` for it.
+
 ## Where a request comes from, read by one function
 
 An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.

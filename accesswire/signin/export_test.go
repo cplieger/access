@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 )
@@ -20,4 +21,11 @@ func (s *Set) Lag(stop func(), db *sqlitestore.DB, do func()) {
 	was := s.now.Load()
 	do()
 	s.now.Store(was)
+}
+
+// FailingFor makes the login service one that has been away for d.
+func (s *Set) FailingFor(d time.Duration) {
+	f := *s.login.failing.Load()
+	f.since = time.Now().Add(-d)
+	s.login.failing.Store(&f)
 }

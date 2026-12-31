@@ -16,6 +16,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
@@ -614,6 +615,15 @@ func (p *IdP) RootCAs() *x509.CertPool {
 	roots := x509.NewCertPool()
 	roots.AddCert(p.ca)
 	return roots
+}
+
+// Authority is the CA of RootCAs as PEM, for an app whose owner types it; empty when the
+// IdP serves plain HTTP.
+func (p *IdP) Authority() string {
+	if p.ca == nil {
+		return ""
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.ca.Raw}))
 }
 
 // RotateKey adds a signing key for IdPOptions.Algorithm under a new kid and

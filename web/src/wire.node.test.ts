@@ -637,6 +637,13 @@ describe("StateResponse", () => {
     expect(parseStateResponse({ ...(state as object), oidc_provider: name })).toBeUndefined();
   });
 
+  it("reads the name of a provider that cannot be reached, and an answer without it", () => {
+    expect(parseStateResponse(state)?.oidc_unreachable).toBe("Zitadel");
+    const reached = without(state, "oidc_unreachable");
+    expect(parseStateResponse(reached)).toEqual(reached);
+    expect(parseStateResponse({ ...(state as object), oidc_unreachable: "" })).toBeUndefined();
+  });
+
   it("refuses the boolean oidc member", () => {
     expect(parseStateResponse({ ...(state as object), oidc: true })).toBeUndefined();
   });

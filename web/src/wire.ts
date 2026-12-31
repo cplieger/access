@@ -536,6 +536,11 @@ export interface StateResponse {
    * not list "oidc"; with the name absent, copy says "single sign-on".
    */
   readonly oidc_provider?: string;
+  /**
+   * The name of a provider that is set up and cannot be reached now: say so where its button would
+   * be. The app tries again by itself.
+   */
+  readonly oidc_unreachable?: string;
   readonly secure: boolean;
   readonly https_required: readonly HTTPSFeature[];
   readonly https_origin?: string;
@@ -557,6 +562,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
+  oidc_unreachable: opt(nonEmpty),
   secure: req(bool),
   https_required: req(list(oneOf(...HTTPS_FEATURES))),
   https_origin: opt(str),

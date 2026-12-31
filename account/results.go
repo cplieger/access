@@ -74,6 +74,9 @@ type State struct {
 	// is built, on any transport; empty otherwise. It names the provider,
 	// and HTTPSRequired says whether this transport offers it.
 	OIDCProvider string
+	// OIDCUnreachable is the name of a provider that is set up and cannot be reached
+	// now, so that the page can say so in place of its button; empty otherwise.
+	OIDCUnreachable string
 	// HTTPSRequired is each offered feature the request's transport
 	// withholds, in the HTTPSFeature constants' order; empty when secure.
 	HTTPSRequired []HTTPSFeature

@@ -91,7 +91,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
-	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }}))
+	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Callback: "/api/auth/oidc/callback", Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }}))
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
@@ -111,7 +111,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}, {Name: access.RightUsers}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	w.api = must(w.table(must(w.set.Adapter(w.accounts))))

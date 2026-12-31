@@ -1,6 +1,6 @@
 # The settings of the sign-in
 
-The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, how long somebody stays signed in, and the mail server that links for a new password go through. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
+The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, how long somebody stays signed in, the login service people may come through, and the mail server that links for a new password go through. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
 
 ## What a person does
 
@@ -22,6 +22,7 @@ A new app has no list of names yet, and the gate of [`httpserver`](https://githu
 ```go
 set, err := signin.New(signin.Config{
 	App: "notes", Title: "Notes", ReadRight: "settings",
+	Callback: "/api/auth/oidc/callback", // the way back from a login service, as accesshttp mounts it
 	Rules: account.Rules{KeyPrefix: "notes_", SetupTokenRequired: locality.TokenRequired}, // what your app decides by itself
 	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
 	Sealer: settingsSealer, // seals the password of the mail server; its key lies beside the file and stays the same
@@ -64,6 +65,7 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 | `signin.address.get`, `signin.factors.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/factors`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
 | `signin.address.save`, `signin.factors.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/factors`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
 | `signin.mail.get`, `signin.mail.save`, `signin.mail.save.check`, `signin.mail.test` | `/signin/mail`, `/signin/mail/check`, `POST /signin/mail/test` | The same for [the mail server](#the-mail-server), for an app with `Pages`, and a test mail |
+| `signin.provider.get`, `signin.provider.save`, `signin.provider.save.check`, `signin.provider.test` | `/signin/provider`, `/signin/provider/check`, `POST /signin/provider/test` | The same for [the login service](#the-login-service), for an app with `Callback` |
 | `signin.address.save.check`, `signin.factors.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/factors/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
@@ -138,6 +140,62 @@ While `second_factor` is off, show every admin that the app belongs into the hom
 
 Once the server took a mail for nobody, `set.Conditions()` has `mail_failing` with the same word in `reason`. It ends with the next mail that goes out, with a test that passes for the saved server, with another server, and while mail is switched off. After three refused sign-ins the app sends nothing more until an owner saves another server, name or password, or a test passes. "Forgot your password?" is gone from the sign-in page until then.
 
+## The login service
+
+An app that names `Config.Callback` gets the section `provider`: an owner sets up the login service people may sign in through, such as Authentik, Authelia, Keycloak or any other that speaks OpenID Connect. The callback is the path of the way back under your app's address, `/api/auth/oidc/callback` as [`accesshttp`](configuration.md#http-handlers) has it. Your app builds no provider and retries nothing.
+
+```json
+{
+  "value": {
+    "enabled": true,
+    "issuer": "https://auth.example.org/application/o/notes/",
+    "client_id": "notes",
+    "name": "Authentik",
+    "certificate": "",
+    "groups_claim": "groups",
+    "admit": ["family"],
+    "new_accounts": true,
+    "rights": ["read"],
+    "group_rights": [{ "group": "admins", "rights": ["users"] }],
+    "sync_rights": true,
+    "check_hourly": true
+  },
+  "secrets": { "client_secret": "what the login service gave" }
+}
+```
+
+- **`issuer`** is the address the login service has for this app, to the last slash. The page shows the return address to enter there, the app's address with the callback behind it.
+- **`admit`** is the groups that get in. Empty is everybody whom the login service lets through to this app.
+- **`new_accounts`** makes an account for whoever gets in and has none. `rights` is what everybody from the login service may do, and `group_rights` what a group may do beside it. With `sync_rights` both are given anew at each sign-in.
+- **`groups_claim`** is where the login service names the groups. Keycloak's roles need another name than `groups`.
+- **`certificate`** is the certificate of an authority of your own, as PEM, where the login service has one that no browser knows.
+- **`check_hourly`** asks the login service about once an hour whether somebody is still there ([Is somebody still there](identity.md#is-somebody-still-there)).
+- **In an app for one person** (`Config.OnePerson`) only `enabled`, `issuer`, `client_id`, `name`, `certificate` and `check_hourly` are there. The owner links their own account once, and nobody else comes in through the login service.
+
+`POST /signin/provider/test` takes the values on the page and the typed secret, saves nothing, and answers `outcome`, a sentence that helps, and what it found. It redeems a code that nobody has given out: a login service looks at the client first, so its refusal says whether it knows your app. One test at a time, and ten an hour.
+
+| `outcome` | What it means |
+| --- | --- |
+| `works` | It was reached and knows the client and the secret |
+| `client_unclear` | It was reached and does not say. One sign-in will |
+| `client_refused` | It knows no such client, or another secret |
+| `unreachable` | Nothing answers there, or a fault |
+| `certificate` | Its certificate is not trusted |
+| `wrong_address` | Something else answers there, or the address differs from what it calls itself |
+
+A save asks the login service nothing, so it works while that is down.
+
+| Code | Kind | When |
+| --- | --- | --- |
+| `provider_needs_address` | Refused at the field | The app has no address, so there is no way back. The address is refused the same way when it is taken away while a login service is on |
+| `provider_needed_by_mode` | Refused at the field | The app takes its people from the login service alone or first ([The SSO mode](identity.md#the-sso-mode)), and it is switched off |
+| `provider_users_for_everybody` | Refused at the field | `sync_rights` would give everybody the right to manage users |
+| `provider_people_locked_out` | Warning, with a `count` | Somebody has no other way in |
+| `provider_admits_everybody` | Warning | New accounts, and no group named |
+| `provider_new_return_address` | Warning at the address | The login service has to learn the new return address |
+
+**While the login service cannot be reached,** passwords, passkeys and running sign-ins go on. `oidc_unreachable` of `authState` has its name, so the sign-in page says so in place of the button. The app tries again after five seconds, then after ten, and in the end every quarter of an hour. A save and a test that works end the wait. After five minutes `set.Conditions()` has `login_service_unreachable`, with the outcome in `reason`.
+
 ## From the server
 
 A home whose router cannot reach its own public name never opens the app by its address. The command `set-address` saves it there ([Commands on the server](server-commands.md)):
@@ -166,4 +224,5 @@ Nobody can sign in then, and nobody is signed out: the times that were read last
 | `second_factor`, `owner_passwords_only` | On, also where `value` says `false`. An owner without an authenticator app comes back with [a temporary password](server-commands.md) |
 | The address | None. Passkeys, single sign-on and links in mails stop, as in an app that has no address yet, until an owner saves one or [`set-address`](server-commands.md) does |
 | Another name | It is left out, and the rest of the list counts |
+| A value of the login service | It lets nobody in until the page is saved again. `reason` of its condition is `unreadable` |
 | A time out of its range | 7 days for a trusted device, 30 minutes for any other |
