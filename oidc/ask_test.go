@@ -335,8 +335,10 @@ func TestAskSealsAKeyAgain(t *testing.T) {
 		t.Error("a key under the app's key of today was written again")
 	}
 	idle := sealed.ResealHook{
-		Pending: func(context.Context, sealed.ResealInput) (sealed.ResealPending, error) { return sealed.ResealPending{}, nil },
-		Reseal:  func(context.Context, sealed.ResealInput) (int, error) { return 0, nil },
+		Pending: func(context.Context, sealed.ResealInput) (sealed.ResealPending, error) {
+			return sealed.ResealPending{}, nil
+		},
+		Reseal: func(context.Context, sealed.ResealInput) (int, error) { return 0, nil },
 	}
 	if code := sealed.RunRotateKey(t.Context(), sealed.RotateInput{KeyFile: keys, Hooks: map[string]sealed.ResealHook{"app": idle}}, nil, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("the change of the key ended with %d", code)

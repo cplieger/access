@@ -199,7 +199,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 
 **When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
-**When the old file turns up later,** put its key second in the ring and start again. Every authenticator app that nobody has replaced works then.
+**When the old file turns up later,** `KeyFile.TakeBack` takes its key in beside the new one. Then run the command of [Changing the key](#changing-the-key) once, which seals everything under the new key. Every authenticator app that nobody has replaced works again.
 
 ## Notifications
 
