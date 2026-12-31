@@ -24,6 +24,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// maxLeft is ten thousand years in seconds, more than any end means.
+const maxLeft = 10_000 * 366 * 24 * 3600
+
 // lastingKey is what an OIDCKey seals.
 type lastingKey struct {
 	// Token is the provider's refresh token (RFC 6749 §1.5).
@@ -149,20 +152,21 @@ func (p *Provider) firstKey(tok *oauth2.Token, k *lastingKey) wiring.OIDCKey {
 	return p.sealKey(k, statedLeft(tok))
 }
 
-// statedLeft is how long tok says its refresh token works on, zero for nothing.
-func statedLeft(tok *oauth2.Token) time.Duration {
+// statedLeft is for how many seconds tok says its refresh token works on, zero for
+// nothing.
+func statedLeft(tok *oauth2.Token) int64 {
 	left, _ := tok.Extra("refresh_token_expires_in").(float64)
-	return time.Duration(left) * time.Second
+	return int64(min(max(left, 0), maxLeft))
 }
 
-// sealKey is k for the store, with the times its token states, or the provider
-// states of it: left, zero for none, which leaves the end that k has.
-func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
+// sealKey is k for the store. Its end is left seconds from now where the provider
+// states them, else the one k has, else what its token states.
+func (p *Provider) sealKey(k *lastingKey, left int64) wiring.OIDCKey {
 	from, until := timesOf(k.Token)
 	switch {
 	case left > 0:
-		k.Until = p.cfg.Now().Add(left).Unix()
-	case !until.IsZero():
+		k.Until = p.cfg.Now().Unix() + left
+	case k.Until == 0 && !until.IsZero():
 		k.Until = until.Unix()
 	}
 	plain, err := json.Marshal(k)
@@ -213,6 +217,11 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 	if err != nil || json.Unmarshal(plain, &k) != nil || !k.From.has(needed) {
 		return wiring.OIDCAnswer{Outcome: wiring.OIDCUnusable}
 	}
+	if !current { // before the app lets its own key before go
+		if again := p.sealKey(&k, 0); again.Sealed == "" || keep(again) != nil {
+			return wiring.OIDCAnswer{Outcome: wiring.OIDCNoAnswer}
+		}
+	}
 	out, tok := p.refresh(ctx, &k)
 	if tok == nil {
 		return out
@@ -222,7 +231,7 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 	if another {
 		k.Token, k.Until = tok.RefreshToken, 0
 	}
-	if another || left > 0 || !current { // the last: before the app lets its own key before go
+	if another || left > 0 {
 		if fresh := p.sealKey(&k, left); fresh.Sealed == "" || keep(fresh) != nil {
 			return out
 		}
