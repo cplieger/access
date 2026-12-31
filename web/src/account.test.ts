@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { credential } from "./test-helpers/bindings.js";
 import { fakeServer } from "./test-helpers/server.js";
 import type { FakeServer } from "./test-helpers/server.js";
 import { forbidStorage } from "./test-helpers/storage.js";
@@ -61,6 +62,25 @@ describe("the account a page writes for", () => {
     await s.client.loginPassword({ username: "bob@home", password: "hunter22" });
     await s.client.revokeOtherSessions();
     expect(expected(s)).toEqual([null, '"h-alice"', '""', '"h-bob"']);
+  });
+
+  it.each([
+    ["password", "POST /api/auth/login/set-password"],
+    ["passkey", "POST /api/auth/login/set-passkey/finish"],
+  ] as const)("changes when a new %s ends the sign-in", async (way, route) => {
+    const s = fakeServer({
+      "POST /api/auth/logout": { status: 204, hint: '""' },
+      [route]: { status: 200, body: fixture("SignInOutcome"), hint: '"h-bob"' },
+      [OTHERS]: { status: 204 },
+    });
+    await s.client.logout();
+    if (way === "password") {
+      await s.client.loginSetPassword("ticket", "hunter22");
+    } else {
+      await s.client.loginSetPasskeyFinish("ceremony", credential);
+    }
+    await s.client.revokeOtherSessions();
+    expect(expected(s)).toEqual([null, '""', '"h-bob"']);
   });
 
   it("is not sent to a server that names none, and the app's own word stands", async () => {
