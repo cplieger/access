@@ -374,6 +374,16 @@ func (s *countingStore) SetSessionPolicy(ctx context.Context, a1 account.Session
 	return s.next.SetSessionPolicy(ctx, a1)
 }
 
+func (s *countingStore) FactorOff(ctx context.Context) (account.FactorOff, error) {
+	s.count(ctx, "FactorOff")
+	return s.next.FactorOff(ctx)
+}
+
+func (s *countingStore) SetFactorOff(ctx context.Context, a1 account.FactorOff) error {
+	s.count(ctx, "SetFactorOff")
+	return s.next.SetFactorOff(ctx, a1)
+}
+
 func (s *countingStore) SetTOTP(ctx context.Context, a1 access.TOTP) error {
 	s.count(ctx, "SetTOTP")
 	return s.next.SetTOTP(ctx, a1)

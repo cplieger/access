@@ -112,6 +112,7 @@ func dumpStore(t *testing.T, s DirectStore, sd *seeded) []any {
 			func() (any, error) { return tx.LogHead(ctx) },
 			func() (any, error) { return pair(tx.SSOMode(ctx)) },
 			func() (any, error) { return pair(tx.SessionPolicy(ctx)) },
+			func() (any, error) { return tx.FactorOff(ctx) },
 			func() (any, error) { return pair(tx.TOTPByUserID(ctx, id)) },
 			func() (any, error) { return pair(tx.RecoveryCodeByUserID(ctx, id)) },
 			func() (any, error) { return pair(tx.TemporaryPasswordByUserID(ctx, id)) },

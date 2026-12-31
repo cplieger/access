@@ -9,7 +9,7 @@ access_passkeys: no rows
 access_provider_checks: no rows
 access_recovery_codes: no rows
 access_sessions: no rows
-access_settings: id, sso_mode, idle, trusted_idle, second_factor
+access_settings: id, sso_mode, idle, trusted_idle, second_factor, factor_off, outside_first, outside_last, outside_user
 access_temporary_passwords: no rows
 access_tokens: no rows
 access_totp: no rows
