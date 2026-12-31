@@ -483,7 +483,7 @@ func TestSettingsThatCannotBeRead(t *testing.T) {
 // What a hand or a later version has put into the file, and this one cannot read,
 // counts as the stricter side. An address that is none keeps nobody out.
 func TestValuesThatCannotBeRead(t *testing.T) {
-	stayed := newWorld(t).set.Timeouts()
+	stayed := access.SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 7 * 24 * time.Hour}
 	for name, c := range map[string]struct {
 		section, body, invalid string
 		second, ownersOnly     bool
@@ -508,6 +508,15 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 			if err != nil || r.RequireSecondFactor != c.second || r.OwnerPasswordsOnly != c.ownersOnly || r.HTTPSOrigin != c.address || !slices.Equal(r.Origins, c.aliases) {
 				t.Errorf("the rules are second factor %t, owners only %t, %q, %q, %v", r.RequireSecondFactor, r.OwnerPasswordsOnly, r.HTTPSOrigin, r.Origins, err)
 			}
+			if err := w.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+				a, err := w.set.Address(ctx, tx)
+				if string(a.Address) != c.address || len(a.Aliases) != len(c.aliases) {
+					t.Errorf("the address inside a save is %+v", a)
+				}
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
 			if got := w.set.Timeouts(); got != c.stay {
 				t.Errorf("the times are %+v, want %+v", got, c.stay)
 			}
@@ -525,7 +534,7 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 // An address that is none stands in the way of no new one, from the page, from the
 // server and in the first setup.
 func TestAnAddressInPlaceOfNone(t *testing.T) {
-	const broken = `{"address":"notes","aliases":["also none","` + home + `"]}`
+	const broken = `{"address":"notes","aliases":["also none","` + home + `","` + home + `"]}`
 	w := setUp(t, at(home))
 	w.put(t, "address", broken)
 	if got, _ := w.save(t, at(moved), "/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
@@ -538,11 +547,32 @@ func TestAnAddressInPlaceOfNone(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
 		t.Errorf("the names are %+v, want the one that is a name kept", last)
 	}
+	if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); got.body["invalid"] != nil {
+		t.Errorf("the page still hears %v", got.body["invalid"])
+	}
 	fresh := newWorld(t)
 	fresh.put(t, "address", broken)
 	fresh.setUpFrom(t, at(home))
 	if got := fresh.stored(t); got != home {
 		t.Errorf("after the first setup %q, want the name it was opened by", got)
+	}
+}
+
+// What a new address takes from people is counted by the factors in force, also
+// where nobody can read them.
+func TestAMoveUnderFactorsThatCannotBeRead(t *testing.T) {
+	const broken = `{"second_factor":false,"owner_passwords_only":"yes"}`
+	w := setUp(t, at(home))
+	lou := &access.User{Username: "lou@example.org", Enabled: true, PasswordHash: w.owner.PasswordHash, CreatedAt: time.Now()}
+	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, lou) })
+	w.passkey(t, lou, "notes.example.org")
+	w.put(t, "factors", broken)
+	w.tag(t, "/address")
+	if got := w.send(t, "owner", at(moved), http.MethodPost, "/address/check", "", names(moved, home)); !slices.Contains(warned(got), "address_people_locked_out 1") {
+		t.Errorf("the page warns of %v, want lou, whose password does not count", warned(got))
+	}
+	if takes, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || takes != (account.RulesImpact{Passkeys: 1, LockedOut: 1}) {
+		t.Errorf("from the server = %+v, %v; want lou locked out", takes, err)
 	}
 }
 
