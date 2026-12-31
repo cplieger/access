@@ -88,8 +88,8 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt, Request or Lookup. Dimension is "ip",
-// "account", "request" or "lookup", whichever waits longest, and
+// RefusedError is a refused Attempt, Request, Task or Lookup. Dimension is "ip",
+// "account", "request", "task" or "lookup", whichever waits longest, and
 // RetryAfter is exactly how long until that key's oldest live entry ages
 // out. Another package may refuse with a dimension of its own and the same
 // RetryAfter rule, as account does for a full table of in-flight entries.

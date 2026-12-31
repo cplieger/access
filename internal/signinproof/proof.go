@@ -205,6 +205,9 @@ func salt(counter uint32) []byte {
 // Solve returns the proof of task, as a browser does: it tries every counter. It answers
 // false for a task that is none, or that no counter solves.
 func Solve(task string) (proof string, ok bool) {
+	if len(task) != encoding.EncodedLen(taskLen) {
+		return "", false
+	}
 	raw, err := encoding.DecodeString(task)
 	if err != nil || len(raw) != taskLen {
 		return "", false
