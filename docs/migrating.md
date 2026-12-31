@@ -4,6 +4,21 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The security standard's rules on backups are new
+
+No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the security standard now describes backups that hold no secret, as `accessdb` and `sqlitestore` make them.
+
+1. **An app that still writes exports with its secrets in them stops doing so** (rule 8.2). Delete the exports made so far, the copies elsewhere too, or keep them encrypted: they hold every password hash and every key. Where one has leaked, replace each key in it.
+2. **A restore leaves today's people and their access alone,** and the settings of the installation too (rule 8.7).
+3. **A backup may come back from inside the app,** for an admin within a recent full sign-in, after the page has said what will be gone (rule 8.4), and at the first setup for whoever has the setup code.
+4. **No warning about the folder's rights any more,** and no question: the page of the backups says in one line when others can read or change them (rule 8.10).
+5. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). A new app admits them again. After a return to an older state of the accounts, replace the trust root.
+6. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
+
+## No setting comes from the environment
+
+No code changes. Rules 4.5 and 7.7 of the security standard no longer let a variable or a file fill in a setting at the first start, the trusted proxies and the host allowlist among them. An app that did so takes it out and says in its release note what a person enters instead. A new app is opened by its IP address, and its first owner saves its name and its proxy there.
+
 ## A call of your own can belong to the first setup
 
 Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code that a command on the server prints, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
