@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/sqlitestore"
 )
 
@@ -138,6 +139,15 @@ func TestTheLoginService(t *testing.T) {
 	}
 }
 
+func (w *world) conditions(t testing.TB) []health.Condition {
+	t.Helper()
+	all, err := w.set.Conditions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
 // A login service that is down takes nobody's other ways in, is named on the page and
 // asked again, and a test that works ends the wait.
 func TestALoginServiceThatIsDown(t *testing.T) {
@@ -150,11 +160,11 @@ func TestALoginServiceThatIsDown(t *testing.T) {
 	if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: masked.NewSecret(pass)}); err != nil {
 		t.Errorf("the owner's sign-in = %v", err)
 	}
-	if c := w.set.Conditions(); len(c) != 0 {
+	if c := w.conditions(t); len(c) != 0 {
 		t.Errorf("after a moment the status says %+v, want nothing yet", c)
 	}
 	w.set.FailingFor(t, 6*time.Minute)
-	c := w.set.Conditions()
+	c := w.conditions(t)
 	if len(c) != 1 || c[0].Code != "login_service_unreachable" {
 		t.Fatalf("after six minutes the status says %+v", c)
 	}
@@ -166,7 +176,7 @@ func TestALoginServiceThatIsDown(t *testing.T) {
 		t.Fatalf("the test = %d %s", got.code, got.raw)
 	}
 	w.shows(t, "Authentik", "")
-	if c := w.set.Conditions(); len(c) != 0 {
+	if c := w.conditions(t); len(c) != 0 {
 		t.Errorf("once it is back the status says %+v", c)
 	}
 }
@@ -183,7 +193,7 @@ func TestALoginServiceIsAskedAgain(t *testing.T) {
 	w.set.FailingFor(t, 6*time.Minute)
 	f.fault.Store(http.StatusNotFound)
 	for deadline, why := time.Now().Add(20*time.Second), ""; why != "wrong_address"; time.Sleep(time.Millisecond) {
-		c := w.set.Conditions()
+		c := w.conditions(t)
 		if len(c) != 1 || time.Now().After(deadline) {
 			t.Fatalf("with another reason the status says %+v, want one line, since six minutes ago", c)
 		}
