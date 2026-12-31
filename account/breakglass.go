@@ -32,7 +32,7 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if err != nil {
 		return false, err
 	}
-	if !s.totpOn(r) {
+	if !s.totpOn(r) || s.totpUnwired && r.RequireSecondFactor {
 		return !r.RequireSecondFactor, nil
 	}
 	if !r.RequireSecondFactor {
@@ -221,7 +221,7 @@ const (
 // from cur turns RequireSecondFactor on.
 func (s *Service) noPathField(cur, next opRules) string {
 	switch {
-	case !next.RequireSecondFactor || s.totpOn(next):
+	case !next.RequireSecondFactor || s.totpOn(next) && !s.totpUnwired:
 		return ""
 	case next.DisableTOTP && breakGlassField(&cur.Rules, &next.Rules) != fieldRequireSecondFactor:
 		return fieldDisableTOTP

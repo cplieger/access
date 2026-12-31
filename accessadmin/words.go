@@ -36,7 +36,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{account.ErrNotSingleUser, "user_required", "there are several owners; name the one the key belongs to"},
 		{account.ErrSetupComplete, "setup_complete", "the app is set up already; for somebody who cannot sign in, use " + admin + temporaryPassword + " <user>"},
 		{account.ErrSSOLinked, "sso_linked", user + " signs in by single sign-on. If their account there is lost, use " + admin + relinkOIDC + " " + typed + ". If the whole login service is gone, give an owner a temporary password: they can change the app's sign-in settings"},
-		{account.ErrNoUsableMethod, "no_usable_method", "the app's sign-in settings leave " + user + " no way in; switch the password sign-in on first"},
+		{account.ErrNoUsableMethod, "no_usable_method", "the app's sign-in settings leave " + user + " no way in; switch the password sign-in on first, or put the key file back if it is missing"},
 		{account.ErrSecondFactorUnusable, "second_factor_unusable", "the second factor of " + user + " is locked or cannot be read; add --reset-second-factor"},
 		{account.ErrResetLeavesEnrolment, "reset_leaves_no_way_in", noFactor},
 		{account.ErrOwnerNeedsBreakGlass, "owner_needs_break_glass", password},

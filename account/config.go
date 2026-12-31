@@ -41,7 +41,9 @@ type Config struct {
 	// access.ErrAuthBackend; no rule is taken as unset for it.
 	Rules func(ctx context.Context, tx Tx) (Rules, error)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
-	// New refuses a half-set value.
+	// New refuses a half-set value. Whoever has an authenticator app stored is asked
+	// for it all the same, and no code passes: an app that takes them out for good
+	// sets Rules.DisableTOTP.
 	TOTP TOTPConfig
 	// FirstOwner, when set, runs inside the write that creates the first
 	// owner. New refuses one whose OwnerCodes holds a code outside errcode's

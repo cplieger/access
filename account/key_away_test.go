@@ -79,11 +79,40 @@ func TestAKeyThatIsAway(t *testing.T) {
 		out, err := f.step1(t.Context(), c, "bob@home", goodPassword)
 		pending(t, out, err, account.NextEnrol, access.MethodPasskey)
 	})
-	t.Run("a_sealer_beside_it_is_a_mistake", func(t *testing.T) {
+	t.Run("a_password_whose_enrolment_cannot_follow_is_no_way_in", func(t *testing.T) {
 		t.Parallel()
-		_, err := account.New(t.Context(), account.Config{TOTP: account.TOTPConfig{Away: true, Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}})
-		if err == nil {
-			t.Error("New took a sealer beside Away")
+		f, _, _ := away(t, ruled(onRule, noPasskeys))
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+		knownCookie(t, f.mem, bob) // so a password alone would lead to setting one up
+		if avail, err := f.svc.UsableMethods(t.Context(), f.mem, bob.ID, *f.rules.Load()); err != nil || avail.HasPassword {
+			t.Errorf("UsableMethods = %+v, %v; want no password that signs in", avail, err)
 		}
+	})
+	// docs/totp.md: an issue that keeps a second factor nobody can pass clears nothing.
+	t.Run("a_temporary_password_that_leads_nowhere_is_not_given", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := away(t, ruled(noPasskeys))
+		_, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
+		if !errors.Is(err, account.ErrSecondFactorUnusable) {
+			t.Errorf("SetTemporaryPassword = %v, want ErrSecondFactorUnusable", err)
+		}
+		if u := storedUser(t, f.mem, alice.ID); u.PasswordHash.IsZero() {
+			t.Error("alice's password is gone")
+		}
+		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
+			t.Errorf("SetTemporaryPassword with a reset = %v, want it given", err)
+		}
+	})
+	t.Run("a_temporary_password_is_not_spent_where_no_passkey_works", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := away(t, account.Rules{})
+		temp := issueTemp(t, f, account.OutOfBand("cli"), alice)
+		c := clientAt(1)
+		c.Host, c.Origin = "192.0.2.10", originOf("https://192.0.2.10:8443")
+		if _, err := f.step1(t.Context(), c, "alice@home", temp); !errors.Is(err, account.ErrNoUsableMethod) {
+			t.Errorf("at the number = %v, want ErrNoUsableMethod", err)
+		}
+		out, err := f.step1(t.Context(), clientAt(2), "alice@home", temp)
+		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode)
 	})
 }

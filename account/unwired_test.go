@@ -1,8 +1,8 @@
 package account_test
 
 import (
+	"cmp"
 	"errors"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,8 +37,7 @@ func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	return &unwiredWorld{pkFixture: f, alice: alice, pr: f.sessionPrincipal(t, alice, time.Now()), secret: secret, stored: stored}
 }
 
-// untouched requires alice's TOTP record as stored and no TOTP failure
-// counted, the dormant record's state.
+// untouched requires alice's TOTP record as stored and no TOTP failure counted.
 func (w *unwiredWorld) untouched(t *testing.T) {
 	t.Helper()
 	if rec, found := totpRecord(t, w.mem, w.alice.ID); !found || rec != w.stored {
@@ -49,25 +48,21 @@ func (w *unwiredWorld) untouched(t *testing.T) {
 	}
 }
 
-// TestTOTPUnwired checks the census for Config.TOTP unset: every
-// operation that verifies a code, enrols or reseals answers
-// ErrTOTPDisabled and writes nothing, a stored record is dormant and never
-// opened, and the operations on stored records keep working.
+// TestTOTPUnwired checks the census for Config.TOTP unset: every operation that enrols
+// or reseals answers ErrTOTPDisabled, every one that verifies a code
+// ErrSecondFactorUnavailable, all write nothing, and a stored record still counts.
 func TestTOTPUnwired(t *testing.T) {
 	t.Parallel()
 	ticket := access.NewSecret("any-ticket")
 	for _, tc := range []struct {
 		name string
 		call func(t *testing.T, w *unwiredWorld) error
+		want error // nil: ErrTOTPDisabled
 	}{
-		{"SignInWithCode", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.SignInWithCode(t.Context(), localClient, ticket, codeNow(w.secret))
-			return err
-		}},
 		{"StepUpCode", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.StepUpCode(t.Context(), localClient, w.pr, codeNow(w.secret))
 			return err
-		}},
+		}, account.ErrSecondFactorUnavailable},
 		{"BeginTOTP", func(t *testing.T, w *unwiredWorld) error {
 			before := account.PendingOf(w.svc).Len()
 			_, err := w.svc.BeginTOTP(t.Context(), account.Client{}, w.pr)
@@ -75,54 +70,52 @@ func TestTOTPUnwired(t *testing.T) {
 				t.Errorf("pending entries %d to %d: a refused begin drew a secret", before, n)
 			}
 			return err
-		}},
+		}, nil},
 		{"FinishTOTP", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.FinishTOTP(t.Context(), localClient, w.pr, account.TOTPFinish{Ticket: ticket, Code: "123456", CurrentCode: codeNow(w.secret)})
 			return err
-		}},
+		}, nil},
 		{"PendingTOTPBegin", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
 			return err
-		}},
+		}, nil},
 		{"PendingTOTPFinish", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.PendingTOTPFinish(t.Context(), localClient, ticket, "123456")
 			return err
-		}},
+		}, nil},
 		{"ResealTOTP", func(t *testing.T, w *unwiredWorld) error {
 			_, _, err := w.svc.ResealTOTP(t.Context())
 			return err
-		}},
+		}, nil},
 		{"RegenerateRecoveryCode_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.RegenerateRecoveryCode(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
 			return err
-		}},
+		}, account.ErrSecondFactorUnavailable},
 		{"PasskeyRegisterBegin_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
 			return err
-		}},
+		}, account.ErrSecondFactorUnavailable},
 		{"RemovePasskey_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			extra := addPasskey(t, w.mem, w.alice, rpID) // a second one, so the removal passes its guards
 			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.Removal{Proof: account.ProofCode(codeNow(w.secret))})
-		}},
+		}, account.ErrSecondFactorUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newUnwiredWorld(t)
-			if err := tc.call(t, w); !errors.Is(err, account.ErrTOTPDisabled) {
-				t.Errorf("%s with TOTP unwired = %v, want ErrTOTPDisabled", tc.name, err)
+			if err, want := tc.call(t, w), cmp.Or(tc.want, account.ErrTOTPDisabled); !errors.Is(err, want) {
+				t.Errorf("%s with TOTP unwired = %v, want %v", tc.name, err, want)
 			}
 			w.untouched(t)
 		})
 	}
-	t.Run("RemoveTOTP_dormant_arm", func(t *testing.T) {
+	t.Run("RemoveTOTP_asks_for_a_proof", func(t *testing.T) {
 		t.Parallel()
 		w := newUnwiredWorld(t)
-		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.Removal{}); err != nil {
-			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
+		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.Removal{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
+			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want ErrSecondFactorProofRequired", err)
 		}
-		if _, found := totpRecord(t, w.mem, w.alice.ID); found {
-			t.Error("the record is still stored")
-		}
+		w.untouched(t)
 	})
 	t.Run("ResetSecondFactor", func(t *testing.T) {
 		t.Parallel()
@@ -149,34 +142,25 @@ func TestTOTPUnwired(t *testing.T) {
 	})
 }
 
-// TestTOTPUnwiredRecordReadsAbsent: with
-// TOTP unwired a stored record holds no second factor, so a password user
-// with no passkey signs in by password alone and steps up by password.
-func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
+// TestAForgottenKeyLetsNobodyIn: an app that names no key for the authenticator apps, by
+// mistake or because its key file is missing, asks for the one somebody has. Without that
+// their password alone would let anybody in. Who has none signs in as ever.
+func TestAForgottenKeyLetsNobodyIn(t *testing.T) {
 	t.Parallel()
 	f := newPK(t, pwOptions{})
 	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-	stored := access.TOTP{UserID: bob.ID, Sealed: "sealed", CreatedAt: time.Now()}
-	if err := f.mem.SetTOTP(t.Context(), stored); err != nil {
-		t.Fatalf("SetTOTP: %v", err)
+	passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
+	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), bob)
+	out, err := f.step1(t.Context(), clientAt(1), "bob@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {
+		t.Errorf("bob's code = %v, want ErrSecondFactorUnavailable", err)
 	}
-	signedIn, err := f.login(t.Context(), clientAt(1), "bob@home", goodPassword)
-	if err != nil {
-		t.Fatalf("password sign-in of a user with an unwired TOTP record = %v, want signed in", err)
+	if _, err := f.stepUp(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), goodPassword); !errors.Is(err, account.ErrSecondFactorHeld) {
+		t.Errorf("bob's step-up by the password alone = %v, want account.ErrSecondFactorHeld", err)
 	}
-	pr, err := f.authenticate(t.Context(), signedIn.Token)
-	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
-	}
-	me, err := f.svc.Me(t.Context(), localClient, pr)
-	if err != nil || me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
-		t.Errorf("Me = %+v, %v; want no second factor held and password step-up offered", me.Methods, err)
-	}
-	if _, err := f.stepUp(t.Context(), clientAt(1), pr, goodPassword); err != nil {
-		t.Errorf("StepUpPassword = %v, want nil", err)
-	}
-	if rec, _ := totpRecord(t, f.mem, bob.ID); rec != stored {
-		t.Errorf("TOTP record = %+v, want it as stored", rec)
+	if _, err := f.login(t.Context(), clientAt(2), "carol@home", goodPassword); err != nil {
+		t.Errorf("carol, who has no second factor = %v, want signed in", err)
 	}
 }
 
