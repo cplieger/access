@@ -301,7 +301,7 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	case out.outcome == wiring.OIDCNoAnswer:
 		s.askWarn.Log(s.logger(), "account: the single sign-on provider gave no answer about somebody, who stays signed in; it is asked again in five minutes, for a week", "user_id", userID, "status", out.status, "code", out.code)
 	case out.outcome == wiring.OIDCNotSetUp:
-		s.askWarn.Log(s.logger(), "account: the single sign-on provider does not let this app ask whether people are still there, so they sign in through it every day; allow the app's entry there the grant refresh_token and the scope offline_access", "status", out.status, "code", out.code)
+		s.askWarn.Log(s.logger(), "account: the single sign-on provider does not let this app ask whether people are still there, so they sign in through it once a week; allow the app's entry there the grant refresh_token and the scope offline_access", "status", out.status, "code", out.code)
 	}
 }
 
@@ -331,7 +331,7 @@ func (s *Service) ProviderSilence(ctx context.Context, old time.Duration) (Provi
 			return ProviderSilence{}, err
 		}
 		out := ProviderSilence{Denied: s.asks.deniedSince()}
-		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-dayUnasked), s.now().Add(-old))
+		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-lately), s.now().Add(-old))
 		return out, err
 	})
 }
