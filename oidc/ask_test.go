@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -306,6 +308,45 @@ func TestAskKeepsTheNextKeyFirst(t *testing.T) {
 	}
 	if got := a.ask(t); got.Outcome != wiring.OIDCGood || !slices.Equal(got.Claims.Strings["groups"], []string{"family"}) {
 		t.Errorf("with the key that was offered Ask = %+v, want the person", got)
+	}
+}
+
+// NIST SP 800-57 Part 1 Rev. 5 section 5.3.4: a provider that keeps to one key has
+// it sealed under the app's new key with the next question, before the app lets its
+// key before go.
+func TestAskSealsAKeyAgain(t *testing.T) {
+	t.Parallel()
+	keys, err := sealed.OpenKeyFile(t.Context(), filepath.Join(t.TempDir(), "keys", "sealing.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = keys.Close() })
+	if err := keys.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	o := family1
+	o.Refresh = func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"a","token_type":"Bearer"}`))
+	}
+	a := newAsker(t, o, func(c *oidc.Config) { c.LastingKeys = keys.Sealer() })
+	first := a.key.Sealed
+	if a.ask(t); a.key.Sealed != first {
+		t.Error("a key under the app's key of today was written again")
+	}
+	idle := sealed.ResealHook{
+		Pending: func(context.Context, sealed.ResealInput) (sealed.ResealPending, error) { return sealed.ResealPending{}, nil },
+		Reseal:  func(context.Context, sealed.ResealInput) (int, error) { return 0, nil },
+	}
+	if code := sealed.RunRotateKey(t.Context(), sealed.RotateInput{KeyFile: keys, Hooks: map[string]sealed.ResealHook{"app": idle}}, nil, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("the change of the key ended with %d", code)
+	}
+	if a.ask(t); a.key.Sealed == first {
+		t.Fatal("the key is still sealed under the app's key before")
+	}
+	again := a.key.Sealed
+	if a.ask(t); a.key.Sealed != again {
+		t.Error("it was sealed a second time")
 	}
 }
 
