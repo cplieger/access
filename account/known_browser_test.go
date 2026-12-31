@@ -48,7 +48,7 @@ func requireNewBrowsersFailure(t *testing.T, p *pwFixture, username string, cook
 // TestForeignCookieNeverLooksUpTypedName pins the known-browser read: a
 // browser's cookie reads its own row and user and never the typed name, so one
 // account's cookie learns nothing of another name. A cookie that does not match
-// goes on as a new browser, from the IP check on, as no cookie would.
+// goes on as a new browser, its IP's refusal included, as no cookie would.
 func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*pwFixture, *faultStore, *access.User) {
@@ -73,8 +73,8 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 			if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 				t.Errorf("alice's cookie typing %s = %v, want the IP's refusal", typed, err)
 			}
-			if names := callNames(fs.recorded()); len(names) != 0 {
-				t.Errorf("store calls = %v, want none: a full IP ends the request before its cookie is looked up", names)
+			if names := callNames(fs.recorded()); !slices.Equal(names, ownReads) {
+				t.Errorf("store calls = %v, want %v and nothing of the typed name", names, ownReads)
 			}
 		})
 	}
@@ -250,8 +250,8 @@ func TestEachKnownBrowserHasItsOwnWindow(t *testing.T) {
 		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 			t.Errorf("a try past the window from a full IP = %v, want the IP's refusal", err)
 		}
-		if names := callNames(fs.recorded()); len(names) != 0 {
-			t.Errorf("a try past the window from a full IP made the store calls %v, want none", names)
+		if names := callNames(fs.recorded()); !slices.Equal(names, ownReads) {
+			t.Errorf("a try past the window from a full IP made the store calls %v, want %v", names, ownReads)
 		}
 		wrong(t, p, clientAt(21), "alice@home")
 		past.Peer = clientAt(22).Peer

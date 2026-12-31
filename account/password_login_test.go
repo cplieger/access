@@ -798,13 +798,20 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 			published := fs.published.Load()
 			answered := make([]int64, attempts)
 			gate := make(chan struct{}, fixtureShares-1) // the anonymous share, which never waits
+			turns := map[string]*sync.Mutex{}            // a name takes one try at a time
 			var wg sync.WaitGroup
 			for i := range attempts {
 				name := "alice@home"
 				if i%2 == 1 {
 					name = fmt.Sprintf("ghost%d", i%(2*ghosts)/2)
 				}
+				if turns[name] == nil {
+					turns[name] = &sync.Mutex{}
+				}
+				turn := turns[name]
 				wg.Go(func() {
+					turn.Lock()
+					defer turn.Unlock()
 					gate <- struct{}{}
 					defer func() { <-gate }()
 					ctx := context.WithValue(t.Context(), attemptKey{}, i)

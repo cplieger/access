@@ -49,13 +49,17 @@ func TestKnownBrowserIsOutOfTheAccountsWindow(t *testing.T) {
 		admit(t, l, knownAttempt("198.51.100.7", "b1")).Cancel()
 		fill(t, l)
 	})
-	t.Run("the IP window counts it", func(t *testing.T) {
+	t.Run("it does not fill its address, and a full one does not refuse it", func(t *testing.T) {
 		t.Parallel()
 		c := cfg
 		c.IP.Limit = 1
 		l, _ := newTest(t, c)
+		shared := ipOf("198.51.100.7")
 		admit(t, l, knownAttempt("198.51.100.7", "b1")).Fail()
-		refuseIn(t, l, knownAttempt("198.51.100.7", "b2"), "ip")
+		admit(t, l, Attempt{IP: shared, Account: UserKey(2)}).Fail()
+		refuseIn(t, l, Attempt{IP: shared, Account: UserKey(1)}, "ip")
+		admit(t, l, knownAttempt("198.51.100.7", "b1")).Succeed()
+		refuseIn(t, l, Attempt{IP: shared, Account: UserKey(1)}, "ip")
 	})
 }
 
