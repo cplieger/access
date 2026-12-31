@@ -56,7 +56,7 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	SetAddress: func(ctx context.Context, address string) (account.RulesImpact, error) {
 		return set.SetAddress(ctx, accounts, address)
 	},
-	// Counts the saved secrets that have to be entered again, then makes a key where no file is, so that new-key works:
+	// So that new-key works: counts with Set.CheckKey what has to be entered again, makes a key where no file is, and tells the store with Set.NewKey:
 	NewKey: app.newKey,
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}

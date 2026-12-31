@@ -146,6 +146,9 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal) (policyA
 			out.policy.RequireSecondFactor, turnsOn = prev.RequireSecondFactor, false
 		}
 	}
+	if err := s.factorAppliedIn(ctx, tx, out.policy.RequireSecondFactor); err != nil {
+		return policyApply{}, err
+	}
 	if set && prev == out.policy {
 		return out, nil
 	}

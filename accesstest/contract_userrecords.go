@@ -412,3 +412,41 @@ func (c *contract) sessionPolicyRollsBack(t *testing.T) {
 	failed(fresh, false)
 	readPolicy(t, fresh, "after the only SetSessionPolicy rolled back", account.SessionPolicy{}, false)
 }
+
+// factorOff: rule 32, the stored FactorOff, whole and by itself.
+func (c *contract) factorOff(t *testing.T) {
+	at := func(m int) time.Time { return epoch.Add(time.Duration(m) * time.Minute) }
+	read := func(t *testing.T, s account.FactorOffStore, when string, want account.FactorOff) {
+		t.Helper()
+		f, err := s.FactorOff(t.Context())
+		if err != nil || !f.Since.Equal(want.Since) || !f.First.Equal(want.First) || !f.Last.Equal(want.Last) || f.UserID != want.UserID {
+			t.Errorf("%s: FactorOff = %+v, %v; want %+v", when, f, err, want)
+		}
+	}
+	s := c.store(t)
+	read(t, s, "a new store", account.FactorOff{})
+	all := []account.FactorOff{{Since: at(0)}, {Since: at(0), First: at(5), Last: at(9), UserID: 7}, {}}
+	for _, f := range all {
+		check(t, "SetFactorOff", s.SetFactorOff(t.Context(), f))
+		read(t, s, "after a SetFactorOff", f)
+	}
+	readPolicy(t, s, "after every SetFactorOff", account.SessionPolicy{}, false)
+	check(t, "SetFactorOff", s.SetFactorOff(t.Context(), all[1]))
+	err := s.Update(t.Context(), func(tx account.Tx) error {
+		if serr := tx.SetFactorOff(t.Context(), all[0]); serr != nil {
+			return serr
+		}
+		read(t, tx, "inside the Update that set it", all[0])
+		return errContract
+	})
+	if !errors.Is(err, errContract) {
+		t.Fatalf("Update = %v, want the callback's error", err)
+	}
+	read(t, s, "after a rolled-back SetFactorOff", all[1])
+	check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), sessionPolicies[0]))
+	read(t, s, "after a SetSessionPolicy", all[1])
+	t.Run("reopen", func(t *testing.T) {
+		c.needReopen(t, "rule 32 (the FactorOff across a reopen)")
+		read(t, c.reopen(t, "rule 32", s), "after a reopen", all[1])
+	})
+}

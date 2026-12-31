@@ -480,6 +480,10 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 		return err
 	}
 	d.browser, d.session.BrowserID = browser.cookie, browser.id
+	err = outsideIn(ctx, tx, c.IP(), s.stamp(), func() (int64, error) { return u.ID, nil })
+	if err != nil {
+		return err
+	}
 	replaced, evicted, err := d.store(ctx, tx, r, u.ID)
 	if err != nil {
 		return err
