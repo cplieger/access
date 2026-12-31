@@ -166,6 +166,11 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 2. **Take out your own timer** that reported an open page with `KeepAlive`. Keep the calls for a film or a task.
 3. **Say beside the tick "This is a trusted device"** that a page left open in front stays signed in on any device.
 
+## The client names the account of the page in every write
+
+1. **Call `me()` before the first write of a page,** also when the person comes back from the login service. The client keeps the account that the server names and sends it with every write, so take out your own `Account-Expect`. A page made for one person then never writes for another who signed in from another tab: the write answers 409 `account_mismatch`.
+2. **A `StepUpClient` of your own gives `prefix` and `request` in place of `me`.** An `AuthClient` has them.
+
 ## The app asks for no second factor of people who come through single sign-on
 
 The provider takes the place of the app's own sign-in, its second factor included. The app no longer asks for proof of it ([The provider's second factor](identity.md#the-providers-second-factor)). Until now single sign-on stayed off under `Rules.RequireSecondFactor` until you named a claim for that proof.
@@ -840,7 +845,7 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 - Send your app's own call that may need a step-up through `auth.request(method, path, options)`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`. `withStepUp` takes only a `Settled` result and reads it as it is; nothing settles a result after the fact.
 - Keep `Settled` in an action's annotation, `() => Promise<Settled<T>>`, where `AuthResult` would widen it.
-- Pass `withStepUp` an `AuthClient`, or any `StepUpClient`: the six calls it makes.
+- Pass `withStepUp` an `AuthClient`, or any `StepUpClient`: the calls it makes.
 - In an `AuthClient` you implement yourself, such as a test double, add `request` and answer a `Settled` result from every call, `stepUpPasskeyBegin` included.
 - Expect `Settled` from `startOIDC`, `pendingLink`, `confirmPendingLink`, `completePendingLink` and `withStepUp`'s `done` result.
 - Expect a passkey finish, once handed to the client, to be awaited whatever the prompt's signal: an abort after that answers the finish's result, not `cancelled`.
