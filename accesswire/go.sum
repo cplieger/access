@@ -6,6 +6,8 @@ github.com/cplieger/go/core v1.0.0-dev.18 h1:4eR8GPh8UX1qWavA0s9hsSJ6QiYpHkKwmQ0
 github.com/cplieger/go/core v1.0.0-dev.18/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/core v1.0.0-dev.22 h1:S3EvMGneshwnAwUIqp+Br+Iz202hmqAB4T9q/0JYqQQ=
 github.com/cplieger/go/core v1.0.0-dev.22/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
+github.com/cplieger/go/core v1.0.0-dev.23 h1:wfAvBLuHr3K/XwJkL7CGKLB5FRCZV5kBi/EO/4W/42g=
+github.com/cplieger/go/core v1.0.0-dev.23/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/core v1.0.0-dev.9 h1:axNIAQ/r/2g1lp0nIbKtkof+yRRVbdEWCyN8mhL8/+I=
 github.com/cplieger/go/core v1.0.0-dev.9/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/health/v2 v2.1.0-dev.19 h1:lLBPjt0HDiuk9teDiGZl4Pk025lavITCiiyc+PLJri4=
@@ -34,6 +36,8 @@ github.com/cplieger/go/sqlitestore v1.0.0-dev.37 h1:bFONaSqDe54u3c+Qf2unQaKmNFfE
 github.com/cplieger/go/sqlitestore v1.0.0-dev.37/go.mod h1:G2wYqJkf/9lAcfbsn6+YbS2TuYPdSkqL28v26zjvyQw=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.42 h1:fYWixTACYeKg+Z614BWh1BessfkfnIDsHu7vSdioDrY=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.42/go.mod h1:qc5SjYSAcsvxET8bjTaQ8Zow3X/EPje1MyzMu93HwCY=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.44 h1:sGIlTuipHj6ZMc5BCW396O0+yWJwOBrZwXArSxtKObw=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.44/go.mod h1:qc5SjYSAcsvxET8bjTaQ8Zow3X/EPje1MyzMu93HwCY=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.52 h1:BfVcUo2Ih1uaQ3OMtLr2OIpjK/NT1MR1U6m416CzsY4=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.52/go.mod h1:N633lTbttI4MfrmKc5k866abLOAvtGAGaYQK9iBt/pc=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.55 h1:9tbf5wvGSG5AACn6Y767gCk05Cy+oDF/gZHgqrTXPow=
