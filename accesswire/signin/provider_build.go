@@ -106,7 +106,7 @@ func (l *loginService) stored(ctx context.Context, q sqlitestore.Queryer) (store
 }
 
 func storedIn[T any](ctx context.Context, q sqlitestore.Queryer, section *settings.Section[T], whole func(T) Provider) (storedProvider, error) {
-	st, err := section.Get(ctx, q)
+	st, err := section.Stored(ctx, q)
 	if err != nil {
 		return storedProvider{}, err
 	}
