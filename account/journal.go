@@ -112,7 +112,7 @@ func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *
 		return err
 	}
 	slices.SortFunc(j.entries, func(a, b LogEntry) int { return cmp.Compare(a.Event.Seq, b.Event.Seq) })
-	s.committed(append(j.entries, unloggedEntries(j.unlogged, j.ip)...), j.lowered)
+	s.committed(append(j.entries, s.unloggedEntries(ctx, j.unlogged, j.ip)...), j.lowered)
 	s.sendNotes(j.notes)
 	return nil
 }
