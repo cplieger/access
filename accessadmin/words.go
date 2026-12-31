@@ -45,6 +45,8 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{account.ErrUnknownRight, "unknown_right", "the app has no such right; a key can have " + h.keyRights()},
 		{errNoOwner, "not_an_owner", user + " is no owner who is switched on; a key made on the server belongs to an owner"},
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
+		{errNoKey, "no_key_file", "this app has no key file"},
+		{ErrKeyThere, "key_there", "the app has its key file, so it needs no new one"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 		{errManaging, "right_not_allowed", "a key made on the server cannot manage people or keys; it can have " + h.keyRights()},
 	} {

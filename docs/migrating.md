@@ -37,6 +37,11 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 2. **`Service.StepUpPassword` takes one more value,** a code of the authenticator app. Pass `""` for the password alone.
 3. **`methods.step_up_with_code`** is new in `me()`, and `code` in the body of `authStepUpPassword`.
 
+## An app whose key file is gone makes no new one by itself
+
+1. **Ask before you make a key:** `accessdb.Sealed(ctx, tx)` counts the values that only the old one opens. While there are some, start without the file ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file.
+
 ## An app of one person has no calls about other people
 
 For an app whose `Policy` is `account.SingleOwnerPolicy{}`, or one of its own that admits one account.
