@@ -696,6 +696,7 @@ describe("request", () => {
       signal: new AbortController().signal,
       decoder: decodeCount,
       ignoreBody: false,
+      expect: "h-own",
     };
     const held = Object.create(
       Object.defineProperties(
