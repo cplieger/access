@@ -11,13 +11,14 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/core/masked"
 )
 
 // renewing is a signed-in person's browser: one cookie for all its tabs.
 type renewing struct {
 	t      *testing.T
 	f      *fixture
-	cookie access.Secret
+	cookie masked.Secret
 }
 
 func newBrowser(t *testing.T) *renewing {
@@ -39,7 +40,7 @@ func (f *fixture) browserOf(t *testing.T, u *access.User) (*renewing, access.Pri
 }
 
 // ask is a request with cookie, which has to be let in.
-func (b *renewing) ask(cookie access.Secret) access.Principal {
+func (b *renewing) ask(cookie masked.Secret) access.Principal {
 	b.t.Helper()
 	p, err := b.f.authenticate(b.t.Context(), cookie)
 	if err != nil {
@@ -49,7 +50,7 @@ func (b *renewing) ask(cookie access.Secret) access.Principal {
 }
 
 // renew asks for another cookie with cookie, and reports whether one came.
-func (b *renewing) renew(cookie access.Secret) (access.Secret, bool) {
+func (b *renewing) renew(cookie masked.Secret) (masked.Secret, bool) {
 	b.t.Helper()
 	is, err := b.f.svc.RenewSession(b.t.Context(), b.ask(cookie), cookie)
 	if err != nil {
@@ -59,7 +60,7 @@ func (b *renewing) renew(cookie access.Secret) (access.Secret, bool) {
 }
 
 // due is renew an hour on, which has to give one.
-func (b *renewing) due(cookie access.Secret) access.Secret {
+func (b *renewing) due(cookie masked.Secret) masked.Secret {
 	b.t.Helper()
 	time.Sleep(time.Hour)
 	next, came := b.renew(cookie)
@@ -70,7 +71,7 @@ func (b *renewing) due(cookie access.Secret) access.Secret {
 }
 
 // refused is a request with cookie, which has to be refused for reason.
-func (b *renewing) refused(what string, cookie access.Secret, reason string) {
+func (b *renewing) refused(what string, cookie masked.Secret, reason string) {
 	b.t.Helper()
 	if _, err := b.f.authenticate(b.t.Context(), cookie); !errors.Is(err, access.ErrSessionNotFound) || failreason.Of(err) != reason {
 		b.t.Errorf("%s = %v (%s), want it refused for %s", what, err, failreason.Of(err), reason)
@@ -242,8 +243,8 @@ func TestAMadeUpCookieEndsTheSession(t *testing.T) {
 	t.Parallel()
 	b := newBrowser(t)
 	b.ask(b.cookie)
-	b.refused("a cookie with something behind it", access.NewSecret(b.cookie.Reveal()+".next"), failreason.OldCookie)
-	b.refused("a cookie of no session", access.NewSecret("0123.next"), failreason.SessionUnknown)
+	b.refused("a cookie with something behind it", masked.NewSecret(b.cookie.Reveal()+".next"), failreason.OldCookie)
+	b.refused("a cookie of no session", masked.NewSecret("0123.next"), failreason.SessionUnknown)
 }
 
 // A confirmation gives a cookie of its own: the one before does not share what
@@ -255,7 +256,7 @@ func TestAConfirmationLeavesNoOldCookie(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		b, p := f.browserOf(t, u)
 		renewed := b.due(b.cookie)
-		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, b.ask(renewed), access.NewSecret(goodPassword), "")
+		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, b.ask(renewed), masked.NewSecret(goodPassword), "")
 		if err != nil {
 			t.Fatalf("StepUpPassword = %v", err)
 		}
@@ -282,7 +283,7 @@ func TestAConfirmationMeanwhileKeepsTheSession(t *testing.T) {
 		fresh := b.due(b.cookie)
 		p := b.ask(fresh)
 		time.Sleep(2 * time.Minute)
-		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, p, access.NewSecret(goodPassword), "")
+		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, p, masked.NewSecret(goodPassword), "")
 		if err != nil {
 			t.Fatalf("StepUpPassword = %v", err)
 		}
@@ -319,7 +320,7 @@ func TestManyRequestsAtOnce(t *testing.T) {
 	aged(2 * time.Hour)
 	var (
 		mu   sync.Mutex
-		came []access.Secret
+		came []masked.Secret
 	)
 	hundred(func() {
 		if token, ok := b.renew(b.cookie); ok {
@@ -350,7 +351,7 @@ func TestRenewSessionWithAnothersCookie(t *testing.T) {
 	t.Parallel()
 	b := newBrowser(t)
 	other, _ := b.f.browserOf(t, mustUser(t, b.f.mem, "bob@home", []string{"read"}))
-	for name, cookie := range map[string]access.Secret{"another's": other.cookie, "none": {}} {
+	for name, cookie := range map[string]masked.Secret{"another's": other.cookie, "none": {}} {
 		if _, err := b.f.svc.RenewSession(t.Context(), b.ask(b.cookie), cookie); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("RenewSession with %s cookie = %v, want ErrSessionRequired", name, err)
 		}

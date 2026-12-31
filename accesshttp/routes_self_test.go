@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // decoded checks that w answered status and decodes its body as T.
@@ -269,7 +270,7 @@ func TestStepUpCeremonyBoundMounted(t *testing.T) {
 // signsIn reports whether name signs in with password.
 func (e *env) signsIn(t testing.TB, name, password string) bool {
 	t.Helper()
-	_, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(password)}))
+	_, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: masked.NewSecret(password)}))
 	return err == nil
 }
 
@@ -754,7 +755,7 @@ func (e *env) mintKey(t testing.TB, name string, in account.NewKey) account.Crea
 }
 
 // withBearer is r carrying key as its Bearer credential.
-func withBearer(r *http.Request, key access.Secret) *http.Request {
+func withBearer(r *http.Request, key masked.Secret) *http.Request {
 	r.Header.Set("Authorization", "Bearer "+key.Reveal())
 	return r
 }
@@ -883,7 +884,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
 			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
 		}
-		e.useKey(t, access.NewSecret(rotated.Key))
+		e.useKey(t, masked.NewSecret(rotated.Key))
 		sessionName, _ := e.names()
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
 		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // guestWait is how long a new browser's try waits for the one before it on its name.
@@ -96,7 +97,7 @@ func (p guestPermit) Release() { p.release() }
 
 // newBrowserPermit is the anonymous permit for a new browser's try on canonical with
 // password, once it is that name's turn.
-func (s *Service) newBrowserPermit(ctx context.Context, canonical string, password access.Secret) (hashPermit, error) {
+func (s *Service) newBrowserPermit(ctx context.Context, canonical string, password masked.Secret) (hashPermit, error) {
 	_, temporary := temporaryPasswordForm(password.Reveal())
 	leave, err := s.guests.enter(ctx, guestName{ratelimit.NameKey(canonical), temporary})
 	if err != nil {

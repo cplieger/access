@@ -16,13 +16,15 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // sfFixture is a pkFixture with TOTP wired and Rules a test changes between
 // calls.
 type sfFixture struct {
 	*pkFixture
-	sealer *access.Sealer // Config.TOTP.Sealer
+	sealer *sealed.Sealer // Config.TOTP.Sealer
 	rules  atomic.Pointer[account.Rules]
 	// at is Config.Now when set, so a test can reach a later TOTP step;
 	// nil runs on time.Now.
@@ -31,11 +33,11 @@ type sfFixture struct {
 
 func newSF(t testing.TB, r account.Rules, o pwOptions) *sfFixture {
 	t.Helper()
-	return newSFSealed(t, access.NewEphemeralSealer(), r, o)
+	return newSFSealed(t, sealed.NewEphemeral(), r, o)
 }
 
 // newSFSealed is newSF with sealer as Config.TOTP.Sealer.
-func newSFSealed(t testing.TB, sealer *access.Sealer, r account.Rules, o pwOptions) *sfFixture {
+func newSFSealed(t testing.TB, sealer *sealed.Sealer, r account.Rules, o pwOptions) *sfFixture {
 	t.Helper()
 	f := &sfFixture{sealer: sealer}
 	f.rules.Store(&r)
@@ -70,7 +72,7 @@ func (f *sfFixture) nextStep() time.Time {
 }
 
 // knownDevice is the cookie of a browser name's user has just signed in on.
-func (f *sfFixture) knownDevice(name string) access.Secret {
+func (f *sfFixture) knownDevice(name string) masked.Secret {
 	u, found, err := f.mem.UserByUsername(context.Background(), name)
 	if err != nil || !found {
 		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
@@ -483,11 +485,11 @@ func TestKnownDeviceAtStepOne(t *testing.T) {
 
 	f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	for name, tc := range map[string]struct {
-		cookie access.Secret
+		cookie masked.Secret
 		known  bool
 	}{
 		"sealed_on_a_sign_in": {sealed, true},
-		"no_cookie":           {access.Secret{}, false},
+		"no_cookie":           {masked.Secret{}, false},
 	} {
 		c := clientAt(4)
 		c.Device = tc.cookie
@@ -545,7 +547,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, u, p := setup(t)
 		addPasskey(t, f.mem, u, f.rp.ID())
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.RemovePassword(t.Context(), clientAt(2), pr, access.NewSecret(goodPassword)); err != nil {
+		if _, err := f.svc.RemovePassword(t.Context(), clientAt(2), pr, masked.NewSecret(goodPassword)); err != nil {
 			t.Fatalf("RemovePassword: %v", err)
 		}
 		gone(t, f, p)

@@ -7,12 +7,13 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // issueForAdminLink stores the owner root and a plain user alice under SSOOnly,
 // with the IdP on when idp, and returns the temporary password an admin
 // issued alice out of band.
-func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
+func (e *env) issueForAdminLink(t testing.TB, idp bool) masked.Secret {
 	t.Helper()
 	if idp {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)

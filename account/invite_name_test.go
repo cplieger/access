@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // ruleOff is ruleOn with the second-factor rule off.
@@ -42,10 +43,10 @@ type acceptAnswer struct {
 	hashes int64
 }
 
-func acceptOnce(t *testing.T, f *sfFixture, token access.Secret) acceptAnswer {
+func acceptOnce(t *testing.T, f *sfFixture, token masked.Secret) acceptAnswer {
 	t.Helper()
 	before := f.counted.hashed.Load()
-	_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)})
+	_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)})
 	if !errors.Is(err, access.ErrTokenInvalid) {
 		t.Fatalf("AcceptInvitePassword = %v, want access.ErrTokenInvalid", err)
 	}
@@ -104,7 +105,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 				if err != nil {
 					t.Fatalf("CreateInvite(carol) = %v", err)
 				}
-				if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: spent.Plaintext, Password: access.NewSecret(goodPassword)}); err != nil {
+				if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: spent.Plaintext, Password: masked.NewSecret(goodPassword)}); err != nil {
 					t.Fatalf("AcceptInvitePassword(carol) = %v", err)
 				}
 				if rules.RequireSecondFactor {
@@ -158,7 +159,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		before := len(f.events.all())
-		if _, err := svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an acceptance whose name was taken before its commit = %v, want access.ErrTokenInvalid", err)
 		}
 		if n := userCount(t, f.fixture); n != 2 {

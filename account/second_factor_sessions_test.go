@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // secondFactorOn is the second-factor rule on, as an app's settings save
@@ -209,7 +210,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 
 // twoFactorSession stores a live session of u's whose sign-in proved two
 // factors and returns its ID and token.
-func twoFactorSession(t *testing.T, f *fixture, u *access.User) (string, access.Secret) {
+func twoFactorSession(t *testing.T, f *fixture, u *access.User) (string, masked.Secret) {
 	t.Helper()
 	now := time.Now()
 	p, token := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
@@ -230,7 +231,7 @@ func TestRuleOnEndsWeakSessions(t *testing.T) {
 	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	carol := passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
 	weak := map[int64][]string{}
-	var tokens []access.Secret
+	var tokens []masked.Secret
 	for _, u := range []*access.User{alice, alice, bob} {
 		in, err := f.login(t.Context(), localClient, u.Username, goodPassword)
 		if err != nil {
@@ -341,7 +342,7 @@ func TestSignInBegunBeforeTheRuleMeetsIt(t *testing.T) {
 	var (
 		f     *sfFixture
 		armed atomic.Bool
-		other access.Secret
+		other masked.Secret
 	)
 	o := pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }}
 	o.hooks.AfterVerify = func(ctx context.Context) {

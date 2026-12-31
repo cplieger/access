@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // putFailure stores one counted failure of u's method m, locked when locked.
@@ -205,7 +206,7 @@ func TestResetSecondFactorDormant(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor with TOTP unwired = %v, want nil", err)
 		}
@@ -418,7 +419,7 @@ func TestRemovalForgetsOtherBrowsers(t *testing.T) {
 	for _, ends := range []bool{true, false} {
 		t.Run(map[bool]string{true: "ending_others", false: "alone"}[ends], func(t *testing.T) {
 			t.Parallel()
-			sealer := access.NewEphemeralSealer()
+			sealer := sealed.NewEphemeral()
 			f := newSFSealed(t, sealer, off, pwOptions{})
 			mustOwner(t, f.mem, "root@home")
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)

@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // noteWorld is a linkWorld with alice signed in on a browser that says what it is.
@@ -44,7 +45,7 @@ func (w *linkWorld) requireNote(t *testing.T, what string, kind account.EventKin
 func TestAPersonHearsOfAChange(t *testing.T) {
 	t.Parallel()
 	w, p := newNoteWorld(t)
-	set, err := w.svc.SetPassword(t.Context(), localClient, p, account.PasswordChange{Current: access.NewSecret(goodPassword), Password: access.NewSecret(chosenPassword)})
+	set, err := w.svc.SetPassword(t.Context(), localClient, p, account.PasswordChange{Current: masked.NewSecret(goodPassword), Password: masked.NewSecret(chosenPassword)})
 	if err != nil {
 		t.Fatalf("SetPassword: %v", err)
 	}
@@ -144,7 +145,7 @@ func TestWhatNobodyIsTold(t *testing.T) {
 		t.Errorf("her own sign-ins: %+v, want no note", got)
 	}
 	w.set(account.Rules{HTTPSOrigin: testHTTPSOrigin})
-	if _, err := w.svc.SetPassword(t.Context(), localClient, p, account.PasswordChange{Current: access.NewSecret(goodPassword), Password: access.NewSecret(chosenPassword)}); err != nil {
+	if _, err := w.svc.SetPassword(t.Context(), localClient, p, account.PasswordChange{Current: masked.NewSecret(goodPassword), Password: masked.NewSecret(chosenPassword)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.notes(t); len(got) != 0 {

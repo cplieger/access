@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/mailsend"
+	"github.com/cplieger/go/core/masked"
 )
 
 func letter() *mailsend.Message {
@@ -70,7 +70,7 @@ func TestDeliver(t *testing.T) {
 				s.Authority = ""
 			}
 			if tc.ways != "" {
-				s.Username, s.Password = f.username, access.NewSecret(f.password)
+				s.Username, s.Password = f.username, masked.NewSecret(f.password)
 			}
 			if err := deliver(t, s, letter()); err != nil {
 				t.Fatalf("Deliver = %v", err)
@@ -198,7 +198,7 @@ func TestWhyAMailDoesNotGo(t *testing.T) {
 }
 
 func signingIn(name, secret string) func(*testing.T, *mailsend.Server) {
-	return func(_ *testing.T, s *mailsend.Server) { s.Username, s.Password = name, access.NewSecret(secret) }
+	return func(_ *testing.T, s *mailsend.Server) { s.Username, s.Password = name, masked.NewSecret(secret) }
 }
 
 // TestNothingIsSaidInClear: where STARTTLS is asked for and somebody between takes the
@@ -334,7 +334,7 @@ func TestNoHeaderOfItsOwn(t *testing.T) {
 func TestValidate(t *testing.T) {
 	t.Parallel()
 	_, authority := certificate(t, "mail.example.org")
-	good := mailsend.Server{Host: "mail.example.org", Port: 465, Encryption: mailsend.TLS, Username: "notes", Password: access.NewSecret("right"), From: "notes@example.org", Authority: authority}
+	good := mailsend.Server{Host: "mail.example.org", Port: 465, Encryption: mailsend.TLS, Username: "notes", Password: masked.NewSecret("right"), From: "notes@example.org", Authority: authority}
 	if err := good.Validate(); err != nil {
 		t.Fatalf("Validate = %v", err)
 	}
@@ -351,14 +351,14 @@ func TestValidate(t *testing.T) {
 		"port 65536":               {edit: func(s *mailsend.Server) { s.Port = 65536 }, field: mailsend.FieldPort},
 		"no encryption named":      {edit: func(s *mailsend.Server) { s.Encryption = "" }, field: mailsend.FieldEncryption},
 		"a line break in the name": {edit: func(s *mailsend.Server) { s.Username = "notes\n" }, field: mailsend.FieldUsername},
-		"a name without password":  {edit: func(s *mailsend.Server) { s.Password = access.Secret{} }, field: mailsend.FieldPassword},
+		"a name without password":  {edit: func(s *mailsend.Server) { s.Password = masked.Secret{} }, field: mailsend.FieldPassword},
 		"a password without name":  {edit: func(s *mailsend.Server) { s.Username = "" }, field: mailsend.FieldPassword},
 		"a password in clear":      {edit: func(s *mailsend.Server) { s.Encryption, s.Authority = mailsend.None, "" }, field: mailsend.FieldPassword, clear: true},
 		"no sender":                {edit: func(s *mailsend.Server) { s.From = "" }, field: mailsend.FieldFrom},
 		"a sender with a name":     {edit: func(s *mailsend.Server) { s.From = "Notes <notes@example.org>" }, field: mailsend.FieldFrom},
 		"an authority of nothing":  {edit: func(s *mailsend.Server) { s.Authority = "hello" }, field: mailsend.FieldAuthority},
 		"an authority in clear": {edit: func(s *mailsend.Server) {
-			s.Encryption, s.Username, s.Password = mailsend.None, "", access.Secret{}
+			s.Encryption, s.Username, s.Password = mailsend.None, "", masked.Secret{}
 		}, field: mailsend.FieldAuthority},
 	} {
 		s := good

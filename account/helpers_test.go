@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // testFailureKey is a fixed 32-byte failure key.
@@ -259,19 +260,19 @@ func (f *fixture) sessionPrincipalAt(t testing.TB, u *access.User, now, authTime
 
 // cookies is the cookie of each session a fixture stored, by the hash it is
 // stored under.
-var cookies sync.Map // access.HashKey to access.Secret
+var cookies sync.Map // access.HashKey to masked.Secret
 
 // cookieOf is the cookie p's session was stored with, zero for no session.
-func cookieOf(p *access.Principal) access.Secret {
+func cookieOf(p *access.Principal) masked.Secret {
 	cookie, _ := cookies.Load(p.SessionTokenHash().Key())
-	token, _ := cookie.(access.Secret)
+	token, _ := cookie.(masked.Secret)
 	return token
 }
 
 // principalOf stores sess under a fresh token, as a sign-in that met the
 // second-factor rule wrote it, and returns the principal the Authenticator
 // grants for it, and the token.
-func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, access.Secret) {
+func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, masked.Secret) {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	cookies.Store(hash.Key(), token)
@@ -288,7 +289,7 @@ func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Princi
 
 // authenticate runs the Authenticator on a request carrying token as its
 // session cookie.
-func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access.Principal, error) {
+func (f *fixture) authenticate(ctx context.Context, token masked.Secret) (access.Principal, error) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
 	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
@@ -296,7 +297,7 @@ func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access
 }
 
 // principal is the principal the Authenticator grants for a session token.
-func (f *fixture) principal(t testing.TB, token access.Secret) access.Principal {
+func (f *fixture) principal(t testing.TB, token masked.Secret) access.Principal {
 	t.Helper()
 	pr, err := f.authenticate(t.Context(), token)
 	if err != nil {

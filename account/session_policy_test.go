@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // policyFixture is a fixture under src's timeouts whose sweep runs on a
@@ -23,13 +24,13 @@ func policyFixture(t *testing.T, src *timeoutSource, store *faultStore) (*fixtur
 
 // agedSession stores a session of u's that proved two factors, created age
 // ago and last active idle ago with an idle cap of a week, and returns its token.
-func agedSession(t *testing.T, f *fixture, u *access.User, age, idle time.Duration) access.Secret {
+func agedSession(t *testing.T, f *fixture, u *access.User, age, idle time.Duration) masked.Secret {
 	t.Helper()
 	return cappedSession(t, f, u, &access.Session{CreatedAt: time.Now().Add(-age), LastActivity: time.Now().Add(-idle), IdleCap: 7 * 24 * time.Hour})
 }
 
 // cappedSession is agedSession with sess's times, caps and trust.
-func cappedSession(t *testing.T, f *fixture, u *access.User, sess *access.Session) access.Secret {
+func cappedSession(t *testing.T, f *fixture, u *access.User, sess *access.Session) masked.Secret {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	sess.ID, sess.TokenHash, sess.UserID, sess.AuthMethod, sess.MultiFactor = newSessionID(t), hash, u.ID, access.MethodPassword, true
@@ -42,14 +43,14 @@ func cappedSession(t *testing.T, f *fixture, u *access.User, sess *access.Sessio
 
 // verify authenticates token passively, so no activity write moves the
 // session's idle clock.
-func verify(t *testing.T, f *fixture, token access.Secret) error {
+func verify(t *testing.T, f *fixture, token masked.Secret) error {
 	t.Helper()
 	_, err := f.authenticate(access.Passive(t.Context()), token)
 	return err
 }
 
 // storedOf is the session token names as the store holds it, if any.
-func storedOf(t *testing.T, f *fixture, token access.Secret) (*access.Session, bool) {
+func storedOf(t *testing.T, f *fixture, token masked.Secret) (*access.Session, bool) {
 	t.Helper()
 	sess, found, err := f.mem.SessionByHash(t.Context(), access.SessionHash(token.Reveal()))
 	if err != nil {
@@ -60,7 +61,7 @@ func storedOf(t *testing.T, f *fixture, token access.Secret) (*access.Session, b
 
 // mustStored is the session token names as the store holds it, failing t
 // when none is stored.
-func mustStored(t *testing.T, f *fixture, token access.Secret) *access.Session {
+func mustStored(t *testing.T, f *fixture, token masked.Secret) *access.Session {
 	t.Helper()
 	sess, found := storedOf(t, f, token)
 	if !found {
@@ -291,7 +292,7 @@ func TestFirstStartCapsStoredSessions(t *testing.T) {
 	if _, found := storedOf(t, f, expired); found {
 		t.Error("the session past the idle limit is stored after the first start, want it deleted")
 	}
-	for limit, token := range map[time.Duration]access.Secret{time.Hour: live, 24 * time.Hour: trusted} {
+	for limit, token := range map[time.Duration]masked.Secret{time.Hour: live, 24 * time.Hour: trusted} {
 		if sess := mustStored(t, f, token); sess.IdleCap != limit || sess.AbsoluteCap != 0 {
 			t.Errorf("a live session's caps after the first start = %v and %v, want %v and none", sess.IdleCap, sess.AbsoluteCap, limit)
 		}

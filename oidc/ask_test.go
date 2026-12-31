@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // asker is somebody who signed in through an IdP that is asked about people
@@ -39,7 +40,7 @@ func newAsker(t *testing.T, o accesstest.IdPOptions, edit ...func(*oidc.Config))
 	o.Now = func() time.Time { return time.Unix(a.now.Load(), 0) }
 	a.idp = accesstest.NewIdP(t, o)
 	cfg := configFor(a.idp)
-	cfg.Now, cfg.LastingKeys = o.Now, access.NewEphemeralSealer()
+	cfg.Now, cfg.LastingKeys = o.Now, sealed.NewEphemeral()
 	for _, e := range edit {
 		e(&cfg)
 	}
@@ -178,7 +179,7 @@ func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
 	var refused atomic.Bool
 	refused.Store(true)
 	cfg := configFor(idp)
-	cfg.LastingKeys = access.NewEphemeralSealer()
+	cfg.LastingKeys = sealed.NewEphemeral()
 	cfg.HTTPClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/token" {
 			return idp.Client().Transport.RoundTrip(r)

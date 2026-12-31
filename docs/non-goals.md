@@ -13,7 +13,7 @@ These features are left out of access on purpose, and they are not planned. This
 | WebAuthn attestation conveyance | The default `none` is correct for most relying parties, per FIDO Alliance guidance |
 | Filtering authenticators by AAGUID | `webauthn.New` owns the relying-party configuration. See the note below |
 | Roles, groups of rights and rights on single objects | A user and a key have a flat list of rights ([Rights](configuration.md#rights)). Use [Apache Casbin](https://github.com/apache/casbin) for ACL, RBAC with domains or ABAC, or [Ory Keto](https://github.com/ory/keto) for relationship-based permissions |
-| Session cookie encryption and signing | The session cookie holds only a random token whose hash the store keeps, so it carries no sensitive data. So does the cookie of a known browser. The cookies that do carry state, the OIDC flow cookie and the pending-link cookie, are sealed with an `access.Sealer` |
+| Session cookie encryption and signing | The session cookie holds only a random token whose hash the store keeps, so it carries no sensitive data. So does the cookie of a known browser. The cookies that do carry state, the OIDC flow cookie and the pending-link cookie, are sealed with a `sealed.Sealer` |
 | A code by SMS or email as a second factor, and a sign-in by an emailed link | NIST SP 800-63B-4 restricts SMS codes and takes no mail for a factor. Use an authenticator app or a passkey ([Second factors and temporary passwords](totp.md)). A [link by mail](mail.md#a-link-for-a-new-password) gives a new password and never a session, and the second factor is asked before it |
 
 ## The two authenticator-policy rows

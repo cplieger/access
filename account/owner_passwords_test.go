@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // ownerOnly leaves passwords to the owners, in an app that lets people sign up.
@@ -133,7 +134,7 @@ func TestOwnerPasswordsOnlyInASession(t *testing.T) {
 	if avail, err := f.svc.UsableMethods(t.Context(), f.mem, alice.ID, f.next(ownerOnly)); err != nil || avail.HasPassword || avail.PasskeyCount != 1 {
 		t.Errorf("alice's methods = %+v, %v; want her passkey alone", avail, err)
 	}
-	if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword)); err != nil {
 		t.Errorf("alice's RemovePassword = %v", err)
 	}
 }
@@ -153,7 +154,7 @@ func TestOwnerPasswordsOnlyNewPeople(t *testing.T) {
 		t.Errorf("a sign-up with a passkey = %v", err)
 	}
 	inv := f.invite(t, f.sessionPrincipal(t, root, time.Now()), userRights)
-	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrPasswordOwnerOnly) {
+	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}); !errors.Is(err, account.ErrPasswordOwnerOnly) {
 		t.Errorf("AcceptInvitePassword = %v, want ErrPasswordOwnerOnly", err)
 	}
 	if !tokenLive(t, f.mem, hashOf(inv)) {
@@ -171,7 +172,7 @@ func TestOwnerPasswordsOnlyTemporaryPassword(t *testing.T) {
 	f, root, alice := ownerOnlyWorld(t, ownerOnly)
 	out, err := f.step1(t.Context(), localClient, "alice@home", issueTemp(t, f, account.OutOfBand("cli"), alice))
 	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPasskey).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false); !errors.Is(err, account.ErrPasswordOwnerOnly) {
+	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); !errors.Is(err, account.ErrPasswordOwnerOnly) {
 		t.Errorf("SetCredentialPassword = %v, want ErrPasswordOwnerOnly", err)
 	}
 	dev := accesstest.NewPasskeyDevice(t)
@@ -183,7 +184,7 @@ func TestOwnerPasswordsOnlyTemporaryPassword(t *testing.T) {
 	}
 	out, err = f.step1(t.Context(), localClient, "root@home", issueTemp(t, f, account.OutOfBand("cli"), root))
 	ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false); err != nil {
+	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); err != nil {
 		t.Errorf("root's new password = %v", err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // rulesAgent marks the request whose Client SessionCaps must receive.
@@ -64,7 +65,7 @@ func creationPaths() []creationPath {
 			return out.SignedIn, nil, err
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -73,7 +74,7 @@ func creationPaths() []creationPath {
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
-			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
 	}
@@ -213,12 +214,12 @@ func limitedPaths() []limitedPath {
 		}
 		return err
 	}
-	setupPassword := func(e *limitEnv, t *testing.T, tok access.Secret, name, pw string) error {
-		_, err := e.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: name, Password: access.NewSecret(pw)})
+	setupPassword := func(e *limitEnv, t *testing.T, tok masked.Secret, name, pw string) error {
+		_, err := e.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: name, Password: masked.NewSecret(pw)})
 		return err
 	}
-	forged := access.NewSecret(strings.Repeat("ab", 32))
-	invite := func(t *testing.T, e *limitEnv) access.Secret {
+	forged := masked.NewSecret(strings.Repeat("ab", 32))
+	invite := func(t *testing.T, e *limitEnv) masked.Secret {
 		if e.inviter == nil {
 			e.inviter = mustUser(t, e.mem, "inviter", adminRights)
 		}
@@ -228,8 +229,8 @@ func limitedPaths() []limitedPath {
 		}
 		return inv.Plaintext
 	}
-	accept := func(e *limitEnv, t *testing.T, tok access.Secret, pw string) error {
-		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Password: access.NewSecret(pw)})
+	accept := func(e *limitEnv, t *testing.T, tok masked.Secret, pw string) error {
+		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Password: masked.NewSecret(pw)})
 		return err
 	}
 	return []limitedPath{
@@ -254,10 +255,10 @@ func limitedPaths() []limitedPath {
 			},
 			refusals: []refusal{
 				{name: "user_present", want: is(account.ErrSetupComplete), call: func(t *testing.T, e *limitEnv) error {
-					return userPresent(t, e, func() error { return setupPassword(e, t, access.Secret{}, "owner@home", goodPassword) })
+					return userPresent(t, e, func() error { return setupPassword(e, t, masked.Secret{}, "owner@home", goodPassword) })
 				}},
 				{name: "missing_token", want: is(account.ErrSetupTokenRequired), call: func(t *testing.T, e *limitEnv) error {
-					return setupPassword(e, t, access.Secret{}, "owner@home", goodPassword)
+					return setupPassword(e, t, masked.Secret{}, "owner@home", goodPassword)
 				}},
 				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
 					return setupPassword(e, t, forged, "owner@home", goodPassword)

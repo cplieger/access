@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // A key under the right api_keys lists, renames and revokes its
@@ -171,7 +172,7 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 		checked++
 		t.Run(rt.Name, func(t *testing.T) {
 			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
-			for name, secret := range map[string]access.Secret{"key": key.Plaintext, "rotated_key_new_secret": rotated.Plaintext} {
+			for name, secret := range map[string]masked.Secret{"key": key.Plaintext, "rotated_key_new_secret": rotated.Plaintext} {
 				errs := len(e.errs.all())
 				w := do(rt, withBearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), secret))
 				got := e.errs.all()[errs:]

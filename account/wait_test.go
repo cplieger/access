@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // attacked is an app where strangers fail on alice@home, from as many addresses as it takes.
@@ -285,7 +286,7 @@ func TestSomebodySignedInDuringTheWait(t *testing.T) {
 	t.Parallel()
 	a := newAttacked(t, pwOptions{})
 	a.fail(t, "alice@home", 12)
-	if _, err := a.svc.StepUpPassword(t.Context(), clientAt(1), a.sessionPrincipal(t, a.alice, a.now()), access.NewSecret(goodPassword), ""); err != nil {
+	if _, err := a.svc.StepUpPassword(t.Context(), clientAt(1), a.sessionPrincipal(t, a.alice, a.now()), masked.NewSecret(goodPassword), ""); err != nil {
 		t.Errorf("a step-up during the wait = %v, want it done", err)
 	}
 }
@@ -372,7 +373,7 @@ func TestTheNewPasswordDuringAnAttack(t *testing.T) {
 	c := clientAt(1)
 	out, err := a.step1(t.Context(), c, "alice@home", temporary)
 	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-	out, err = a.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword), false)
+	out, err = a.svc.SetCredentialPassword(t.Context(), c, ticket, masked.NewSecret(chosenPassword), false)
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}

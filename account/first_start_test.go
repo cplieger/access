@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // atHome is a client that reached the app from peer, over HTTPS, at host.
@@ -27,7 +28,7 @@ func asks(t *testing.T, f *fixture, c account.Client) bool {
 	if err != nil || !st.SetupRequired {
 		t.Fatalf("State = %+v, %v; want setup required", st, err)
 	}
-	_, err = f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)})
+	_, err = f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)})
 	refused := errors.Is(err, account.ErrSetupTokenRequired)
 	if !refused && !errors.Is(err, access.ErrHashBusy) {
 		t.Fatalf("a setup without a token = %v, want ErrSetupTokenRequired or ErrHashBusy", err)
@@ -129,7 +130,7 @@ func TestAccountsReset(t *testing.T) {
 	if len(log) != 2 || log[0].Event.Kind != account.EventAccountsReset || log[1].Event.Kind != account.EventSetupTokenIssued || log[0].Event.Actor.OutOfBand != "cli" {
 		t.Errorf("the log = %+v, want the reset and then the token, by cli", log)
 	}
-	if _, err := completed(f.svc.SetupWithPassword(t.Context(), home, account.SetupPassword{Token: token, Username: "owner@home", Password: access.NewSecret(goodPassword)})); err != nil {
+	if _, err := completed(f.svc.SetupWithPassword(t.Context(), home, account.SetupPassword{Token: token, Username: "owner@home", Password: masked.NewSecret(goodPassword)})); err != nil {
 		t.Fatalf("SetupWithPassword with the printed code: %v", err)
 	}
 	if st, err := f.svc.State(t.Context(), home); err != nil || st.SetupRequired || st.SetupTokenRequired {

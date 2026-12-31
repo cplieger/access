@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestKeyLive: security standard rules 3.6 and 3.9. A key verifies while it
@@ -176,7 +177,7 @@ func TestKeyLive(t *testing.T) {
 // secret and its hash never leave the store through a read of its state.
 func TestKeyLivenessCarriesNoSecret(t *testing.T) {
 	t.Parallel()
-	forbidden := map[reflect.Type]bool{reflect.TypeFor[access.Hash](): true, reflect.TypeFor[access.Secret](): true}
+	forbidden := map[reflect.Type]bool{reflect.TypeFor[access.Hash](): true, reflect.TypeFor[masked.Secret](): true}
 	for f := range reflect.TypeFor[account.KeyLiveness]().Fields() {
 		name := strings.ToLower(f.Name)
 		if forbidden[f.Type] || strings.Contains(name, "hash") || strings.Contains(name, "prefix") || strings.Contains(name, "suffix") || strings.Contains(name, "secret") {

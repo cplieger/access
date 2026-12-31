@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // stay is an app that asks its login service about people, on a clock the test
@@ -58,7 +59,7 @@ func (s *stay) wait(d time.Duration) { s.ahead.Add(int64(d)) }
 
 // signIn signs in through the service and waits for the question right after it,
 // which tries the key.
-func (s *stay) signIn(t *testing.T) (*access.User, access.Secret) {
+func (s *stay) signIn(t *testing.T) (*access.User, masked.Secret) {
 	t.Helper()
 	before := s.asked.Load()
 	out, err := complete(t, s.svc, localClient, s.signInFlow(t))
@@ -229,7 +230,7 @@ func TestAPasswordHidesNothing(t *testing.T) {
 	u := passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword)
 	linkIdentity(t, s.mem, u, s.rig.identity())
 	_, session := s.signIn(t)
-	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), access.NewSecret(goodPassword), "")
+	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), masked.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
 
 // managed stores somebody the service manages alone, with a session from it and an
 // API key, and rec about them, its times counted back from now.
-func (a *scripted) managed(t *testing.T, rec account.ProviderCheck) (*access.User, access.Secret, minted) {
+func (a *scripted) managed(t *testing.T, rec account.ProviderCheck) (*access.User, masked.Secret, minted) {
 	t.Helper()
 	u := passwordUser(t, a.mem, nil, "alice@home", "")
 	linkIdentity(t, a.mem, u, a.rig.identity())
@@ -666,7 +667,7 @@ func TestNobodyWaitsForAServiceThatIsAway(t *testing.T) {
 			return wiring.OIDCAnswer{Sent: true}
 		}
 		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{OIDC: wiring.NewOIDC(&ops)} }})
-		var sessions []access.Secret
+		var sessions []masked.Secret
 		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 			u := mustUser(t, f.mem, name+"@home", userRights)
 			sess := liveSession(t, u)

@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Encryption is how the connection to a mail server is protected.
@@ -29,7 +29,7 @@ type Server struct {
 	Encryption Encryption
 	// Username and Password are empty for a server that asks for none.
 	Username string
-	Password access.Secret
+	Password masked.Secret
 	// From is the address the mails come from, such as notes@example.org.
 	From string
 	// Authority is the certificate, as PEM, of an authority of one's own that has

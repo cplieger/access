@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestMintedKeysStayInsideParent pins the mint rule against escalation.
@@ -149,7 +150,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 				return err
 			},
 			"RemovePassword": func() error {
-				_, err := w.f.svc.RemovePassword(ctx, localClient, p, access.NewSecret(goodPassword))
+				_, err := w.f.svc.RemovePassword(ctx, localClient, p, masked.NewSecret(goodPassword))
 				return err
 			},
 			"BeginTOTP": func() error {

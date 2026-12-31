@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // seedLock stores the record a FailureCap run of failures leaves for
@@ -184,14 +185,14 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 	alice, _, ticket := setCredentialTicket(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
 	lockMethod(t, f, "alice@home", access.MethodPassword)
 	before := len(f.events.all())
-	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(chosenPassword), false)
+	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, masked.NewSecret(chosenPassword), false)
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}
 	requireRebound(t, f, before, "alice@home", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID})
 	trusted := clientAt(2)
 	trusted.Device = f.knownDevice("alice@home")
-	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice@home", Password: access.NewSecret(chosenPassword)})); err != nil {
+	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice@home", Password: masked.NewSecret(chosenPassword)})); err != nil {
 		t.Errorf("the chosen password from a trusted browser = %v, want a sign-in", err)
 	}
 }

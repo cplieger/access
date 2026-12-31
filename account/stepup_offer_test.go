@@ -10,6 +10,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // TestStepUpOfferIsAdmission pins Methods.StepUp to each step-up start's
@@ -87,7 +89,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 			lockTOTP(t, w)
 		}},
 		{name: "code_no_key_opens", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
-			w.secret = sealTOTP(t, w.f.mem, access.NewEphemeralSealer(), w.u)
+			w.secret = sealTOTP(t, w.f.mem, sealed.NewEphemeral(), w.u)
 		}},
 		{name: "local_methods_dormant", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
 			passkeyAt(t, w, rpID)
@@ -122,7 +124,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 				code = codeAt(w.secret, w.f.nextStep())
 			}
 			fresh, _ := f.signedInVia(t, w.u, access.MethodPasskey)
-			if _, err := f.svc.StepUpPassword(t.Context(), w.c, fresh, access.NewSecret(goodPassword), code); me.Methods.StepUpWithCode != (err == nil) {
+			if _, err := f.svc.StepUpPassword(t.Context(), w.c, fresh, masked.NewSecret(goodPassword), code); me.Methods.StepUpWithCode != (err == nil) {
 				t.Errorf("the password with a code: offered %t, the call = %v", me.Methods.StepUpWithCode, err)
 			}
 		})

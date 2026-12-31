@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // A task is a ticket and its target; a proof is the ticket and the counter that derives
@@ -77,7 +77,7 @@ func (r Refusal) String() string { return refusals[r] }
 type Maker struct {
 	now    func() time.Time
 	derive func(password string, salt []byte, cost, size int) ([]byte, error)
-	key    access.Secret
+	key    masked.Secret
 	mu     sync.Mutex
 	next   uint64
 	used   [places / 64]uint64
@@ -92,7 +92,7 @@ func New(now func() time.Time) *Maker {
 	}}
 	key := make([]byte, sha256.Size)
 	rand.Read(key) // never returns an error; it crashes instead
-	m.key = access.NewSecret(string(key))
+	m.key = masked.NewSecret(string(key))
 	return m
 }
 

@@ -14,6 +14,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // oidcFixture is a pkFixture whose OIDC() is rig's Provider.
@@ -231,7 +233,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		if n := userCount(t, f.fixture); n != 0 {
 			t.Fatalf("users = %d, want 0", n)
 		}
-		in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
+		in := account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 			t.Fatalf("setup with no token = %v, want ErrSetupTokenRequired: the token rule still holds", err)
 		}
@@ -787,7 +789,7 @@ func TestOIDCStepUp(t *testing.T) {
 
 func TestOIDCDeviceCookie(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Secret) {
+	setup := func(t *testing.T) (*oidcFixture, *access.User, masked.Secret) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
@@ -796,8 +798,8 @@ func TestOIDCDeviceCookie(t *testing.T) {
 		setTries(t, f.mem, known, 3)
 		return f, u, known
 	}
-	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret{
-		"sign_in": func(t *testing.T, f *oidcFixture, _ *access.User, c account.Client) access.Secret {
+	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) masked.Secret{
+		"sign_in": func(t *testing.T, f *oidcFixture, _ *access.User, c account.Client) masked.Secret {
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, c, cb)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -805,7 +807,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 			}
 			return out.SignedIn.DeviceCookie
 		},
-		"step_up": func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret {
+		"step_up": func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) masked.Secret {
 			p, _ := f.signedInVia(t, u, access.MethodPassword)
 			out, err := f.complete(t, c, f.sessionFlow(t, startStepUp, p))
 			if err != nil || out.Kind != account.OutcomeSteppedUp {
@@ -831,7 +833,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 
 func TestUnlinkLastUsable(t *testing.T) {
 	t.Parallel()
-	sealer := access.NewEphemeralSealer()
+	sealer := sealed.NewEphemeral()
 	setup := func(t *testing.T, o pwOptions, password bool) (*oidcFixture, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), o)
@@ -893,7 +895,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 		}},
 		// Sign-in asks for a code of the app on record, and none matches.
 		{name: "password_and_unopenable_totp", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
-			sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+			sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		}},
 		{name: "password_and_totp_locked_with_no_known_browser", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			sealTOTP(t, f.mem, sealer, u)
@@ -937,7 +939,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 	t.Run("by_an_admin_beside_an_unopenable_totp", func(t *testing.T) {
 		t.Parallel()
 		f, u := setup(t, pwOptions{edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} }}, true)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		root := f.sessionPrincipal(t, mustOwner(t, f.mem, "root@home"), time.Now())
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(root), u.ID); !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("AdminUnlinkOIDC of the last way in = %v, want ErrLastMethod", err)

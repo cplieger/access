@@ -4,6 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## One type for a secret and one key for all of them
+
+access had a type of its own for a secret and one for what seals. Both are gone, and it takes those of `github.com/cplieger/go/core`, which your app has for its own secrets already.
+
+1. **Write `masked.Secret` for `access.Secret`** and `masked.NewSecret` for `access.NewSecret`, from `github.com/cplieger/go/core/masked`. Both do the same as before. `access.Hash` stays.
+2. **Give access the sealer of your key file** ([What access seals](primitives.md#what-access-seals)): `keys.Sealer()` in `account.TOTPConfig.Sealer` and in `oidc.Config.LastingKeys`. A key file that you kept for access alone is not needed any more. `sealed.NewEphemeral()` takes the place of `access.NewEphemeralSealer()`, and `crypto/rand` that of `access.GenerateSealerKey()` for `FailureKey`.
+3. **Change the key with `sealed.RunRotateKey`** and `account.ResealHook(store)` ([Changing the key](totp.md#changing-the-key)), in place of `Service.ResealTOTP` with two keys in a ring.
+4. **Start with empty accounts,** or have everybody with an authenticator app set it up again: what was sealed before does not open.
+
+The errors `ErrSealInvalid`, `ErrSealExpired` and `ErrSealTooLarge` are `sealed.ErrInvalid`, `sealed.ErrExpired` and `sealed.ErrTooLarge`. A key that a login service gives may be up to 64 KiB long now, where it was 3 KB.
+
 ## A person hears when somebody tries passwords on their account
 
 1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when ten wrong passwords in a row have come from browsers the account does not know, with one of the next two sweeps. Ask the person to look at their sign-ins. Do not say that nobody got in: a later try may have been right. An app with [mail](mail.md) sends the note by itself.

@@ -10,12 +10,13 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // invitedPasskeyFinish begins the acceptance of a fresh invite by passkey and
 // returns its finish request with a new device's registration, edited, after
 // between runs.
-func (e *env) invitedPasskeyFinish(t *testing.T, edit func([]byte) []byte, between func(token access.Secret)) *http.Request {
+func (e *env) invitedPasskeyFinish(t *testing.T, edit func([]byte) []byte, between func(token masked.Secret)) *http.Request {
 	t.Helper()
 	token := e.invite(t)
 	id, options := e.begin(t, "authInviteAcceptPasskeyBegin", "", jsonBody(t, TokenRequest{Token: token.Reveal()}))
@@ -71,20 +72,20 @@ func addInvitePasskeyScenarios(out map[scenarioKey]scenario) {
 	const route = "authInviteAcceptPasskeyFinish"
 	later := &atomic.Bool{}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(passkeys, envOptions{edit: func(c *account.Config) { c.Policy = laterInvitePolicy{refuse: later} }}), arrange: func(t *testing.T, e *env) *http.Request {
-		return e.invitedPasskeyFinish(t, nil, func(access.Secret) { later.Store(true) })
+		return e.invitedPasskeyFinish(t, nil, func(masked.Secret) { later.Store(true) })
 	}}
 	out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return e.invitedPasskeyFinish(t, nil, func(access.Secret) {
+		return e.invitedPasskeyFinish(t, nil, func(masked.Secret) {
 			if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
 		})
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return e.invitedPasskeyFinish(t, nil, func(access.Secret) { e.shutdown(t) })
+		return e.invitedPasskeyFinish(t, nil, func(masked.Secret) { e.shutdown(t) })
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return e.invitedPasskeyFinish(t, nil, func(token access.Secret) {
+		return e.invitedPasskeyFinish(t, nil, func(token masked.Secret) {
 			hash := access.NewHash(access.HexSHA256(token.Reveal()))
 			if _, _, err := e.mem.ConsumeOneTimeToken(t.Context(), hash, time.Now()); err != nil {
 				t.Fatalf("ConsumeOneTimeToken: %v", err)
@@ -92,7 +93,7 @@ func addInvitePasskeyScenarios(out map[scenarioKey]scenario) {
 		})
 	}}
 	out[scenarioKey{route, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return e.invitedPasskeyFinish(t, nil, func(access.Secret) { e.rp.Store(nil) })
+		return e.invitedPasskeyFinish(t, nil, func(masked.Secret) { e.rp.Store(nil) })
 	}}
 	out[scenarioKey{route, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := e.invitedPasskeyFinish(t, nil, nil)

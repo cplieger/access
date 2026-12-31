@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestNoSecretInLogs runs the account flows with dummy secrets: passwords
@@ -33,7 +34,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	var scan secretScan
 	other := clientAt(2)
 	creds := func(name, pw string) account.Credentials {
-		return account.Credentials{Username: name, Password: access.NewSecret(pw)}
+		return account.Credentials{Username: name, Password: masked.NewSecret(pw)}
 	}
 
 	ownerPw := `Tr0ub4dor "&<é>/ 3 horse-staple`
@@ -48,9 +49,9 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("IssueSetupToken = %v", err)
 	}
 	scan.secret("the setup token", token)
-	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root@home", Password: access.NewSecret(ownerPw)})
+	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root@home", Password: masked.NewSecret(ownerPw)})
 	scan.refused(t, "a voided setup token", err)
-	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root@home", Password: access.NewSecret(ownerPw)}))
+	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root@home", Password: masked.NewSecret(ownerPw)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -85,7 +86,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 	scan.secret("the recovery code", enrolled.RecoveryCode)
 
-	ticket := func(c account.Client, name, pw string) access.Secret {
+	ticket := func(c account.Client, name, pw string) masked.Secret {
 		t.Helper()
 		out, err := f.svc.PasswordLogin(ctx, c, creds(name, pw))
 		if err != nil || out.Pending == nil {
@@ -100,7 +101,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	f.nextStep()
 	code = codeAt(secret, f.now())
 	scan.code("a sign-in's code", code)
-	forgedTicket := access.NewSecret(printcheck.Tampered(tk.Reveal()))
+	forgedTicket := masked.NewSecret(printcheck.Tampered(tk.Reveal()))
 	scan.secret("a tampered ticket", forgedTicket)
 	_, err = f.svc.SignInWithCode(ctx, localClient, forgedTicket, code)
 	scan.refused(t, "a tampered ticket", err)
@@ -109,7 +110,7 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("SignInWithCode = %v", err)
 	}
 	scan.signedIn("a code sign-in", byCode)
-	forgedSession := access.NewSecret(printcheck.Tampered(byCode.Token.Reveal()))
+	forgedSession := masked.NewSecret(printcheck.Tampered(byCode.Token.Reveal()))
 	scan.secret("a tampered session token", forgedSession)
 	_, err = f.authenticate(ctx, forgedSession)
 	scan.refused(t, "a tampered session token", err)
@@ -117,7 +118,7 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatal("the code sign-in issued no device cookie")
 	}
 	forgedDevice := localClient
-	forgedDevice.Device = access.NewSecret(printcheck.Tampered(byCode.DeviceCookie.Reveal()))
+	forgedDevice.Device = masked.NewSecret(printcheck.Tampered(byCode.DeviceCookie.Reveal()))
 	scan.secret("a tampered device cookie", forgedDevice.Device)
 	ticket(forgedDevice, "root@home", ownerPw)
 	tk = ticket(localClient, "root@home", ownerPw)
@@ -161,7 +162,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
-	if _, err := f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen), false); err != nil {
+	if _, err := f.svc.SetCredentialPassword(ctx, other, set, masked.NewSecret(chosen), false); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
 	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice@home", chosen)))
@@ -190,7 +191,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	forged := []byte(rotated.Plaintext.Reveal())
 	forged[len(forged)-1] ^= 1
 	scan.add("a forged API key", string(forged))
-	_, err = f.bearer(t, access.NewSecret(string(forged)))
+	_, err = f.bearer(t, masked.NewSecret(string(forged)))
 	scan.refused(t, "a forged key", err)
 	if err := f.svc.RevokeAnyAPIKey(ctx, socket, created.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey = %v", err)
@@ -304,7 +305,7 @@ func echoRig(t testing.TB, echo *printcheck.EchoTokens) *oidcRig {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
 	echo.Base = idp.Client().Transport
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: &http.Client{Transport: echo}, Name: "Authelia",
 	})
 	if err != nil {
@@ -320,7 +321,7 @@ func (s *secretScan) add(label, v string) { s.Add(label, v) }
 
 func (s *secretScan) code(label, c string) { s.Code(label, c) }
 
-func (s *secretScan) secret(label string, v access.Secret) {
+func (s *secretScan) secret(label string, v masked.Secret) {
 	if !v.IsZero() {
 		s.Add(label, v.Reveal())
 	}

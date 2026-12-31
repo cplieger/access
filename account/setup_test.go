@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -30,7 +31,7 @@ func noSetupToken() account.Rules {
 }
 
 // setupToken issues a setup token out of band.
-func setupToken(t testing.TB, svc *account.Service) access.Secret {
+func setupToken(t testing.TB, svc *account.Service) masked.Secret {
 	t.Helper()
 	tok, err := svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
 	if err != nil {
@@ -101,7 +102,7 @@ func userCount(t *testing.T, f *fixture) int {
 	return n
 }
 
-func issueSetupToken(t *testing.T, f *fixture) access.Secret {
+func issueSetupToken(t *testing.T, f *fixture) masked.Secret {
 	t.Helper()
 	tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("socket"), 0)
 	if err != nil {
@@ -112,7 +113,7 @@ func issueSetupToken(t *testing.T, f *fixture) access.Secret {
 
 func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	t.Parallel()
-	in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
+	in := account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 	t.Run("user_present", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: withBusyHasher(t)})
@@ -132,7 +133,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: withBusyHasher(t)})
 		bad := in
-		bad.Token = access.NewSecret("not-a-token")
+		bad.Token = masked.NewSecret("not-a-token")
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, bad); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("setup with an unknown token = %v, want access.ErrTokenInvalid before any hash", err)
 		}
@@ -202,7 +203,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	t.Run("signs_in", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless })})
-		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "Owner@home", Password: access.NewSecret(goodPassword)}))
+		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "Owner@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("SetupWithPassword: %v", err)
 		}
@@ -240,7 +241,7 @@ func TestSetupProvenance(t *testing.T) {
 		return !c.Direct || !c.IP().IsPrivate()
 	}
 	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = predicate }), edit: withBusyHasher(t)})
-	in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
+	in := account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 	forwarded := localClient
 	forwarded.Direct = false
 	if _, err := f.svc.SetupWithPassword(t.Context(), forwarded, in); !errors.Is(err, account.ErrSetupTokenRequired) {
@@ -319,7 +320,7 @@ func TestConcurrentSetups(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: patientHasher(t)})
 		run(t, f, func(i int) account.SetupPassword {
-			return account.SetupPassword{Username: fmt.Sprintf("owner%d@home", i), Password: access.NewSecret(goodPassword)}
+			return account.SetupPassword{Username: fmt.Sprintf("owner%d@home", i), Password: masked.NewSecret(goodPassword)}
 		})
 	})
 	t.Run("tokened", func(t *testing.T) {
@@ -327,7 +328,7 @@ func TestConcurrentSetups(t *testing.T) {
 		f := newFixture(t, options{edit: patientHasher(t)})
 		tok := issueSetupToken(t, f)
 		run(t, f, func(i int) account.SetupPassword {
-			return account.SetupPassword{Token: tok, Username: fmt.Sprintf("owner%d@home", i), Password: access.NewSecret(goodPassword)}
+			return account.SetupPassword{Token: tok, Username: fmt.Sprintf("owner%d@home", i), Password: masked.NewSecret(goodPassword)}
 		})
 	})
 }
@@ -444,7 +445,7 @@ func TestSetupBackendErrorKeepsToken(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{edit: func(c *account.Config) { c.Store = failingSessions{c.Store} }})
 	tok := issueSetupToken(t, f)
-	in := account.SetupPassword{Token: tok, Username: "owner@home", Password: access.NewSecret(goodPassword)}
+	in := account.SetupPassword{Token: tok, Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, access.ErrAuthBackend) {
 		t.Fatalf("setup whose session write fails = %v, want access.ErrAuthBackend", err)
 	}
@@ -479,7 +480,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 	}
 	paths := []path{
 		{name: "setup", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
-			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)}))
+			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: name, Password: masked.NewSecret(goodPassword)}))
 			return got.User, err
 		}},
 		{name: "admin_create", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
@@ -584,7 +585,7 @@ func TestPasswordRuleBlocklist(t *testing.T) {
 		"username":  {password: "owner-owner-owner", reason: "contains_username"},
 		"forbidden": {password: "examplesite2026!", reason: "contains_forbidden_word"},
 	} {
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(tc.password)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(tc.password)})
 		var pe *access.PasswordError
 		if !errors.As(err, &pe) || string(pe.Reason) != tc.reason {
 			t.Errorf("setup %s: error = %v, want *access.PasswordError{%s}", name, err, tc.reason)
@@ -625,7 +626,7 @@ func TestBreachModes(t *testing.T) {
 	const breached = "this-one-leaked-2019"
 	create := func(t *testing.T, ctx context.Context, f *fixture, pw string) error {
 		t.Helper()
-		_, err := f.svc.RegisterPassword(ctx, localClient, account.Registration{Username: "user@home" + fmt.Sprint(userCount(t, f)), Password: access.NewSecret(pw)})
+		_, err := f.svc.RegisterPassword(ctx, localClient, account.Registration{Username: "user@home" + fmt.Sprint(userCount(t, f)), Password: masked.NewSecret(pw)})
 		return err
 	}
 	// The owner makes sign-ups open, so every count below is one more
@@ -803,7 +804,7 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	})
 	t.Run("single_owner", func(t *testing.T) {
 		g := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		if _, err := g.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}); err != nil {
+		if _, err := g.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}); err != nil {
 			t.Fatalf("setup under SingleOwnerPolicy: %v", err)
 		}
 		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second@home", Rights: plainRights}); !errors.Is(err, account.ErrPolicyRefused) {
@@ -936,7 +937,7 @@ func TestSessionCapsAtCreation(t *testing.T) {
 				}
 			}
 			f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless; r.SessionCaps = caps })})
-			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 			if err != nil {
 				t.Fatalf("SetupWithPassword: %v", err)
 			}
@@ -960,7 +961,7 @@ func TestSetupNilAlwaysAsks(t *testing.T) {
 	t.Parallel()
 	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Direct: true, Host: "localhost", Secure: true}
 	f := newFixture(t, options{edit: withBusyHasher(t)})
-	in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
+	in := account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}
 	if _, err := f.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 		t.Errorf("setup with a nil SetupTokenRequired from loopback = %v, want ErrSetupTokenRequired with no hash", err)
 	}

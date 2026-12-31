@@ -16,6 +16,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // opClass is the principal an operation admits: the class of the accesshttp
@@ -55,7 +57,7 @@ type opWorld struct {
 	// client is the Client every call is made from; a prep arranges its
 	// records from localClient.
 	client account.Client
-	sealer *access.Sealer // Config.TOTP.Sealer
+	sealer *sealed.Sealer // Config.TOTP.Sealer
 	post   post           // Config.Mailer
 	// census makes an out-of-band operation's Actor As(p) for every p,
 	// the zero principal included.
@@ -75,7 +77,7 @@ type worldOptions struct {
 
 func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 	t.Helper()
-	w := &opWorld{fs: newFaultStore(), devs: map[int64]*accesstest.PasskeyDevice{}, client: localClient, sealer: access.NewEphemeralSealer()}
+	w := &opWorld{fs: newFaultStore(), devs: map[int64]*accesstest.PasskeyDevice{}, client: localClient, sealer: sealed.NewEphemeral()}
 	rules := func() account.Rules {
 		r := keyRules()
 		r.SetupTokenRequired = tokenless
@@ -198,7 +200,7 @@ func (w *opWorld) otherSessions(t *testing.T, u *access.User, except string) []s
 // pendingTicket gives alice a TOTP record and answers her pending sign-in
 // from w.client, or from localClient where w.client's step 1 is refused,
 // with the record's secret.
-func (w *opWorld) pendingTicket(t *testing.T) (access.Secret, []byte) {
+func (w *opWorld) pendingTicket(t *testing.T) (masked.Secret, []byte) {
 	t.Helper()
 	secret := sealTOTP(t, w.mem, w.sealer, w.alice)
 	for _, c := range []account.Client{w.client, localClient} {
@@ -208,7 +210,7 @@ func (w *opWorld) pendingTicket(t *testing.T) (access.Secret, []byte) {
 		}
 	}
 	t.Fatal("alice's step 1 answered no pending sign-in")
-	return access.Secret{}, nil
+	return masked.Secret{}, nil
 }
 
 // secondPasskey begins alice's passkey second step from localClient and
@@ -229,7 +231,7 @@ func (w *opWorld) secondPasskey(t *testing.T) (account.PendingCeremony, []byte) 
 
 // recoveryTicket gives alice a TOTP record and a recovery code, and
 // answers her pending sign-in from localClient with that code.
-func (w *opWorld) recoveryTicket(t *testing.T) (access.Secret, string) {
+func (w *opWorld) recoveryTicket(t *testing.T) (masked.Secret, string) {
 	t.Helper()
 	sealTOTP(t, w.mem, w.sealer, w.alice)
 	const code = "7K3M9QW2XZ8R4T6V"
@@ -245,7 +247,7 @@ func (w *opWorld) recoveryTicket(t *testing.T) (access.Secret, string) {
 
 // recoveredTicket is alice's NextEnrol ticket after her recovery code
 // matched, from localClient.
-func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
+func (w *opWorld) recoveredTicket(t *testing.T) masked.Secret {
 	t.Helper()
 	ticket, code := w.recoveryTicket(t)
 	out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, ticket, code)
@@ -258,7 +260,7 @@ func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
 // setCredentialTicket issues alice a temporary password out of band and
 // answers her NextSetCredential ticket, from c when its step 1 answers one,
 // else from localClient.
-func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Secret {
+func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) masked.Secret {
 	t.Helper()
 	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
 	if err != nil {
@@ -271,7 +273,7 @@ func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Sec
 		}
 	}
 	t.Fatal("alice's temporary password answered no pending sign-in")
-	return access.Secret{}
+	return masked.Secret{}
 }
 
 // recoveryEvents are a recovered enrolment's finish's entries before the
@@ -385,7 +387,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 					return err
 				},
 				want: func() []account.Event { return setupEvents(in, access.MethodPassword) },
@@ -395,7 +397,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) error {
-					out, err := w.svc.RegisterPassword(ctx, w.client, account.Registration{Username: w.name("newcomer"), Password: access.NewSecret(goodPassword)})
+					out, err := w.svc.RegisterPassword(ctx, w.client, account.Registration{Username: w.name("newcomer"), Password: masked.NewSecret(goodPassword)})
 					in = out.SignedIn
 					return err
 				},
@@ -557,7 +559,7 @@ func publicOperations() []operation {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"), false)
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, masked.NewSecret("a-password-of-alices-own-9"), false)
 					return err
 				},
 				want: func() []account.Event {
@@ -665,7 +667,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = completed(w.svc.AcceptInvitePassword(ctx, w.client, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
+					in, err = completed(w.svc.AcceptInvitePassword(ctx, w.client, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}))
 					return err
 				},
 				want: func() []account.Event {
@@ -1043,7 +1045,7 @@ func recentOperations() []operation {
 			}
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.RemovePassword(ctx, w.client, p, access.NewSecret(goodPassword))
+					_, err := w.svc.RemovePassword(ctx, w.client, p, masked.NewSecret(goodPassword))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventPasswordRemoved, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(p)}),

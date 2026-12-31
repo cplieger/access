@@ -3,6 +3,8 @@ package access
 import (
 	"errors"
 	"time"
+
+	"github.com/cplieger/go/core/masked"
 )
 
 // Token errors.
@@ -16,9 +18,9 @@ var (
 // plaintext token (to Reveal only into what is sent to the user) and its hex
 // SHA-256 hash (to store in the database). It cannot fail; see
 // [generateRandomHex].
-func GenerateOpaqueToken() (plaintext Secret, hash Hash) {
+func GenerateOpaqueToken() (plaintext masked.Secret, hash Hash) {
 	tok := generateRandomHex(32)
-	return NewSecret(tok), NewHash(HexSHA256(tok))
+	return masked.NewSecret(tok), NewHash(HexSHA256(tok))
 }
 
 // VerifyOpaqueToken checks that the plaintext token matches the stored hash

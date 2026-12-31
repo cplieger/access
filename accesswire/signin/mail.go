@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
@@ -120,7 +119,7 @@ func defaultMail() Mail {
 func (v *Mail) server(password masked.Secret, address Origin) mailsend.Server {
 	s := mailsend.Server{Host: string(v.Host), Port: int(v.Port), Encryption: mailsend.Encryption(v.Encryption), From: string(v.From), Username: string(v.Username), Authority: string(v.Certificate)}
 	if s.Username != "" {
-		s.Password = access.NewSecret(password.Reveal())
+		s.Password = masked.NewSecret(password.Reveal())
 	}
 	if u, err := url.Parse(string(address)); err == nil {
 		s.Greeting = u.Hostname()
@@ -148,10 +147,10 @@ func checkMail(f settings.Findings, v Mail) {
 			s.Authority = ""
 		case mailsend.FieldUsername:
 			f.Refuse("username", errcode.FieldPattern, "username")
-			s.Username, s.Password = "", access.Secret{}
+			s.Username, s.Password = "", masked.Secret{}
 		case mailsend.FieldPassword: // it needs encryption
 			f.Refuse("encryption", CodeMailInClear, "encryption", "username")
-			s.Username, s.Password = "", access.Secret{}
+			s.Username, s.Password = "", masked.Secret{}
 		default: // the types hold the rest
 			return
 		}
@@ -217,9 +216,9 @@ func (s *Set) Conditions() []health.Condition {
 
 // Secrets are the secrets of the settings as the app uses them now, for what keeps them
 // out of its log.
-func (s *Set) Secrets() []access.Secret {
+func (s *Set) Secrets() []masked.Secret {
 	if now := s.now.Load(); now != nil && !now.mail.Password.IsZero() {
-		return []access.Secret{now.mail.Password}
+		return []masked.Secret{now.mail.Password}
 	}
 	return nil
 }

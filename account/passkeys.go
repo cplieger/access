@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // PasskeyLoginBegin starts a discoverable passkey sign-in at c's page origin,
@@ -249,7 +250,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 	var (
 		pk    Passkey
 		rot   rotated
-		shown access.Secret
+		shown masked.Secret
 	)
 	err = s.issuingChange(ctx, by(As(p)).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)

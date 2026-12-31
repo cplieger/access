@@ -23,6 +23,8 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const (
@@ -87,7 +89,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		t.Fatalf("access.Hash's second field is %s, want *access.masked", m)
 	}
 	return printcheck.Allow{
-		Masked: []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash](), m.Elem()},
+		Masked: []reflect.Type{reflect.TypeFor[masked.Secret](), reflect.TypeFor[access.Hash](), m.Elem()},
 		// Each has its own printing test or holds no secret: the caller's
 		// transport and logger, times and addresses, the Authenticator and
 		// Limiter (whose Sealer is a row of its own), and a pending
@@ -181,11 +183,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 // where one exists, holding known secrets.
 func inventory(t *testing.T) []inventoryRow {
 	t.Helper()
-	sealer, err := access.NewSealer([]byte(printingSealerKey))
-	if err != nil {
-		t.Fatalf("NewSealer: %v", err)
-	}
-	if _, err := sealer.Seal("printing", []byte("payload"), time.Now().Add(time.Hour)); err != nil {
+	sealer := sealed.New([32]byte([]byte(printingSealerKey)))
+	if _, err := sealer.Seal("printing", []byte("payload"), time.Hour); err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
 	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.FailureKey = []byte(printingFailureKey) }})
@@ -195,7 +194,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: printingClientSecret})
 	ocfg := oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(printingClientSecret),
 		RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	}
 	provider, err := oidc.NewProvider(t.Context(), ocfg)
@@ -208,16 +207,16 @@ func inventory(t *testing.T) []inventoryRow {
 	e.createUser(t, "root@home", adminRights)
 	e.createUser(t, "alice@home", userRights)
 	alice := e.user(t, "alice@home")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: access.NewSecret(printingPassword)})); err == nil {
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: masked.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: masked.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword), "")
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, masked.NewSecret(testPassword), "")
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
@@ -251,13 +250,13 @@ func inventory(t *testing.T) []inventoryRow {
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
-	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
+	pw, tok := masked.NewSecret(printingPassword), masked.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Browser: signed.Session.BrowserID, Account: ratelimit.UserKey(alice.ID)}
 	browsers, err := accesstest.Direct(e.mem).BrowsersByUserID(t.Context(), alice.ID)
 	if err != nil || len(browsers) == 0 {
 		t.Fatalf("BrowsersByUserID = %+v, %v, want the signed-in browser", browsers, err)
 	}
-	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
+	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: masked.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{
 		row("access.User", alice, alice.PasswordHash.Reveal(), testPassword),
@@ -275,7 +274,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("GenerateOpaqueToken plaintext", &opaquePlain, opaquePlain.Reveal()),
 		row("Principal.SessionTokenHash", &principalHash, principalHash.Reveal(), cookie.Value),
 		row("Hasher.Hash", &hashed, hashed.Reveal(), printingPassword),
-		row("access.Sealer", sealer, printingSealerKey),
+		row("sealed.Sealer", sealer, printingSealerKey),
 		row("oidc.Provider", provider, printingClientSecret),
 		row("oidc.Config", &ocfg, printingClientSecret),
 		row("account.Rotation", &rotation, signed.Session.TokenHash.Reveal(), nextHash.Reveal(), nextPlain.Reveal()),
@@ -388,7 +387,7 @@ func checkRequestLogs(t *testing.T) {
 	me := e.route(t, "authMe")
 	do(me, request(me, "", cookie))
 	do(me, request(me, "", &http.Cookie{Name: cookie.Name, Value: printingToken}))
-	for _, k := range []access.Secret{key.Plaintext, unknownKey.Plaintext} {
+	for _, k := range []masked.Secret{key.Plaintext, unknownKey.Plaintext} {
 		do(me, withBearer(request(me, ""), k))
 	}
 	breachDown.Store(true)
@@ -404,7 +403,7 @@ func checkRequestLogs(t *testing.T) {
 	for _, clientSecret := range []string{printingClientSecret, "printing-inventory-other-client-secret"} {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: clientSecret})
 		p, err := oidc.NewProvider(t.Context(), oidc.Config{
-			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
+			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(printingClientSecret),
 			RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 		})
 		if err != nil {

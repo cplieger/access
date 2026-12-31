@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // chosenPassword is a password a set_credential step accepts for alice.
@@ -16,7 +17,7 @@ const chosenPassword = "lantern orbit maple quiet 42" // gitleaks:allow (test fi
 
 // temporaryTicket issues name a temporary password out of band and answers
 // it with the set_credential ticket its step 1 mints.
-func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued access.Secret) {
+func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued masked.Secret) {
 	t.Helper()
 	got, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, name).ID, account.TemporaryPasswordOptions{})
 	if err != nil {
