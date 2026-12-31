@@ -361,8 +361,8 @@ func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.U
 // access.ErrTokenInvalid), is deleted with the lost TOTP and the TOTP and
 // recovery-code failure records, and every session of u ends, journalling
 // EventRecoveryCodeUsed and EventUserSessionsRevoked. It runs in bind,
-// before the Update writes the finish's own session. Nothing for a ticket
-// no recovery code moved.
+// before the Update writes the finish's own session; the factor bound after it
+// ends what u gave. Nothing for a ticket no recovery code moved.
 func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry *pending, u *access.User, actor EventActor) error {
 	if entry.ticket.recovered == (access.HashKey{}) {
 		return nil
@@ -387,12 +387,9 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
 		return err
 	}
-	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
-	if endErr == nil {
-		endErr = endGrantsIn(ctx, tx, u)
-	}
-	if endErr != nil {
-		return endErr
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	if err != nil {
+		return err
 	}
 	slices.Sort(ended)
 	j.add(Event{Kind: EventRecoveryCodeUsed, At: s.now(), UserID: u.ID, Actor: actor})
