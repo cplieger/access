@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -51,9 +52,9 @@ func TestEachEventHasItsLine(t *testing.T) {
 	}
 }
 
-// TestALineNamesPeopleByTheirIDs: what somebody is called, and what their browser
-// says of itself, stands in the security log alone, which a deletion empties.
-func TestALineNamesPeopleByTheirIDs(t *testing.T) {
+// TestALineNamesThePerson: whoever reads the app's log to see who signed in finds the name
+// there. What a browser says of itself stands in the security log alone.
+func TestALineNamesThePerson(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
@@ -68,7 +69,7 @@ func TestALineNamesPeopleByTheirIDs(t *testing.T) {
 		t.Fatalf("%d lines for one sign-in, want one", len(lines))
 	}
 	got := attrsOf(&lines[0])
-	for key, want := range map[string]string{"client_ip": "192.0.2.7", "method": string(access.MethodPassword), "new_browser": "true"} {
+	for key, want := range map[string]string{"username": "alice@home", "client_ip": "192.0.2.7", "method": string(access.MethodPassword), "new_browser": "true"} {
 		if got[key].String() != want {
 			t.Errorf("%s = %q, want %q", key, got[key], want)
 		}
@@ -79,9 +80,33 @@ func TestALineNamesPeopleByTheirIDs(t *testing.T) {
 	if _, has := got["by_user_id"]; has {
 		t.Error("the line names who did it beside the person themselves")
 	}
-	if text := recordText(lines[0]); strings.Contains(text, "alice") || strings.Contains(text, "Browser/1") {
-		t.Errorf("the line %q says what the person or the browser is called", text)
+	if text := recordText(lines[0]); strings.Contains(text, "Browser/1") {
+		t.Errorf("the line %q says what the browser is called", text)
 	}
+}
+
+// TestALineNamesWhoseSessionRanOut: the security log does not hold this event, so the line
+// is all there is.
+func TestALineNamesWhoseSessionRanOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPW(t, pwOptions{edit: withInterval})
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
+			t.Fatalf("PasswordLogin: %v", err)
+		}
+		for range 200 {
+			if tick(); len(p.logs.Records("auth.session.expired")) > 0 {
+				break
+			}
+		}
+		lines := p.logs.Records("auth.session.expired")
+		if len(lines) != 1 {
+			t.Fatalf("%d lines for one session, want one", len(lines))
+		}
+		if got := attrsOf(&lines[0]); got["user_id"].Int64() != u.ID || got["username"].String() != "alice@home" {
+			t.Errorf("user_id = %v, username = %v; want alice", got["user_id"], got["username"])
+		}
+	})
 }
 
 // TestALineNamesWhoDidIt: a change by an admin names both.
