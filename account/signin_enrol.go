@@ -387,9 +387,9 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
 		return err
 	}
-	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
-	if err != nil {
-		return err
+	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
+	if endErr != nil {
+		return endErr
 	}
 	slices.Sort(ended)
 	j.add(Event{Kind: EventRecoveryCodeUsed, At: s.now(), UserID: u.ID, Actor: actor})
