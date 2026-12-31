@@ -99,7 +99,11 @@ func (s *Service) stepUpFactorIn(ctx context.Context, tx Tx, j *journal, r opRul
 	if !pr.backs() {
 		return s.refuseHeld(ctx, tx, r, u)
 	}
-	return pr.commit(ctx, s, tx, j, p, u)
+	reenabled, err := s.commitCode(ctx, tx, pr.check, pr.match)
+	if err == nil {
+		j.addReenabled(reenabled, pr.check.ref, s.now(), eventActor(As(p)))
+	}
+	return err
 }
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
