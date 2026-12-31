@@ -200,6 +200,14 @@ func ceremonyCode(cer ceremony) (errcode.Code, bool) {
 	}
 }
 
+// ownRefusal reports whether a token endpoint refused what the person brought:
+// their code (invalid_grant), or by a code RFC 6749 §5.2 does not have, such as
+// Entra's interaction_required. Its other codes, a failure and no answer are
+// about the app or the provider.
+func ownRefusal(e *access.OIDCExchangeError) bool {
+	return e.Code == "invalid_grant" || e.Code == "other" && e.Status < http.StatusInternalServerError
+}
+
 // typedCode maps the error types whose fields carry the Reason.
 func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if re, is := errors.AsType[*requestError](err); is {
@@ -235,14 +243,16 @@ func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true
 	}
-	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && ee.Code != "invalid_grant" {
-		// RFC 6749 §5.2: every other answer, and none, is about the app or the
-		// provider, never about the code the person brought.
+	if ee, is := errors.AsType[*access.OIDCExchangeError](err); is && !ownRefusal(ee) {
 		return access.CodeOIDCProviderUnavailable, ReasonExchangeFailed, true
 	}
 	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
 		code := access.CodeOIDCProviderUnavailable
-		if pe.Code == "access_denied" || pe.Code == "other" { // OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person
+		switch pe.Code {
+		// OpenID Connect Core 1.0 §3.1.2.6 has more answers about the person,
+		// and Keycloak says temporarily_unavailable to somebody who signed in
+		// from another tab meanwhile.
+		case "access_denied", "other", "temporarily_unavailable":
 			code = access.CodeOIDCFailed
 		}
 		return code, providerErrorPrefix + pe.Code, true

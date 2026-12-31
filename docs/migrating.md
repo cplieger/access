@@ -13,12 +13,19 @@ A 401 now says one thing alone: the session or the API key of this request is mi
 | `auth_invalid_credentials`, `auth_code_invalid`, `auth_token_invalid`, `auth_setup_token_required`, `auth_unknown_credential`, `auth_assertion_failed`, `auth_oidc_failed` | 401 | 403 |
 | `auth_ceremony_invalid` | 401 | 400 |
 
-**A login service that does not work has a code of its own,** `auth_oidc_provider_unavailable` with 503. It answers when the service gives no answer, when it refuses the app itself, such as for a wrong client secret, and when its signing keys are too old. Before, this was `auth_oidc_failed` or `auth_oidc_unavailable`, so a page told a person that their sign-in had failed when it was not their doing. `auth_oidc_unavailable` now means one thing: single sign-on is off in this app.
-
 1. **Read the code and not the status** where your page or script tells these answers apart. The codes, their reasons and their sentences are the same.
 2. **A credential that your own `access.Config.Verifier` refuses** gets 401 `auth_required`, where it had `auth_invalid_credentials`, and so does the session of a disabled person. A refused API key keeps `auth_key_invalid`. The gate's event has the same reasons as before.
-3. **Give `auth_oidc_provider_unavailable` a sentence** on your sign-in page, for example: "The login service does not work right now. Try again later." Its reason is `exchange_failed`, `provider_error:` with the service's code, or empty.
-4. **Change a rule at your reverse proxy** that blocks an address after some 401 answers. Let it count the 403 answers to `POST` under `{Prefix}/login/` alone, because a 403 anywhere else is an ordinary refusal. A rule on the log is better: `auth.sign_in.refused` has the address ([Log lines](log-lines.md)). access also has [limits of its own](configuration.md#rate-limiter).
+3. **Change a rule at your reverse proxy** that blocks an address after some 401 answers. Let it count the 403 answers to `POST` under `{Prefix}/login/` alone, because a 403 anywhere else is an ordinary refusal. A rule on the log is better: `auth.sign_in.refused` has the address ([Log lines](log-lines.md)). access also has [limits of its own](configuration.md#rate-limiter).
+
+## A login service that does not work has a code of its own
+
+`auth_oidc_provider_unavailable`, with 503, answers when the login service gives no usable answer, when it refuses the app itself, such as for a wrong client secret, and when its signing keys are too old. Before, this was `auth_oidc_failed` or `auth_oidc_unavailable`, so a page told a person that their sign-in had failed when it was not their doing.
+
+1. **Give the new code a sentence** on your sign-in page, for example: "The login service does not work right now. Try again later." Its reason is `exchange_failed`, `provider_error:` with the service's code, or empty.
+2. **`auth_oidc_unavailable` now means one thing:** this app runs without a login service, because single sign-on is off or your app has not built its provider yet.
+3. **`auth_oidc_failed` stays** for what the person's own sign-in brought, such as "access denied", and for an ID token that is not valid.
+
+A token answer without an ID token is an `*access.OIDCExchangeError` now, where it matched `access.ErrOIDCTokenInvalid`.
 
 ## A browser's origin has the shared type
 
