@@ -586,10 +586,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   root.username = "";
   root.password = "";
 
-  // The account this page shows, as the server named it in Account-Hint with the last me(),
-  // sign-in or sign-out: undefined until then, and from a server that names none. Any other answer
-  // leaves it, a sign-in's that has signed nobody in yet too: it names whom another tab may have
-  // signed in, and a write of this page is refused then.
+  // The account this page writes for, as the server named it in Account-Hint with the first me(),
+  // or with the last sign-in or sign-out of this page: undefined until then, and from a server that
+  // names none. Any other answer leaves it, a later me() and a sign-in's that has signed nobody in
+  // yet too: it names whom another tab may have signed in, and a write of this page is refused then.
   let account: string | undefined;
   async function shows<T>(
     call: Promise<Settled<T>>,
@@ -717,7 +717,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   ): Promise<Settled<MeResponse>> => {
     const call = json(method, path, parseMeResponse, body === undefined ? {} : { body });
     // A write is made for the account the page shows already, and its answer may come late.
-    const res = await (method === "GET" ? shows(call) : call);
+    // A read names it only while the page has nobody: a form of the one before may still stand there.
+    const res = await (method === "GET" ? shows(call, () => (account ?? "") === "") : call);
     if (res.ok) {
       renewal.start();
       presence.start();

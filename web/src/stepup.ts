@@ -105,7 +105,7 @@ export async function withStepUp<T>(
   if (reason !== undefined && reason !== "full_sign_in") {
     return { kind: "done", result: first };
   }
-  // Not me(), whose answer names the account of the page: the page still shows the one before.
+  // Not me(): a question of the step-up gives a page without an account none.
   const me = await c.request("GET", (c.prefix + "/me") as `/${string}`, {
     decoder: decoder(parseMeResponse),
   });

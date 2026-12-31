@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A page keeps the account it was made for
+
+A later `me()` of the browser client no longer changes the account that the page writes for. Somebody signs in from another tab, the page reads who is there once more, and a form that still showed the person before saved into the new account.
+
+1. **A page that goes on as somebody else** loads anew. Each write answers 409 `account_mismatch` until then. A sign-in and a sign-out through the client change the account as before.
+2. **A detour of your own** that reads past `me()` for this reason can go.
+
 ## The password and a code confirm somebody in full
 
 Whoever has a password and an authenticator app, and neither a passkey nor single sign-on, had no way to a recent full sign-in but to sign out and in again.
