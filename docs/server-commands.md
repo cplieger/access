@@ -91,7 +91,7 @@ The command has to run as your app's own system user. Where a container starts a
 
 ## What is logged
 
-One line per command, through `Config.Logger`: `access.admin.done`, `access.admin.refused` or `access.admin.failed`. It names the command, the user ID of the process that asked, the person's number, and the key's number or the code of the refusal. It never holds a name somebody typed, a password, a code or a key. What a command changed also stands in the [security log](security-log.md), with `admin-socket` as who did it.
+One line per command, through `Config.Logger`: `access.admin.done`, `access.admin.refused` or `access.admin.failed`. It names the command, the user ID of the process that asked, the person's number and name, and the key's number or the code of the refusal. It never holds a name that nobody has, a password, a code or a key. What a command changed also stands in the [security log](security-log.md), with `admin-socket` as who did it.
 
 ## When a disk was set back
 
