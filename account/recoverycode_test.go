@@ -160,7 +160,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		addPasskey(t, f.mem, u, rpID)
-		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), toPassword("", newPassword))
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
@@ -175,7 +175,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		addPasskey(t, f.mem, u, rpID)
 		storeRecoveryCode(t, f.mem, u)
-		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), toPassword("", newPassword))
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
@@ -187,7 +187,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		addPasskey(t, f.mem, u, "old.example.com")
-		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), toPassword("", newPassword))
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
@@ -198,7 +198,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
-		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.NewSecret(goodPassword), access.NewSecret(newPassword))
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), toPassword(goodPassword, newPassword))
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}

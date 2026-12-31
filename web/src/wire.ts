@@ -207,6 +207,8 @@ export interface PasswordRequest {
 export interface PasswordChangeRequest {
   readonly current_password?: string;
   readonly password: string;
+  /** Keep the user's API keys and the invites they gave, which end otherwise. */
+  readonly keep_keys?: boolean;
 }
 
 export interface PasswordRemoveRequest {

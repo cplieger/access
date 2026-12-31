@@ -187,11 +187,6 @@ type Rules struct {
 	// authenticates or is created. It needs Config.TOTP or Passkeys
 	// set. The zero value is off.
 	RequireSecondFactor bool
-	// RevokeKeysOnCredentialChange deletes the user's API keys and their
-	// tokens when SetPassword sets or changes the password, and withdraws
-	// the open invites that user issued. Disable
-	// and delete always do both, whatever this says.
-	RevokeKeysOnCredentialChange bool
 }
 
 const (

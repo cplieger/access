@@ -76,7 +76,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		seedLock(t, p.mem, p.svc, "alice@home", false)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, toPassword(goodPassword, newPassword)); err != nil {
 			t.Fatalf("SetPassword from a trusted browser = %v", err)
 		}
 		if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
@@ -104,7 +104,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		lock := seedLock(t, p.mem, p.svc, "alice@home", true)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		fs.resetRecord()
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, toPassword(goodPassword, newPassword)); err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
 		var appended []account.EventKind
@@ -160,7 +160,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
 		fs.failCall("DeleteAuthFailures")
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); !errors.Is(err, access.ErrAuthBackend) {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, toPassword(goodPassword, newPassword)); !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("SetPassword over a failing clear = %v, want ErrAuthBackend", err)
 		}
 		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec != lock {

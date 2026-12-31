@@ -146,7 +146,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
 		}
-		set, err := f.svc.SetPassword(t.Context(), localClient, f.principal(t, in.Token), access.Secret{}, access.NewSecret(goodPassword))
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.principal(t, in.Token), toPassword("", goodPassword))
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}

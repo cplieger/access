@@ -535,7 +535,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.SetPassword(t.Context(), clientAt(2), pr, access.NewSecret(goodPassword), access.NewSecret("another-horse-battery-9")); err != nil {
+		if _, err := f.svc.SetPassword(t.Context(), clientAt(2), pr, toPassword(goodPassword, "another-horse-battery-9")); err != nil {
 			t.Fatalf("SetPassword: %v", err)
 		}
 		gone(t, f, p)

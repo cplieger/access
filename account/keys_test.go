@@ -527,7 +527,6 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 	setup := func(t *testing.T, fs *faultStore, clock *testClock) (*fixture, *access.User, family, tokens) {
 		o := options{store: fs, rules: func() account.Rules {
 			r := keyRules()
-			r.RevokeKeysOnCredentialChange = true
 			return r
 		}}
 		if clock != nil {
@@ -638,7 +637,6 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{options: keyOptions(options{rules: func() account.Rules {
 			r := keyRules()
-			r.RevokeKeysOnCredentialChange = true
 			return r
 		}}, nil)})
 		admin := passwordUser(t, p.mem, p.hasher, "root@home", goodPassword)

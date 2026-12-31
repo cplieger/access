@@ -252,7 +252,7 @@ func stateVariants() []operation {
 			q := w.recent(t, u)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, localClient, q, access.Secret{}, access.NewSecret(newPassword))
+					_, err := w.svc.SetPassword(ctx, localClient, q, toPassword("", newPassword))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventPasswordSet, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(q)}),

@@ -122,6 +122,7 @@ const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(
 const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
   current_password: opt(str),
   password: req(str),
+  keep_keys: opt(bool),
 });
 
 const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({

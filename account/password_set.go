@@ -9,15 +9,26 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// PasswordChange is a person's new password.
+type PasswordChange struct {
+	// Current is the password they hold, zero for somebody who has none.
+	Current  access.Secret
+	Password access.Secret
+	// KeepKeys keeps their API keys, and the invites they or a key of theirs gave.
+	// All of them end otherwise: a password is often changed because somebody else
+	// may know it, and whoever did could have made some.
+	KeepKeys bool
+}
+
 // SetPassword sets p's own password, for a full session within RecentAuth
 // (plain c or p: access.ErrHTTPSRequired; a dormant user: ErrSSOOnly). A held
-// password must be given as current, counted like StepUpPassword (zero:
+// password must be given as ch.Current, counted like StepUpPassword (zero:
 // ErrCurrentPasswordRequired before any limiter call; equal in NFC: a
 // PasswordUnchanged refusal, counting nothing); the breach lookup runs after
 // the password rules, and for a held password only once current verified. One
 // Update writes the hash, ends its locks, rotates p's session and ends the
 // user's others; a first password also issues a recovery code.
-func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) {
+func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, ch PasswordChange) (PasswordSet, error) {
 	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PasswordSet{}, err
@@ -37,18 +48,18 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	}
 	held := !u.PasswordHash.IsZero()
 	switch {
-	case held && current.IsZero():
+	case held && ch.Current.IsZero():
 		return PasswordSet{}, ErrCurrentPasswordRequired
-	case held && sameNFC(current, password):
+	case held && sameNFC(ch.Current, ch.Password):
 		return PasswordSet{}, &access.PasswordError{Reason: access.PasswordUnchanged}
 	}
-	if checkErr := checkPassword(r, u.Username, password); checkErr != nil {
+	if checkErr := checkPassword(r, u.Username, ch.Password); checkErr != nil {
 		return PasswordSet{}, checkErr
 	}
 	if !held {
-		return s.firstPassword(ctx, r, c, p, sess, password)
+		return s.firstPassword(ctx, r, c, p, sess, ch)
 	}
-	is, err := s.changePassword(ctx, r, c, p, sess, current, password)
+	is, err := s.changePassword(ctx, r, c, p, sess, ch)
 	return PasswordSet{Issued: is}, err
 }
 
@@ -57,18 +68,16 @@ func sameNFC(a, b access.Secret) bool {
 	return subtle.ConstantTimeCompare([]byte(norm.NFC.String(a.Reveal())), []byte(norm.NFC.String(b.Reveal()))) == 1
 }
 
-func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, password access.Secret) (PasswordSet, error) {
-	if breachErr := s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(p.User.ID))); breachErr != nil {
+func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, change PasswordChange) (PasswordSet, error) {
+	if breachErr := s.checkBreach(ctx, r, change.Password, s.accountLookup(ratelimit.UserKey(p.User.ID))); breachErr != nil {
 		return PasswordSet{}, breachErr
 	}
-	hash, err := s.hashes.derive(ctx, sess, password.Reveal())
+	hash, err := s.hashes.derive(ctx, sess, change.Password.Reveal())
 	if err != nil {
 		return PasswordSet{}, err
 	}
-	var (
-		ch    credentialChange
-		shown access.Secret
-	)
+	ch := credentialChange{keepKeys: change.KeepKeys}
+	var shown access.Secret
 	err = s.issuingChange(ctx, byClient(As(p), c).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
 		switch {
@@ -105,7 +114,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 // verifies, so a caller without current spends neither p's lookup window
 // nor a derivation; a refused or failed lookup or a busy hasher then
 // answers with that check settled (settleVerified).
-func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) {
+func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, change PasswordChange) (Issued, error) {
 	res, err := s.ownCheck(ctx, c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
@@ -113,18 +122,18 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	defer res.Cancel() // a panic past the proof; every return settles res first
 	a := s.newAttempt(res, p.User.ID, p.User.Username)
 	a.by, a.replaces = sess, true
-	if verifyErr := s.verifyCounted(ctx, a, current, false); verifyErr != nil {
+	if verifyErr := s.verifyCounted(ctx, a, change.Current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
 	var next access.Hash
-	err = s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(p.User.ID)))
+	err = s.checkBreach(ctx, r, change.Password, s.accountLookup(ratelimit.UserKey(p.User.ID)))
 	if err == nil {
-		next, err = s.hashes.derive(ctx, a, password.Reveal())
+		next, err = s.hashes.derive(ctx, a, change.Password.Reveal())
 	}
 	if err != nil {
 		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
-	var ch credentialChange
+	ch := credentialChange{keepKeys: change.KeepKeys}
 	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
 		if commitErr != nil {
@@ -332,22 +341,23 @@ func (s *Service) ownCheck(ctx context.Context, c Client, userID int64) (*rateli
 	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Browser: browser})
 }
 
-// credentialChange is what a password set or change wrote besides the hash.
+// credentialChange is what a password set or change wrote besides the hash, and
+// keepKeys what it leaves alone.
 type credentialChange struct {
 	sessions []string // the other sessions revoked
-	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
+	keys     []int64  // the keys deleted, unless they were to be kept
 	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
+	keepKeys bool
 }
 
 // changeCredential writes u's new credential inside tx, deletes a live
 // temporary password, then rotates p's
-// session, revokes every other session of the user and, under
-// Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
-// tokens and withdraws an admin's invites, all in the caller's Update. A u, as tx read it, that is a dormant
+// session, revokes every other session of the user and, unless ch.keepKeys,
+// deletes the user's keys and their tokens and withdraws their invites, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly, and one whose password rests ErrPasswordOwnerOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Client, p access.Principal, u *access.User, ch *credentialChange, proved bool) error {
-	*ch = credentialChange{}
+	*ch = credentialChange{keepKeys: ch.keepKeys}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
 	}
@@ -378,7 +388,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Clie
 	if ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID); err != nil {
 		return err
 	}
-	if !r.RevokeKeysOnCredentialChange {
+	if ch.keepKeys {
 		return nil
 	}
 	if ch.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(As(p))); err != nil { // first, while the keys' are there

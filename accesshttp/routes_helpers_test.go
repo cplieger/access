@@ -301,9 +301,9 @@ func (v vanishing) RegenerateRecoveryCode(ctx context.Context, c account.Client,
 	return v.accountAPI.RegenerateRecoveryCode(ctx, c, p, proof)
 }
 
-func (v vanishing) SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password access.Secret) (account.PasswordSet, error) {
+func (v vanishing) SetPassword(ctx context.Context, c account.Client, p access.Principal, ch account.PasswordChange) (account.PasswordSet, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.SetPassword(ctx, c, p, current, password)
+	return v.accountAPI.SetPassword(ctx, c, p, ch)
 }
 
 func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error) {

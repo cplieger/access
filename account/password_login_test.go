@@ -579,7 +579,7 @@ func TestCredentialChangeBetweenCountAndSuccess(t *testing.T) {
 	changer, _ := p.signedInVia(t, u, access.MethodPasskey)
 	hk.arm(func(ctx context.Context) {
 		hk.disarm()
-		if _, err := p.svc.SetPassword(ctx, localClient, changer, access.NewSecret(goodPassword), access.NewSecret(changed)); err != nil {
+		if _, err := p.svc.SetPassword(ctx, localClient, changer, toPassword(goodPassword, changed)); err != nil {
 			t.Errorf("SetPassword between the count and the success = %v", err)
 		}
 	})
