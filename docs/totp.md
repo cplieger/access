@@ -219,4 +219,6 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `password_attacked`: somebody tries passwords on the account. Nothing was changed by it, so say that, and which ways in stay open
 - `user_sessions_revoked`, `session_revoked`, `user_disabled` and `rights_changed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A change that gives or takes `users` ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `rights_synced`, whose sessions the person's own single sign-on sign-in ends.
 
+A webhook that a person has set up for these notices stops at `user_disabled`, `user_deleted`, `temporary_password_used` and `password_link_used`, until they switch it on again ([rule 6.11](app-security-standard.md#recovery)).
+
 An app with no channel does not meet NIST SP 800-63B-4 section 4.6.
