@@ -363,7 +363,7 @@ func (l *Limiter) warnUnknown(ip IP) {
 	if ip.addr.IsValid() {
 		return
 	}
-	l.unknownWarn.Log(l.log(), "access/ratelimit: a request with no client address is counted on the one IP key every such request shares; if a proxy forwards your clients, make the app's client resolver trust it")
+	l.unknownWarn.On(l.log()).Warn("access.rate_limit.address_unknown", "detail", "every request without a client address counts on one key; if a proxy forwards your clients, make the app's client resolver trust it")
 }
 
 // Shutdown stops the prune goroutine and blocks until it has exited or ctx
@@ -435,8 +435,8 @@ func (l *Limiter) reportEvictions() {
 	l.requestMu.Unlock()
 	for _, c := range counts {
 		if c.n > 0 {
-			l.log().Warn("access/ratelimit: evicted keys at their limit; past max_entries keys a dimension forgets its least recently used keys, whose counts start over",
-				"dimension", c.dim, "evicted", c.n, "max_entries", l.maxEntries)
+			l.log().Warn("access.rate_limit.evicted",
+				"dimension", c.dim, "evicted", c.n, "max_entries", l.maxEntries, "detail", "past max_entries keys a dimension forgets those used least, whose counts start over")
 		}
 	}
 }

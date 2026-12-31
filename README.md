@@ -225,6 +225,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - [Passwords, sessions and tokens](docs/primitives.md) covers each building block in detail, and how a long wait, a stream or a WebSocket is held and ends with its credential ([held requests](docs/primitives.md#held-requests)).
 - [Implementing the store](docs/storage.md) explains the transaction boundary, the store contract and what each write costs.
 - [The security log](docs/security-log.md) lists what is logged, how long it is kept, and who can read it.
+- [The lines in your app's log](docs/log-lines.md) names every line, with an alert rule for somebody who tries passwords.
 - [Passkeys](docs/webauthn.md) explains how ceremonies check origins and what registration requires.
 - [OIDC sign-in](docs/oidc.md) explains the sealed flow cookie, the link, step-up and invite checks and the limits on outbound calls.
 - [Second factors and temporary passwords](docs/totp.md) covers authenticator apps, the recovery code and an admin's ways to let a person back in.

@@ -217,9 +217,9 @@ func (k *KeySet) refetch(ctx context.Context, r *refresh) {
 	switch cur := k.cur.Load(); {
 	case err == nil:
 	case k.stale(cur):
-		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", append([]any{"issuer", k.issuer, "fetched", cur.fetched}, failure(err)...)...)
+		k.log().Warn("access.oidc.keys_expired", append([]any{"detail", "the provider's keys could not be fetched for 7 days, so nobody can sign in through it until they can", "issuer", k.issuer, "fetched", cur.fetched}, failure(err)...)...)
 	default:
-		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", append([]any{"issuer", k.issuer}, failure(err)...)...)
+		k.log().Warn("access.oidc.keys_fetch_failed", append([]any{"detail", "the keys fetched last stay in use", "issuer", k.issuer}, failure(err)...)...)
 		k.warnAged(cur)
 	}
 	k.mu.Lock()
@@ -235,7 +235,7 @@ func (k *KeySet) refetch(ctx context.Context, r *refresh) {
 // failure is the attributes a refetch WARN names err by: its class and, for
 // a fetch that got no usable answer, the answer's status.
 func failure(err error) []any {
-	attrs := []any{"err_class", errclass.Of(err)}
+	attrs := []any{"error_type", errclass.Of(err)}
 	if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); ok {
 		attrs = append(attrs, "status", de.Status)
 	}
@@ -246,7 +246,7 @@ func failure(err error) []any {
 // than maxAge, so keys the provider may have withdrawn still verify.
 func (k *KeySet) warnAged(s *snapshot) {
 	if k.now().Sub(s.fetched) >= maxAge && s.agedWarned.CompareAndSwap(false, true) {
-		k.log().Warn("access/oidc: verifying from a JWKS key set older than 24 hours; its refresh failed, and from 7 days after its last good fetch no sign-in through the provider is accepted", "issuer", k.issuer, "fetched", s.fetched)
+		k.log().Warn("access.oidc.keys_old", "issuer", k.issuer, "fetched", s.fetched, "detail", "the keys in use are older than 24 hours; from 7 days on nobody can sign in through the provider")
 	}
 }
 
@@ -265,7 +265,7 @@ func (k *KeySet) fetch(ctx context.Context) (*snapshot, error) {
 	// A kid is the provider's own text (RFC 7517 section 4.5), so only its
 	// length is logged.
 	for _, kid := range k.sharedKIDs(keys) {
-		k.log().Warn("access/oidc: two JWKS keys share a kid and fit one algorithm; both are tried", "issuer", k.issuer, "kid_length", len(kid))
+		k.log().Warn("access.oidc.keys_ambiguous", "issuer", k.issuer, "kid_length", len(kid), "detail", "two keys share a kid and fit one algorithm, so both are tried")
 	}
 	return &snapshot{keys: keys, fetched: k.now()}, nil
 }

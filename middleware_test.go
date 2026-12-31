@@ -349,7 +349,7 @@ func TestAuthenticator_Logger_used(t *testing.T) {
 	if _, err := a.Authenticate(r); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("Authenticate(disabled user) error = %v, want ErrUnauthenticated", err)
 	}
-	if !strings.Contains(buf.String(), "session user missing or disabled") {
+	if !strings.Contains(buf.String(), "access.session.user_gone") {
 		t.Errorf("injected logger captured no session-verifier log; got %q", buf.String())
 	}
 }

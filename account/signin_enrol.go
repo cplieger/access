@@ -107,7 +107,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		res.Fail()
 		return recoveryMatch{}, err
 	case err != nil:
-		s.reportUnverifiable("account: a stored recovery code hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until the user replaces the code", entry.user.ID, err)
+		s.reportUnverifiable("access.recovery_code.hash_unknown", entry.user.ID, err)
 		res.Fail()
 		return recoveryMatch{}, &CodeError{Reason: ReasonCodeInvalid}
 	case !ok:

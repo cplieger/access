@@ -51,7 +51,7 @@ func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[st
 		if errors.Is(err, errUserInfo) {
 			reason = err.Error()
 		}
-		p.log().WarnContext(ctx, "oidc: the provider's UserInfo endpoint gave no usable answer, so this sign-in has no name from it", "status", status, "reason", reason)
+		p.log().WarnContext(ctx, "access.oidc.userinfo_unusable", "status", status, "reason", reason, "detail", "this sign-in has no name from the provider")
 		return from, nil
 	}
 	if _, stated := nonNull(m, "email"); !stated {

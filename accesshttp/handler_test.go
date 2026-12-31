@@ -187,8 +187,8 @@ func TestContractBreakLogsNoErrorText(t *testing.T) {
 		r               *http.Request
 		name, msg, want string
 	}{
-		{request(rt, body), "contract_break", "contract break", "*accesshttp.driverError"},
-		{request(rt, body).WithContext(ended), "request_ended", "request ended", "context_canceled"},
+		{request(rt, body), "contract_break", "access.request.error_unknown", "*accesshttp.driverError"},
+		{request(rt, body).WithContext(ended), "request_ended", "access.request.ended", "context_canceled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(e.logs.Records(tc.msg))
@@ -199,7 +199,7 @@ func TestContractBreakLogsNoErrorText(t *testing.T) {
 			}
 			var class string
 			recs[0].Attrs(func(a slog.Attr) bool {
-				if a.Key == "err_class" {
+				if a.Key == "error_type" {
 					class = a.Value.String()
 				}
 				if strings.Contains(a.Value.String(), "hunter2") {
@@ -208,7 +208,7 @@ func TestContractBreakLogsNoErrorText(t *testing.T) {
 				return true
 			})
 			if class != tc.want {
-				t.Errorf("err_class %q, want %q", class, tc.want)
+				t.Errorf("error_type %q, want %q", class, tc.want)
 			}
 		})
 	}

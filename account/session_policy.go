@@ -96,7 +96,7 @@ func (s *Service) settled(next SessionPolicy) (SessionPolicy, bool) {
 func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolicy {
 	p, err := s.applyPolicy(ctx, wait)
 	if err != nil {
-		s.policyWarn.Log(s.logger(), "account: a changed session policy waits until its write commits; the next verification retries", "err_class", errclass.Of(err))
+		s.policyWarn.On(s.logger()).Warn("access.session.policy_waits", "error_type", errclass.Of(err), "detail", "the next request tries to save it again")
 	}
 	return p
 }
@@ -115,10 +115,10 @@ func (s *Service) logRuleHeld(r opRules, userID int64) {
 		args = append(args, "suppressed", n)
 	}
 	if field := s.noPathField(r, r); field != "" {
-		s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules", append(args, "field", field)...)
+		s.logger().Error("access.second_factor.waits", append(args, "detail", "the rules leave no owner a password with an authenticator app or a recovery code; change the rules", "field", field)...)
 		return
 	}
-	s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code; issue the owner a temporary password at the admin socket", args...)
+	s.logger().Error("access.second_factor.waits", append(args, "detail", "this owner has no password with an authenticator app or a recovery code; give them a temporary password on the server")...)
 }
 
 // policyApply is what applyPolicyIn wrote.

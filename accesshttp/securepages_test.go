@@ -84,7 +84,7 @@ func TestSecurePagesNamesAnUnlistedProxy(t *testing.T) {
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "does not trust the proxy") {
 		t.Errorf("status %d, body %q; want the page to name the proxy", w.Code, w.Body)
 	}
-	if got := logs.Records("claims HTTPS but is not secure"); len(got) != 1 {
+	if got := logs.Records("access.proxy.untrusted"); len(got) != 1 {
 		t.Errorf("%d WARN records for the unlisted proxy, want 1", len(got))
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
+	"net/netip"
 	"time"
 
 	"github.com/cplieger/access"
@@ -38,7 +39,7 @@ func (s *Service) run(ctx context.Context) {
 func (s *Service) pass(ctx context.Context, legs func(context.Context)) {
 	defer func() {
 		if v := recover(); v != nil {
-			s.logger().Error("account: a sweep pass panicked and was ended; the next tick runs it again", panicAttrs(v)...)
+			s.logger().Error("access.sweep.panicked", append(panicAttrs(v), "detail", "the next pass tries again")...)
 		}
 	}()
 	legs(ctx)
@@ -46,9 +47,9 @@ func (s *Service) pass(ctx context.Context, legs func(context.Context)) {
 
 // wokenFailures is the failure leg run alone on a spent allowance.
 func (s *Service) wokenFailures(ctx context.Context) {
-	s.logger().Info("account: untrusted allowance spent; failure-record sweep started")
+	s.logger().Info("access.sweep.failures_started", "detail", "too many failed sign-ins from strangers since the last pass")
 	if s.sweepFailuresLogged(ctx) {
-		s.logger().Info("account: failure-record sweep finished; untrusted allowance refilled")
+		s.logger().Info("access.sweep.failures_finished", "detail", "sign-ins from unknown browsers are taken again")
 	}
 }
 
@@ -56,7 +57,7 @@ func (s *Service) wokenFailures(ctx context.Context) {
 // and retried on the next tick; Shutdown ends the pass between legs.
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
-	s.logger().Info("account: sweep started")
+	s.logger().Info("access.sweep.started")
 	s.held.Store(nil)
 	sessions := s.sweepSessions(ctx, now)
 	if ctx.Err() != nil {
@@ -64,7 +65,7 @@ func (s *Service) sweep(ctx context.Context) {
 	}
 	tokens, err := s.store.CleanupExpiredOneTimeTokens(ctx, now)
 	if err != nil {
-		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err_class", errclass.Of(err))
+		s.logger().Warn("access.sweep.tokens_failed", "error_type", errclass.Of(err), "detail", "the next pass tries again")
 	}
 	s.pending.prune(now)
 	s.shown.prune(now)
@@ -88,7 +89,7 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	s.sweepLog(ctx, now)
-	s.logger().Info("account: sweep finished", "sessions", sessions, "browsers", browsers, "tokens", tokens, "keys", keys, "registrations", registrations)
+	s.logger().Info("access.sweep.finished", "sessions", sessions, "browsers", browsers, "tokens", tokens, "keys", keys, "registrations", registrations)
 }
 
 // sweepRegistrations deletes the accounts that have waited for approval
@@ -104,7 +105,7 @@ func (s *Service) sweepRegistrations(ctx context.Context, now time.Time) int {
 	for {
 		waiting, err := read(ctx, s, func(tx Tx) ([]access.User, error) { return tx.UsersWaiting(ctx, MaxSweepBatch) })
 		if err != nil {
-			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.registrations_failed", "error_type", errclass.Of(err), "detail", "the next pass tries again")
 			return deleted
 		}
 		n, more := s.expireRegistrations(ctx, waiting, cutoff)
@@ -126,7 +127,7 @@ func (s *Service) expireRegistrations(ctx context.Context, waiting []access.User
 		}
 		gone, err := s.expireRegistration(ctx, waiting[i].ID, cutoff)
 		if err != nil {
-			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "user_id", waiting[i].ID, "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.registrations_failed", "user_id", waiting[i].ID, "error_type", errclass.Of(err), "detail", "the next pass tries again")
 			return deleted, false
 		}
 		if gone {
@@ -173,7 +174,7 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 	for {
 		n, err := s.store.ClearRetiredAPIKeySecrets(ctx, now, MaxSweepBatch)
 		if err != nil {
-			s.logger().Warn("account: retired key-secret sweep failed; retrying next tick", "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.key_secrets_failed", "error_type", errclass.Of(err), "detail", "the next pass tries again")
 			return cleared
 		}
 		cleared += n
@@ -196,11 +197,11 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 		p := s.applyPolicyLogged(ctx, true)
 		refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
 		if err != nil {
-			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.sessions_failed", "error_type", errclass.Of(err), "detail", "the next pass tries again")
 			return deleted
 		}
 		deleted += len(refs)
-		s.committed(sessionsExpired(refs, now), nil)
+		s.committed(unloggedEntries(sessionsExpired(refs, now), netip.Addr{}), nil)
 		if len(refs) < MaxSweepBatch {
 			return deleted
 		}
@@ -217,8 +218,7 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 // reports whether the leg committed.
 func (s *Service) sweepFailuresLogged(ctx context.Context) bool {
 	if err := s.sweepFailures(ctx); err != nil {
-		s.logger().Error("account: failure-record sweep failed; once the untrusted allowance is spent, "+
-			"untrusted password sign-in is refused until a sweep commits; retrying next tick", "err_class", errclass.Of(err))
+		s.logger().Error("access.sweep.failures_failed", "error_type", errclass.Of(err), "detail", "once too many strangers have failed, unknown browsers are refused with a password until a pass succeeds; the next pass tries again")
 		return false
 	}
 	return true
@@ -296,7 +296,7 @@ func (s *Service) sweepLog(ctx context.Context, now time.Time) {
 			return
 		}
 		if err != nil {
-			s.logger().Warn("account: security-log age prune failed; retrying next tick", "class", class, "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.log_failed", "class", class, "error_type", errclass.Of(err), "detail", "the next pass tries again")
 		}
 	}
 }

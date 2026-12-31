@@ -69,11 +69,11 @@ func Answer(r *http.Request, log *slog.Logger, tree, route string, err error) Re
 	ctx := r.Context()
 	switch ctxErr := ctx.Err(); {
 	case ctxErr != nil && errors.Is(err, ctxErr):
-		log.DebugContext(ctx, tree+": request ended", "route", route, "err_class", errclass.Of(err))
+		log.DebugContext(ctx, "access.request.ended", "part", tree, "route", route, "error_type", errclass.Of(err))
 	case !mapped:
-		log.ErrorContext(ctx, tree+": verifier error access does not map", "route", route, "err_class", errclass.Of(err))
+		log.ErrorContext(ctx, "access.credential.error_unknown", "part", tree, "route", route, "error_type", errclass.Of(err))
 	case e.Code == access.CodeAccountsUnavailable:
-		log.WarnContext(ctx, tree+": authentication unavailable", "route", route, "err_class", errclass.Of(err))
+		log.WarnContext(ctx, "access.credential.unavailable", "part", tree, "route", route, "error_type", errclass.Of(err))
 	default:
 	}
 	if !mapped {

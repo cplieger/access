@@ -129,8 +129,8 @@ func TestBypassWarnsOnEachEdge(t *testing.T) {
 		defer mu.Unlock()
 		return log.String()
 	}
-	warns := func() int { return strings.Count(text(), "authentication bypass is active") }
-	if got := text(); !strings.Contains(got, "bypass hook installed") || !strings.Contains(got, "level=INFO") || strings.Contains(got, "level=WARN") {
+	warns := func() int { return strings.Count(text(), "access.bypass.active") }
+	if got := text(); !strings.Contains(got, "access.bypass.installed") || !strings.Contains(got, "level=INFO") || strings.Contains(got, "level=WARN") {
 		t.Errorf("construction log = %q, want the Info install line and no WARN", got)
 	}
 	request := func() error {

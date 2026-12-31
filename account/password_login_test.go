@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-const rehashSkipped = "account: password rehash skipped; the next sign-in retries"
+const rehashSkipped = "access.password.rehash_skipped"
 
 func isHexName(s string) bool {
 	_, err := hex.DecodeString(s)

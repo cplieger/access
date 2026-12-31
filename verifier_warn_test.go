@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	sessionWarnMsg = "session activity update failed"
-	keyWarnMsg     = "API key touch failed"
+	sessionWarnMsg = "access.session.touch_failed"
+	keyWarnMsg     = "access.api_key.touch_failed"
 )
 
 // warnAttrs returns the attributes of each captured record whose message
@@ -61,9 +61,9 @@ func checkWarns(t *testing.T, h *capture.Recorder, msg string, want ...int64) {
 			t.Errorf("WARN %d suppressed = (%v, present %v), want %d", i, v, ok, want[i])
 		}
 		_, session := attrs["session_id"]
-		_, key := attrs["key_id"]
-		if attrs["err_class"].String() != "*errors.errorString" || session == key {
-			t.Errorf("WARN %d attributes = %v, want err_class and one of session_id or key_id", i, attrs)
+		_, key := attrs["api_key_id"]
+		if attrs["error_type"].String() != "*errors.errorString" || session == key {
+			t.Errorf("WARN %d attributes = %v, want error_type and one of session_id or api_key_id", i, attrs)
 		}
 		for k, v := range attrs {
 			if strings.Contains(v.String(), errWriteFailed.Error()) {
@@ -213,7 +213,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 			return at
 		}}
 		fail := func(done chan<- struct{}) {
-			l.Log(logger, sessionWarnMsg, "session_id", "s", "err_class", "*errors.errorString")
+			l.On(logger).Warn(sessionWarnMsg, "session_id", "s", "error_type", "*errors.errorString")
 			close(done)
 		}
 		firstDone, secondDone := make(chan struct{}), make(chan struct{})
@@ -233,7 +233,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		<-secondDone
 		checkWarns(t, h, sessionWarnMsg, 0)
 		clock.Set(sessionT0.Add(61 * time.Second))
-		l.Log(logger, sessionWarnMsg, "session_id", "s", "err_class", "*errors.errorString")
+		l.On(logger).Warn(sessionWarnMsg, "session_id", "s", "error_type", "*errors.errorString")
 		checkWarns(t, h, sessionWarnMsg, 0, 1)
 	})
 	t.Run("a session and a key failure each log", func(t *testing.T) {
@@ -252,14 +252,14 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		used(t, a, bearerRequest(g.Plaintext.Reveal()))
 		checkWarns(t, h, sessionWarnMsg, 0)
 		checkWarns(t, h, keyWarnMsg, 0)
-		if s, k := warnAttrs(h, sessionWarnMsg), warnAttrs(h, keyWarnMsg); s[0]["session_id"].String() != "s" || k[0]["key_id"].Int64() != 9 {
-			t.Errorf("WARN ids = (session %v, key %v), want (s, 9)", s[0]["session_id"], k[0]["key_id"])
+		if s, k := warnAttrs(h, sessionWarnMsg), warnAttrs(h, keyWarnMsg); s[0]["session_id"].String() != "s" || k[0]["api_key_id"].Int64() != 9 {
+			t.Errorf("WARN ids = (session %v, key %v), want (s, 9)", s[0]["session_id"], k[0]["api_key_id"])
 		}
 	})
 }
 
 // proxyWarnMsg is the unlisted-proxy WARN's message, matched by substring.
-const proxyWarnMsg = "claims HTTPS but is not secure"
+const proxyWarnMsg = "access.proxy.untrusted"
 
 // TestUnlistedProxyWarn pins the WARN for a request that reads plain but
 // says a proxy took it over HTTPS: once per interval with the latest peer

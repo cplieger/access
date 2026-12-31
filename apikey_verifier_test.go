@@ -280,7 +280,7 @@ func TestGuardNeverRotatedTouchFailureGrants(t *testing.T) {
 	if p := used(t, a, bearerRequest(f.key)); p.KeyID != f.keyID {
 		t.Fatalf("Authenticate = %+v, want the key despite the failed touch", p)
 	}
-	if n := h.CountMsg("API key touch failed"); n != 1 {
+	if n := h.CountMsg("access.api_key.touch_failed"); n != 1 {
 		t.Errorf("logged %d touch warnings, want 1", n)
 	}
 }

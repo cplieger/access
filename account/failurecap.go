@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -200,7 +201,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 		a.res.Fail()
 		return err
 	case err != nil:
-		s.reportUnverifiable("account: a stored password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until its user signs in and it is rehashed", a.user.ID, err)
+		s.reportUnverifiable("access.password.hash_unknown", a.user.ID, err)
 		a.res.Fail()
 		return ErrInvalidCredentials
 	case !ok:
@@ -264,7 +265,7 @@ type unverifiableKey struct {
 // wrong secret's (the standard's rule 1.7).
 func (s *Service) reportUnverifiable(msg string, userID int64, err error) {
 	if _, seen := s.unverifiable.LoadOrStore(unverifiableKey{msg: msg, userID: userID}, struct{}{}); !seen {
-		s.logger().Error(msg, "user_id", userID, "err", err)
+		s.logger().Error(msg, "user_id", userID, "error", err, "detail", "the hasher does not know the settings this hash was made with; list them in HasherConfig.Previous until the person has a new one")
 	}
 }
 
@@ -277,7 +278,7 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 	}
 	var err error
 	if a.rehash, err = s.hashes.derive(ctx, a, password); err != nil {
-		s.logger().Debug("account: password rehash skipped; the next sign-in retries", "err", err)
+		s.logger().Debug("access.password.rehash_skipped", "error_type", errclass.Of(err), "detail", "the next sign-in tries again")
 	}
 }
 

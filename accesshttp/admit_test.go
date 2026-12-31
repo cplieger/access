@@ -201,7 +201,7 @@ func TestAdmitOrder(t *testing.T) {
 		if audits := e.audits.all(); len(audits) != 0 {
 			t.Errorf("Audit received %v, want nothing for a hook refusal", audits)
 		}
-		if n := e.logs.CountMsg("hook refusal"); n != 0 {
+		if n := e.logs.CountMsg("access.hook.code_unknown"); n != 0 {
 			t.Errorf("%d hook-refusal logs, want none for a declared code", n)
 		}
 	})
@@ -288,10 +288,10 @@ func TestAdmitCodes(t *testing.T) {
 			next = tc.err
 			mu.Unlock()
 			rt := e.route(t, "authState")
-			before, logsBefore := len(e.errs.all()), len(e.logs.Records("hook refusal"))
+			before, logsBefore := len(e.errs.all()), len(e.logs.Records("access.hook.code_unknown"))
 			w := do(rt, request(rt, ""))
 			errs := e.errs.all()[before:]
-			logs := e.logs.Records("hook refusal")[logsBefore:]
+			logs := e.logs.Records("access.hook.code_unknown")[logsBefore:]
 			if len(errs) != 1 || w.Code != tc.status || errs[0].Code != tc.code || errs[0].Detail != tc.detail || errs[0].Reason != tc.reason || w.Header().Get("Retry-After") != tc.retry {
 				t.Errorf("%s: %d %v Retry-After %q, want %d %s %q reason %q Retry-After %q", tc.name, w.Code, errs, w.Header().Get("Retry-After"), tc.status, tc.code, tc.detail, tc.reason, tc.retry)
 			}

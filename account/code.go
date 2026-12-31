@@ -77,7 +77,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 		s.hooks.codeCounted(ctx)
 	}
 	if got.unopenable {
-		s.logger().Error("account: a TOTP record opens under no sealer key; restore the key or reset the user's second factor", "user_id", ch.userID)
+		s.logger().Error("access.totp.unopenable", "user_id", ch.userID, "detail", "no key of the sealer opens it; restore the key, or reset the user's second factor")
 	}
 	if err == nil {
 		switch got.result {

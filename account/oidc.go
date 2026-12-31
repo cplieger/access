@@ -257,7 +257,7 @@ func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) {
 		}
 	}
 	if len(missing) > 0 {
-		s.claimWarn.Log(s.logger(), "access: the single sign-on provider states no claim that a rule reads; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client", "claims", missing)
+		s.claimWarn.On(s.logger()).Warn("access.oidc.claim_missing", "claims", missing, "detail", "a rule reads a claim that the provider does not state; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client")
 	}
 }
 

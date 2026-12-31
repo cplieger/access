@@ -133,7 +133,7 @@ func (p Principal) LogValue() slog.Value {
 	}
 	return slog.GroupValue(append(attrs,
 		slog.String("session_id", p.SessionID),
-		slog.Int64("key_id", p.KeyID),
+		slog.Int64("api_key_id", p.KeyID),
 		slog.Any("rights", p.Rights),
 	)...)
 }

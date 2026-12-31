@@ -274,7 +274,7 @@ func TestCookieConfig_NameBound(t *testing.T) {
 
 // defaultNameWarnMsg is the default-cookie-name WARN's message, matched by
 // substring.
-const defaultNameWarnMsg = "session cookie keeps the default name"
+const defaultNameWarnMsg = "access.cookie.default_name"
 
 // RFC 6265 §8.5: cookies do not provide isolation by port, so two apps on
 // one host under the default name overwrite and read each other's session.

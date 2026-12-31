@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -457,3 +458,12 @@ var (
 	BrowserHash     = browserHash
 	NewID           = newID
 )
+
+// WriteEventLine writes the line of an event of kind k, and reports whether it has one.
+func WriteEventLine(k EventKind, l *slog.Logger) bool {
+	line := lineOf(k)
+	if line != nil {
+		line(l, nil)
+	}
+	return line != nil
+}

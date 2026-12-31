@@ -140,11 +140,11 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		if n := stored(); n != 0 {
 			t.Errorf("records of the flood's names after the prune = %d, want none", n)
 		}
-		const finished = "account: failure-record sweep finished; untrusted allowance refilled"
+		const finished = "access.sweep.failures_finished"
 		for logged(p.logs, slog.LevelInfo, finished) == 0 && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond) // the line follows the refill the loop above saw
 		}
-		for _, msg := range []string{"account: untrusted allowance spent; failure-record sweep started", finished} {
+		for _, msg := range []string{"access.sweep.failures_started", finished} {
 			if n := logged(p.logs, slog.LevelInfo, msg); n != 1 {
 				t.Errorf("INFO %q logged %d times, want once for the woken failure leg", msg, n)
 			}

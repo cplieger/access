@@ -6,7 +6,6 @@
 package gate
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -203,7 +202,7 @@ func (g *Gate) allowed(r *http.Request) string {
 
 // public serves a Public row, reading nothing.
 func (rw *row) public(w http.ResponseWriter, r *http.Request) {
-	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: rw.g}))
+	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: rw.g, route: rw.route.Name}))
 }
 
 // admit authenticates r for an authenticating row and serves it when the
@@ -220,7 +219,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		if code == access.CodeRightRequired {
 			e = access.RightRequired(rt.Right, errClass)
 		}
-		g.auditForbidden(r, reasonOf(code), &p)
+		g.auditForbidden(r, rt.Name, code, "", &p)
 		g.refuse(w, r, e)
 		return
 	}
@@ -228,7 +227,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		g.unauthenticated(w, r, rt, err)
 		return
 	}
-	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: g, p: p, admitted: true}))
+	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: g, route: rt.Name, p: p, admitted: true}))
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
@@ -249,7 +248,7 @@ func decide(rt *Route, p access.Principal) errcode.Code {
 func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route, err error) {
 	rf := admission.Answer(r, g.log(), "gate", rt.Name, err)
 	if rf.Audit {
-		g.audit(r, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
+		g.audit(r, rt.Name, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID}, rf.Reason)
 	}
 	g.refuse(w, r, rf.Error)
 }
@@ -271,6 +270,7 @@ func (g *Gate) log() *slog.Logger {
 // it and, off a Public row, the principal the row admitted.
 type servedRow struct {
 	g        *Gate
+	route    string
 	p        access.Principal
 	admitted bool
 }
@@ -303,6 +303,6 @@ func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
 	if !ok {
 		panic("gate: Refuse: the request was not served by a gate row")
 	}
-	a.g.auditForbidden(r, cmp.Or(e.Reason, reasonOf(e.Code)), &a.p)
+	a.g.auditForbidden(r, a.route, e.Code, e.Reason, &a.p)
 	a.g.refuse(w, r, e)
 }

@@ -506,7 +506,7 @@ func (s *Service) resealOne(ctx context.Context, userID int64) (resealOutcome, e
 		return nil
 	})
 	if err == nil && out == resealUnopenable {
-		s.logger().Error("account: ResealTOTP left a TOTP record no sealer key opens", "user_id", userID)
+		s.logger().Error("access.totp.unopenable", "user_id", userID, "detail", "no key of the sealer opens it; restore the key, or reset the user's second factor")
 	}
 	return out, err
 }
