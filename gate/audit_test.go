@@ -53,7 +53,11 @@ func TestAudit(t *testing.T) {
 		return &access.AuditEvent{Kind: "gate.failure", Reason: reason, Method: method, KeyID: keyID, IP: testIP}
 	}
 	forbidden := func(reason string, method access.Method, userID, keyID int64) *access.AuditEvent {
-		return &access.AuditEvent{Kind: "gate.forbidden", Reason: reason, Method: method, UserID: userID, KeyID: keyID, IP: testIP}
+		name := "alice"
+		if userID != f.userID {
+			name = "agent"
+		}
+		return &access.AuditEvent{Kind: "gate.forbidden", Reason: reason, Method: method, UserID: userID, Username: name, KeyID: keyID, IP: testIP}
 	}
 	// Standard rule 10.5: a refused session is named by its ID too.
 	inSession := func(e *access.AuditEvent) *access.AuditEvent {
@@ -384,12 +388,12 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 	}{
 		{
 			name: "session", path: "/file", creds: []cred{sessionCred}, status: http.StatusForbidden, code: access.CodeForbidden,
-			want: forbidden(access.AuditEvent{Reason: "not_your_file", UserID: f.userID, SessionID: "full"}),
+			want: forbidden(access.AuditEvent{Reason: "not_your_file", UserID: f.userID, Username: "alice", SessionID: "full"}),
 		},
 		{
 			name: "key", path: "/export", creds: []cred{keyReadCred}, status: http.StatusForbidden, code: access.CodeRightRequired,
 			challenge: `Bearer realm="access", error="insufficient_scope"`,
-			want:      forbidden(access.AuditEvent{Reason: "right_required", Method: access.MethodAPIKey, UserID: f.userID, KeyID: f.keyID}),
+			want:      forbidden(access.AuditEvent{Reason: "right_required", Method: access.MethodAPIKey, UserID: f.userID, Username: "alice", KeyID: f.keyID}),
 		},
 		{
 			name: "public", path: "/invite", status: http.StatusNotFound, code: access.CodeNotFound,

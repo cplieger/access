@@ -406,8 +406,8 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 }
 
 // TestARefusalHasItsLine: docs/log-lines.md. One line for each refusal, the same in
-// every app, also where the app has no Audit. It names an account by its ID, and
-// nothing of what somebody typed.
+// every app, also where the app has no Audit. It names the account, and nothing else of
+// what somebody typed.
 func TestARefusalHasItsLine(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "alice@home", userRights)
@@ -453,6 +453,9 @@ func TestARefusalHasItsLine(t *testing.T) {
 			id, named := got["user_id"]
 			if named != (tc.user != 0) || named && id.Int64() != tc.user {
 				t.Errorf("user_id = %v, want %d", id, tc.user)
+			}
+			if name, has := got["username"]; has != named || has && name.String() != "alice@home" {
+				t.Errorf("username = %v beside user_id = %v, want both or none", name, id)
 			}
 			if _, marked := got["name_unknown"]; marked != tc.unknown {
 				t.Errorf("name_unknown is there = %t, want %t", marked, tc.unknown)
