@@ -3,7 +3,6 @@ package signin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/cplieger/access/accessdb"
@@ -85,10 +84,20 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 		return account.RulesImpact{}, err
 	}
 	if err := s.landed(ctx); err != nil {
-		return takes, fmt.Errorf("signin: the address is saved, and the app does not go by it yet: %w", err)
+		return takes, savedError{err}
 	}
 	return takes, nil
 }
+
+// savedError says to accessadmin that the address is saved, and why the app does not go by
+// it yet.
+type savedError struct{ err error }
+
+func (e savedError) Error() string {
+	return "signin: the address is saved, and the app does not go by it yet: " + e.err.Error()
+}
+func (e savedError) Unwrap() error { return e.err }
+func (savedError) Saved() bool     { return true }
 
 func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.Service, to Origin) (account.RulesImpact, error) {
 	if err := s.catchUp(ctx, tx); err != nil {

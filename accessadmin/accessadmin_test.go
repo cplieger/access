@@ -372,15 +372,25 @@ func TestAnotherAddress(t *testing.T) {
 	}
 }
 
+// savedError is what an app answers whose save is on the disk and not in force.
+type savedError struct{}
+
+func (savedError) Error() string { return "saved, and not in force yet" }
+func (savedError) Saved() bool   { return true }
+
 // TestAProxy is trusted before the address is saved, with what that means, and is taken
 // back while the accounts are not open too.
 func TestAProxy(t *testing.T) {
 	t.Parallel()
+	const name, late = "https://notes.example.org", "https://late.example.org"
 	var did []string
 	h := newHost(t, func(h *host) {
 		h.address = func(_ context.Context, to string) (account.RulesImpact, error) {
-			if did = append(did, to); to == "notes" {
+			switch did = append(did, to); to {
+			case "notes":
 				return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
+			case late:
+				return account.RulesImpact{Passkeys: 2}, fmt.Errorf("signin: %w", savedError{})
 			}
 			return account.RulesImpact{}, nil
 		}
@@ -394,7 +404,9 @@ func TestAProxy(t *testing.T) {
 			case "192.0.2.64":
 				return nil, errcode.FieldErrors{{Path: "trusted_proxies", Code: errcode.FieldRange}}
 			case "192.0.2.0/24":
-				return []errcode.Code{"reach_network_trusted"}, errors.New("reachapi: saved, and not in force yet")
+				return []errcode.Code{"reach_network_trusted"}, savedError{}
+			case "192.0.2.65":
+				return nil, errors.New("the disk is full")
 			case "172.20.0.0/24":
 				return []errcode.Code{"reach_network_trusted", "reach_gateway_trusted", "reach_something_new"}, nil
 			}
@@ -402,7 +414,6 @@ func TestAProxy(t *testing.T) {
 		}
 		h.reset = func(context.Context) error { did = append(did, "reset"); return nil }
 	})
-	const name = "https://notes.example.org"
 	for _, tc := range []struct {
 		args []string
 		code int
@@ -414,7 +425,9 @@ func TestAProxy(t *testing.T) {
 		{[]string{"set-address", name, "--proxy", "0.0.0.0/0"}, 1, []string{"0.0.0.0/0"}, []string{"(proxy_invalid)"}},
 		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"at the moment", "(addresses_unread)"}},
 		{[]string{"set-address", name, "--proxy", "192.0.2.64"}, 1, []string{"192.0.2.64"}, []string{"as many proxies", "(too_many_proxies)"}},
-		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"next start", "whole network", "(internal_error)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"it is saved", "start the app again. This is a whole network", "(not_in_force)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.65"}, 1, []string{"192.0.2.65"}, []string{"next start", "(internal_error)"}},
+		{[]string{"set-address", late, "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", late}, []string{"it is saved", "do not work any more: 2.", "trusts the proxy 172.20.0.5 now.", "(not_in_force)"}},
 		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"is none. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
 		{[]string{"reset-reach"}, 0, []string{"reset"}, []string{"trusts no proxy any more"}},
 	} {
