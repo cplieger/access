@@ -141,10 +141,10 @@ A temporary password asks for a recovery code its person still has, also while n
 
 ## The sign-in settings are on the new store
 
-`accesswire/signin` needs `sqlitestore` v1.0.0-dev.42, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
+`accesswire/signin` needs `sqlitestore` v1.0.0-dev.44, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
 
 1. **`Set.Conditions(ctx)`** is new. It has each section with a stored value that this version does not take. Add it to your status, and `settings.ConditionCodes()` to your list of codes ([The settings of the sign-in](signin-settings.md)).
-2. **When `accesswire.Conditions` answers an error,** give `health.LastKnown` the names of `accesswire.ConditionCodes()` as unknown, so that each stays as it was.
+2. **When one of the two calls answers an error,** nobody can tell now. Give `health.LastKnown` the names of its codes as unknown, those of `settings.ConditionCodes()` for `Set.Conditions` and those of `accesswire.ConditionCodes()` for `accesswire.Conditions`, so that each stays as it was.
 
 ## A page keeps the account it was made for
 
@@ -163,7 +163,7 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 
 ## An app whose key file is gone makes no new one by itself
 
-1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.41, whose `Set.CheckKey` counts what is sealed. While something is, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
+1. **Ask before you make a key:** `accessdb` needs `sqlitestore` v1.0.0-dev.44, whose `Set.CheckKey` counts what is sealed. While something is, start without the file, with `Away: true` in `account.TOTPConfig` in place of its sealer ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
 2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file. An app that skipped a second factor it requires while its key file was missing takes that out: with the new key, `reset-second-factor` lets them set up another app.
 
 ## A stored authenticator app is asked for without its key too

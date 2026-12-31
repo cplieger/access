@@ -592,11 +592,17 @@ func TestAnAddressInPlaceOfNone(t *testing.T) {
 	if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); got.body["invalid"] != nil {
 		t.Errorf("the page still hears %v", got.body["invalid"])
 	}
-	fresh := newWorld(t)
-	fresh.put(t, "address", broken)
-	fresh.setUpFrom(t, at(home))
-	if got := fresh.stored(t); got != home {
-		t.Errorf("after the first setup %q, want the name it was opened by", got)
+	for _, body := range []string{broken, `[]`, `null`, `{`} { // the last three are nothing that anybody can read
+		w.put(t, "address", body)
+		if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
+			t.Errorf("%s: from the server = %v, stored %q", body, err, w.stored(t))
+		}
+		fresh := newWorld(t)
+		fresh.put(t, "address", body)
+		fresh.setUpFrom(t, at(home))
+		if got := fresh.stored(t); got != home {
+			t.Errorf("%s: after the first setup %q, want the name it was opened by", body, got)
+		}
 	}
 }
 
