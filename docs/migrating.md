@@ -17,7 +17,7 @@ An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer 
 1. **Name `Callback` in `signin.Config`,** the path of your OIDC callback, and take your own settings for the login service, its retry loop and `oidc.NewProvider` out. `Rules.OIDC`, `Rules.OIDCAdmission` and `Rules.Provisioning` follow from the section now, and `signin.New` refuses them. `Config.Sealer` is needed. Give it the sealer that `oidc.Config.LastingKeys` had, or everybody who came through the login service signs in once more within a week. An app for one person sets `OnePerson` too.
 2. **Mount the four rows** `signin.provider.get`, `signin.provider.save`, `signin.provider.save.check` and `signin.provider.test`.
 3. **Tell your owner before the update:** first set the [SSO mode](identity.md#the-sso-mode) to `SSOAlongside` and sign in once with a password or a passkey of the app. With another mode the app does not start after the update. Then go back to the version before, set the mode, and update again. After the update they type the address, the client ID, the secret, the name, who gets in and what they may do once more, sign in through it, and set the mode again.
-4. **Append `set.Conditions()` to your status,** if you do not have it for the mail server already. It has `login_service_unreachable`.
+4. **Append `set.Conditions(ctx)` to your status,** if you do not have it for the mail server already. It has `login_service_unreachable`.
 5. **Give `account.Config.Breach` the client `set.Breach()`.** The section `factors` has the new switch `refuse_breached`, off at first, and `signin.New` refuses `Rules.Breach`. A switch of your own for leaked passwords goes. `Adapter` refuses an app that forgot the client.
 
 `authState` has the new field `oidc_unreachable`: the name of a login service that is set up and cannot be reached now. An app that builds its provider itself puts `oidc.Unreached(&cfg)` into `Rules.OIDC` in place of `oidc.Method(nil)` for it.
@@ -138,6 +138,13 @@ An app that sends no mail changes only what steps 2 and 4 to 7 name.
 A temporary password asks for a recovery code its person still has, also while nobody has to have a second factor. Whoever removes their authenticator app then loses the code with it.
 
 `address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
+
+## The sign-in settings are on the new store
+
+`accesswire/signin` needs `sqlitestore` v1.0.0-dev.42, `httpwire` v1.0.0-dev.139 and `storewire` v1.0.0-dev.31. Take the three together with it, and do the steps in their own docs/migrating.md for the sections of your own.
+
+1. **`Set.Conditions(ctx)`** is new. It has each section with a stored value that this version does not take. Add it to your status, and `settings.ConditionCodes()` to your list of codes ([The settings of the sign-in](signin-settings.md)).
+2. **When `accesswire.Conditions` answers an error,** give `health.LastKnown` the names of `accesswire.ConditionCodes()` as unknown, so that each stays as it was.
 
 ## A page keeps the account it was made for
 

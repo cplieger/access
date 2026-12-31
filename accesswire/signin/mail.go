@@ -209,7 +209,7 @@ func (s *Set) readMail(ctx context.Context, q sqlitestore.Queryer, next *state) 
 	if s.mail == nil {
 		return nil
 	}
-	v, err := s.mail.section.Get(ctx, q)
+	v, err := s.mail.section.Stored(ctx, q)
 	if err != nil {
 		return err
 	}

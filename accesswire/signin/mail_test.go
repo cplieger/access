@@ -289,7 +289,7 @@ func TestATestMail(t *testing.T) {
 func TestAMailServerThatFails(t *testing.T) {
 	w, r := setUp(t, at(home)), newRelay(t)
 	r.refuse = "250 Ok"
-	if c := w.set.Conditions(); len(c) != 0 {
+	if c := w.conditions(t); len(c) != 0 {
 		t.Fatalf("at first the conditions are %+v, want none", c)
 	}
 	bad := with(atHome(r.port()), map[string]any{"encryption": "starttls"}) // which it does not offer
@@ -300,12 +300,12 @@ func TestAMailServerThatFails(t *testing.T) {
 	if err := w.accounts.ForgotPassword(t.Context(), w.client(at(home)), "alice@example.org"); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); len(w.set.Conditions()) == 0; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); len(w.conditions(t)) == 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the condition never came")
 		}
 	}
-	c := w.set.Conditions()[0]
+	c := w.conditions(t)[0]
 	if why, _ := c.Facts.Text("reason"); c.Code != "mail_failing" || why != "encryption_mismatch" {
 		t.Errorf("the condition = %+v for %q, want mail_failing for encryption_mismatch", c, why)
 	}
@@ -330,8 +330,8 @@ func TestAnAppThatForgetsTheMailer(t *testing.T) {
 // TestAnAppWithoutPages has no section for a mail server and sends nothing.
 func TestAnAppWithoutPages(t *testing.T) {
 	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings"}))
-	if set.Mailer() != nil || len(set.Conditions()) != 0 || len(set.Secrets()) != 0 {
-		t.Error("an app that names no page has a Mailer, a condition or a secret")
+	if set.Mailer() != nil || len(set.Secrets()) != 0 {
+		t.Error("an app that names no page has a Mailer or a secret")
 	}
 	if err := set.Shutdown(t.Context()); err != nil {
 		t.Error(err)

@@ -75,7 +75,9 @@ func ConditionCodes() health.Codes {
 }
 
 // Conditions are what an admin has to know about the app's sign-in now, to be read
-// each time the app builds its status. It writes nothing.
+// each time the app builds its status. It writes nothing. An error says that nobody can
+// tell now: give health.LastKnown the names of [ConditionCodes] as unknown then, so that
+// each stays as it was, and go on with the app's other conditions.
 func Conditions(ctx context.Context, accounts *account.Service) ([]health.Condition, error) {
 	out := []health.Condition{}
 	silence, err := accounts.ProviderSilence(ctx, silentShown)
