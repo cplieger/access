@@ -143,7 +143,7 @@ func (lockedAccount) PasswordLogin(context.Context, account.Client, account.Cred
 	return account.LoginResult{}, errLocked
 }
 
-func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, access.Secret) (account.Issued, error) {
+func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, access.Secret, string) (account.Issued, error) {
 	return account.Issued{}, errLocked
 }
 

@@ -647,6 +647,9 @@
         },
         {
           "name": "second_factor_held"
+        },
+        {
+          "name": "step_up_with_code"
         }
       ]
     },
@@ -1067,6 +1070,10 @@
   "PasswordRequest": [
     {
       "name": "password"
+    },
+    {
+      "name": "code",
+      "optional": true
     }
   ],
   "PendingAttemptRequest": [

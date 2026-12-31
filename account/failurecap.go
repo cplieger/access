@@ -152,6 +152,8 @@ type passwordAttempt struct {
 	// signIn marks a password sign-in's step 1, which compares a live
 	// temporary password before PasswordHash; no other check reads the record.
 	signIn, liveTemp, viaTemporary bool
+	// stood marks a password whose own effects are committed already (resetVerified).
+	stood bool
 }
 
 // newAttempt names res's record for the user whose ID is userID, as
@@ -555,8 +557,8 @@ func (s *Service) signInActor(u *access.User, sess *access.Session) (time.Time, 
 // commitVerified is the head of every verified password's success Update:
 // it goes on only while a's user is still stored, enabled and holding the
 // verified hash (else ErrInvalidCredentials, writing nothing), writes the
-// rehash, and runs resetFailures on a's record. It returns the user as
-// stored and resetFailures' answer.
+// rehash, and runs resetFailures on a's record, both unless resetVerified has. It
+// returns the user as stored and resetFailures' answer.
 func commitVerified(ctx context.Context, tx Tx, a *passwordAttempt) (*access.User, bool, error) {
 	u, found, err := tx.UserByID(ctx, a.user.ID)
 	switch {
@@ -564,6 +566,8 @@ func commitVerified(ctx context.Context, tx Tx, a *passwordAttempt) (*access.Use
 		return nil, false, err
 	case !found || !u.Enabled || !u.PasswordHash.Equal(a.verified):
 		return nil, false, refuse(ErrInvalidCredentials)
+	case a.stood:
+		return u, false, nil
 	}
 	if !a.rehash.IsZero() {
 		u.PasswordHash = a.rehash

@@ -20,6 +20,14 @@ A temporary password asks for a recovery code its person still has, also while n
 
 `address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
 
+## The password and a code confirm somebody in full
+
+Whoever has a password and an authenticator app, and neither a passkey nor single sign-on, had no way to a recent full sign-in but to sign out and in again.
+
+1. **Offer it on your page:** `withStepUp` has `password_and_code` among what it offers. Ask for both in one form. It calls your `password` and then your `code`.
+2. **`Service.StepUpPassword` takes one more value,** a code of the authenticator app. Pass `""` for the password alone.
+3. **`methods.step_up_with_code`** is new in `me()`, and `code` in the body of `authStepUpPassword`.
+
 ## An app of one person has no calls about other people
 
 For an app whose `Policy` is `account.SingleOwnerPolicy{}`, or one of its own that admits one account.

@@ -99,6 +99,10 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 	if err != nil {
 		return Methods{}, err
 	}
+	withCode, err := admits(s.opensTOTPIn(ctx, tx, u, s.passwordStepUp(ctx, tx, r, c, u, true)))
+	if err != nil {
+		return Methods{}, err
+	}
 	m := Methods{
 		TOTP:              totpState,
 		PasskeyCount:      len(passkeys),
@@ -109,6 +113,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,
 		StepUp:            stepUp,
+		StepUpWithCode:    withCode,
 	}
 	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, method := range countedMethods {
@@ -132,23 +137,47 @@ func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client,
 		admit  func() error
 		method access.Method
 	}{
-		{method: access.MethodPassword, admit: func() error { return s.passwordStepUp(ctx, tx, r, c, u) }},
+		{method: access.MethodPassword, admit: func() error { return s.passwordStepUp(ctx, tx, r, c, u, false) }},
 		{method: access.MethodPasskey, admit: func() error { _, err := passkeyStepUp(ctx, tx, &r, u, pageOrigin(c)); return err }},
 		{method: access.MethodOIDC, admit: func() error { return oidcStepUp(&r, u) }},
-		{method: access.MethodTOTP, admit: func() error { return s.totpStepUp(ctx, tx, r, c, u) }},
+		{method: access.MethodTOTP, admit: func() error { return s.opensTOTPIn(ctx, tx, u, s.totpStepUp(ctx, tx, r, c, u)) }},
 	}
 	out := []access.Method{}
 	for _, a := range admissions {
-		err := a.admit()
-		if _, refused := errors.AsType[*refusal](err); refused {
-			continue
-		}
+		ok, err := admits(a.admit())
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, a.method)
+		if ok {
+			out = append(out, a.method)
+		}
 	}
 	return out, nil
+}
+
+// opensTOTPIn is admitted, the answer of a step-up by code for u, or, where that is nil, a
+// refused ErrSecondFactorUnavailable for a TOTP record that no sealer key opens: every
+// code of it meets that, so nobody is offered one.
+func (s *Service) opensTOTPIn(ctx context.Context, tx Tx, u *access.User, admitted error) error {
+	if admitted != nil {
+		return admitted
+	}
+	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
+	if err != nil || !found {
+		return err
+	}
+	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
+		return refuse(ErrSecondFactorUnavailable)
+	}
+	return nil
+}
+
+// admits reads err, an admission's answer: a refusal is false, and a store error itself.
+func admits(err error) (bool, error) {
+	if _, refused := errors.AsType[*refusal](err); refused {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // totpState is u's TOTP record as its own view reads it through tx.
