@@ -6,11 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The page's account goes to your transport as an option
 
-In v1.0.0-dev.95 and v1.0.0-dev.96 no write of the browser client left the page where `createFetch` of `@cplieger/reactive` 3.0.0-dev.17 or later was its transport: the client set the header `Account-Expect`, which `createFetch` sets itself and refuses from anybody else. The client hands over `expect` now.
+In v1.0.0-dev.95 and v1.0.0-dev.96 no write of the browser client left the page, once a `me()` or a sign-in had named the account, where `createFetch` of `@cplieger/reactive` 3.0.0-dev.17 or later was its transport: the client set the header `Account-Expect`, which `createFetch` sets itself and refuses from anybody else. The client hands over `expect` now.
 
 1. **Take this version of `@cplieger/access`** with `@cplieger/reactive` 3.0.0-dev.14 or later. Nothing else changes for you.
-2. **A transport of your own** reads `options.expect` and sends it: `headers["Account-Expect"] = JSON.stringify(options.expect)`. Without it a page writes for whoever signed in from another tab.
-3. **A call of your own through `client.request`** that named another account by the header names it by `expect`, without the outer quotes.
+2. **A transport of your own** reads `options.expect` and sends it: `if (options.expect !== undefined) headers["Account-Expect"] = JSON.stringify(options.expect)`. Without it a page writes for whoever signed in from another tab.
+3. **A call of your own through `client.request`** that named another account by the header names it by `expect`, without the quotes around it and the backslashes before a quote or a backslash in it.
 
 ## Settings for the address, for what people need to sign in, and for how long they stay
 
