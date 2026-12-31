@@ -98,11 +98,11 @@ func TestOneNameTakesOnePlace(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				p := newPW(t, pwOptions{budget: budget, wait: time.Millisecond, options: options{store: fs, hooks: account.Hooks{BeforeVerify: func(context.Context) {
+				p := newPW(t, pwOptions{budget: budget, wait: time.Millisecond, store: fs, hooks: account.Hooks{BeforeVerify: func(context.Context) {
 					if first.CompareAndSwap(false, true) {
 						<-goOn
 					}
-				}}}})
+				}}})
 				for _, has := range []string{"alice@home", "bob@home"} {
 					passwordUser(t, p.mem, p.hasher, has, goodPassword)
 				}
