@@ -657,8 +657,7 @@ type MeResponse struct {
 	Methods     MethodsView        `json:"methods"`
 	User        AccountView        `json:"user"`
 	CanLinkOIDC bool               `json:"can_link_oidc"`
-	// SSOOnly is account.Me.SSOOnly: the stored SSO mode keeps this user's
-	// local methods dormant.
+	// SSOOnly is account.Me.SSOOnly: single sign-on is this user's only way in.
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
 	SingleUser bool `json:"single_user"`

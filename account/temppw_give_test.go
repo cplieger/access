@@ -111,8 +111,11 @@ func TestGiveTemporaryPassword(t *testing.T) {
 				t.Fatalf("UpdateUser: %v", err)
 			}
 		}},
-		"somebody_of_single_sign_on": {want: account.ErrSSOLinked, adapt: func(t *testing.T, f *sfFixture, who people) {
+		"somebody_the_mode_sends_to_the_provider": {want: account.ErrSSOLinked, adapt: func(t *testing.T, f *sfFixture, who people) {
 			linkIdentity(t, f.mem, who.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+			if err := f.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
+				t.Fatalf("SetSSOMode: %v", err)
+			}
 		}},
 		"a_dormant_password": {want: account.ErrSSOOnly, adapt: func(t *testing.T, f *sfFixture, _ people) {
 			if err := f.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {

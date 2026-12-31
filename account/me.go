@@ -8,8 +8,8 @@ import (
 )
 
 // Me returns p's own view from c: the user as stored, its sign-in methods
-// with their failure-cap locks and the step-up methods c may use, whether the
-// SSO mode keeps them dormant, and p's session with the deadlines p was
+// with their failure-cap locks and the step-up methods c may use, whether
+// single sign-on is the only one (Me.SSOOnly), and p's session with the deadlines p was
 // verified under. A plain c or p is access.ErrHTTPSRequired, any but a full
 // session ErrSessionRequired; a user deleted since p was verified is
 // ErrSessionGone. It writes nothing.
@@ -44,14 +44,18 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 	if err != nil {
 		return Me{}, err
 	}
-	dormant := mode.dormantFor(u)
-	m.PasskeysAvailable = m.PasskeysAvailable && !dormant
+	managed, err := managedIn(ctx, tx, u)
+	if err != nil {
+		return Me{}, err
+	}
+	ssoOnly := managed || mode.dormantFor(u)
+	m.PasskeysAvailable = m.PasskeysAvailable && !ssoOnly
 	return Me{
 		User:        u,
 		Methods:     m,
 		CanLinkOIDC: m.OIDCAvailable && !m.OIDCLinked,
 		SingleUser:  s.singleUser,
-		SSOOnly:     dormant,
+		SSOOnly:     ssoOnly,
 		Current: CurrentSession{
 			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime, StepUpTime: p.StepUpTime,
 			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, TrustedDevice: p.TrustedDevice,

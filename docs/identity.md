@@ -137,6 +137,17 @@ Use a claim the provider asserts, such as a group, never a profile field the use
 
 An invite accepted by SSO creates the account the invite names, with the invite's rights, and needs no provisioning, since the invite is the admin's consent. Under `SyncRights` those rights hold until the first sync.
 
+### Accounts managed at the provider
+
+An account that came through the provider, by provisioning or by an invite accepted there, has no password and no passkey of the app. It is managed at the provider alone:
+
+- **Its person adds neither.** `SetPassword` and `PasskeyRegisterBegin` answer `ErrSSOOnly` (`auth_sso_only`), an authenticator app needs a password first, and `sso_only` of `authMe` is true. So leave these parts out of the account page then. Once they are switched off at the provider, no password and no passkey of the app goes on working. Their sessions and API keys do: disable the account too ([Offboarding](#offboarding-and-deletion)).
+- **An account that had a password or a passkey before it was linked stays a local one** beside the link, and its person goes on managing both. When they remove the last of them, it is managed at the provider from then on.
+- **An admin's button gives them no password** while the app has a provider: `GiveTemporaryPassword` answers `ErrSSOLinked` (`auth_sso_only`). Whoever has forgotten something gets help at the provider. The command `temporary-password` on the server opens such an account ([Commands on the server](server-commands.md)). The person then sets a password or a passkey and keeps the link, and switching them off at the provider no longer keeps them out.
+- **When the provider goes,** nobody who was managed there has a way in. Once it is out of your app, an admin gives each of them a temporary password. `LockedOut` of `Service.RulesImpact` counts them before.
+
+An owner is never managed: they keep a password ([Break-glass sign-in](#break-glass-sign-in)). To make somebody an owner who is, give them a temporary password on the server first.
+
 ## Invites
 
 An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Rights}, ttl)` (`authAdminInvite`, body `{"username", "rights", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
@@ -174,4 +185,4 @@ Owners sign in locally while the provider is down, and `Service.MethodReadiness`
 
 ## Turning single sign-on off
 
-Before you remove the provider from your app, apply `SSOAlongside` as an owner. `Service.CheckRules` refuses rules without a provider otherwise, and `account.New` refuses to start on a stored mode other than `SSOAlongside` while `Rules.OIDC` is unset. Its error names the repair: wire the provider again and apply `SSOAlongside`, or set the stored mode to `SSOAlongside` with the app stopped.
+Before you remove the provider from your app, apply `SSOAlongside` as an owner. Whoever is [managed there](#accounts-managed-at-the-provider) has no way in afterwards, until an admin gives them a temporary password. `Service.CheckRules` refuses rules without a provider otherwise, and `account.New` refuses to start on a stored mode other than `SSOAlongside` while `Rules.OIDC` is unset. Its error names the repair: wire the provider again and apply `SSOAlongside`, or set the stored mode to `SSOAlongside` with the app stopped.
