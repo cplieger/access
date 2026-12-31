@@ -163,7 +163,10 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
-		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodOIDC, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.add(Event{
+			Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodOIDC, SessionIDs: []string{rot.session.ID}, Actor: actor,
+			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+		})
 		return nil
 	})
 	if err != nil {

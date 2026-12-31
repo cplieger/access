@@ -47,7 +47,7 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 
 // beginOIDC begins req at set, naming the claims rules read, so the provider
 // is asked for them.
-func (s *Service) beginOIDC(rules *Rules, set wiring.OIDCOps, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: req is built at each call
+func (s *Service) beginOIDC(rules *Rules, set wiring.OIDCOps, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) {
 	req.Claims = pendingClaimNames(rules)
 	return set.Begin(w, r, s.authn.Cookie(), req)
 }
@@ -231,7 +231,7 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 
 // warnMissingClaims logs, at most once a warnlimit.Interval, the claims that
 // decide who may sign in, or as what, and that the provider did not state.
-func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
+func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) {
 	var missing []string
 	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.claim()} {
 		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {

@@ -134,7 +134,7 @@ func (d direct) SettleSession(ctx context.Context, tokenHash, renewal access.Has
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SettleSession(ctx, tokenHash, renewal, until) })
 }
 
-func (d direct) RotateSession(ctx context.Context, rot account.Rotation) error { //nolint:gocritic // hugeParam: account.SessionStore's signature
+func (d direct) RotateSession(ctx context.Context, rot account.Rotation) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.RotateSession(ctx, rot) })
 }
 
@@ -254,7 +254,7 @@ func (d direct) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, use acce
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateAPIKeyUse(ctx, ref, use) })
 }
 
-func (d direct) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
+func (d direct) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateOneTimeToken(ctx, tok) })
 }
 
@@ -344,7 +344,7 @@ func (d direct) AuthFailure(ctx context.Context, ref account.FailureRef) (accoun
 	return call2(ctx, d.s.View, func(tx account.Tx) (account.FailureCount, bool, error) { return tx.AuthFailure(ctx, ref) })
 }
 
-func (d direct) PutAuthFailure(ctx context.Context, f account.FailureCount) error { //nolint:gocritic // hugeParam: account.FailureStore's signature
+func (d direct) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.PutAuthFailure(ctx, f) })
 }
 

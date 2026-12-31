@@ -71,6 +71,17 @@ describe("belowUser and belowKey", () => {
     expect(drawn(belowKey(left, [], 9))).toBe("u3?(u4)");
   });
 
+  it("say what somebody who is gone was called when they invited others", () => {
+    const names = (nodes: readonly TreeNode[]): (string | undefined)[] =>
+      nodes.flatMap((n) => [n.name, ...names(n.below)]);
+    const way = [
+      { user: 2, name: "sam@home" },
+      { key: 7, name: "backup script" },
+    ];
+    const lou = user(4, { made_by: [...way, { user: 3, name: "kim@home" }] });
+    expect(names(belowUser([lou], [], 2))).toEqual(["backup script", "kim@home", undefined]);
+  });
+
   it("say who cannot be ticked, by who asks", () => {
     const locks = (nodes: readonly TreeNode[]): (string | undefined)[] =>
       nodes.flatMap((n) => [n.locked, ...locks(n.below)]);

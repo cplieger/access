@@ -70,13 +70,24 @@ func requireCurrentSecret(op Operation, key *access.Key, p access.Principal) err
 }
 
 // wayOf is the User.MadeBy of somebody u makes or invites, by key when it is
-// not nil: u's own way, u, and the key's LineageIDs.
-func wayOf(u *access.User, key *access.Key) []access.Maker {
-	way := append(slices.Clone(u.MadeBy), access.Maker{UserID: u.ID})
-	if key != nil {
-		for _, id := range key.LineageIDs {
-			way = append(way, access.Maker{KeyID: id})
-		}
+// not nil: u's own way, u, and the key's LineageIDs, each with its name as tx has it.
+func wayOf(ctx context.Context, tx Tx, u *access.User, key *access.Key) ([]access.Maker, error) {
+	way := append(slices.Clone(u.MadeBy), access.Maker{UserID: u.ID, Name: u.Username})
+	if key == nil {
+		return way, nil
 	}
-	return way
+	for _, id := range key.LineageIDs {
+		k := key
+		if id != key.ID {
+			above, found, err := tx.APIKeyByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if k = above; !found {
+				k = &access.Key{}
+			}
+		}
+		way = append(way, access.Maker{KeyID: id, Name: k.Label})
+	}
+	return way, nil
 }

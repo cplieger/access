@@ -366,7 +366,10 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		acc.spent = err == nil
 		return err
 	}
-	acc.user.Username, acc.user.Rights, acc.user.MadeBy = tok.Username, tok.Rights, wayOf(giver, acc.issuer)
+	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
+	if acc.user.MadeBy, err = wayOf(ctx, tx, giver, acc.issuer); err != nil {
+		return err
+	}
 	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)

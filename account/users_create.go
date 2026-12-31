@@ -86,7 +86,9 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules
 		return refuse(polErr)
 	}
 	if maker, person := ua.actor.user(); person {
-		user.MadeBy = wayOf(maker, ua.key)
+		if user.MadeBy, err = wayOf(ctx, tx, maker, ua.key); err != nil {
+			return err
+		}
 	}
 	return refusedBy(tx.CreateUser(ctx, user), ErrUsernameTaken)
 }

@@ -507,12 +507,20 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   waiting_approval: req(bool),
 });
 
-/** One step of made_by, by its number: a user, or a key of the user in the step before it. */
+/**
+ * One step of made_by, by its number: a user, or a key of the user in the step before it. name is
+ * the username or the key's label when the account was made, for a step that is gone since.
+ */
 export interface MakerView {
   readonly user?: number;
   readonly key?: number;
+  readonly name?: string;
 }
-export const parseMakerView: Validator<MakerView> = object({ user: opt(id), key: opt(id) });
+export const parseMakerView: Validator<MakerView> = object({
+  user: opt(id),
+  key: opt(id),
+  name: opt(str),
+});
 
 /** What to delete, all of it or nothing: users, and keys with every key below them. */
 export interface DeleteRequest {
@@ -1457,6 +1465,12 @@ export interface LogEntryView {
   readonly actor: LogActorView;
   readonly ip?: string;
   readonly session_ids?: readonly string[];
+  /**
+   * The browser of a signed_in, stepped_up or browser_forgotten entry, as in BrowserView. new_browser
+   * is true where the account did not know it before.
+   */
+  readonly browser_id?: string;
+  readonly new_browser?: boolean;
   readonly key_id?: number;
   readonly passkey_id?: number;
   /** An sso_mode_changed entry's new and old mode. */
@@ -1480,6 +1494,8 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   actor: req(parseLogActorView),
   ip: opt(str),
   session_ids: opt(strings),
+  browser_id: opt(str),
+  new_browser: opt(bool),
   key_id: opt(id),
   passkey_id: opt(id),
   sso_mode: opt(ssoMode),
@@ -1543,6 +1559,9 @@ export interface ActivityEntryView {
   readonly added?: readonly string[];
   readonly removed?: readonly string[];
   readonly session_ids?: readonly string[];
+  /** As in LogEntryView. */
+  readonly browser_id?: string;
+  readonly new_browser?: boolean;
   readonly key_id?: number;
   readonly passkey_id?: number;
 }
@@ -1562,6 +1581,8 @@ export const parseActivityEntryView: Validator<ActivityEntryView> = object({
   added: opt(strings),
   removed: opt(strings),
   session_ids: opt(strings),
+  browser_id: opt(str),
+  new_browser: opt(bool),
   key_id: opt(id),
   passkey_id: opt(id),
 });
