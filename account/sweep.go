@@ -206,7 +206,7 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 			return deleted
 		}
 		deleted += len(refs)
-		s.committed(unloggedEntries(sessionsExpired(refs, now), netip.Addr{}), nil)
+		s.committed(s.unloggedEntries(ctx, sessionsExpired(refs, now), netip.Addr{}), nil)
 		if len(refs) < MaxSweepBatch {
 			return deleted
 		}

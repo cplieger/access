@@ -8,8 +8,8 @@ You wire nothing. The lines go to the `Logger` of each `Config`, or to `slog.Def
 
 | Field | What it holds |
 | --- | --- |
-| `user_id` | The account the line is about |
-| `by_user_id`, `by_api_key_id` | Who made the change, where that is somebody else, and the API key they used |
+| `user_id`, `username` | The account the line is about, by its number and its name. The lines about faults, whose names begin with `access.`, have the number alone, but for those of the commands on the server |
+| `by_user_id`, `by_username`, `by_api_key_id` | Who made the change, where that is somebody else, and the API key they used |
 | `channel` | The way a command on the server came in |
 | `api_key_id`, `session_id` | The API key or the session the line is about |
 | `client_ip` | The visitor's address, as your `ClientAddr` answers it |
@@ -22,7 +22,7 @@ You wire nothing. The lines go to the `Logger` of each `Config`, or to `slog.Def
 | `error` | The text of an error that access wrote itself |
 | `detail` | A sentence for whoever reads the line, where the name does not say it |
 
-No line holds a password, a token, a name or what a browser says of itself. A name that somebody typed and that belongs to nobody stands nowhere either, since it can be a password in the wrong field.
+No line holds a password, a token or what a browser says of itself. A name that somebody typed and that belongs to nobody stands nowhere either, since it can be a password in the wrong field.
 
 ## Sign-ins
 
