@@ -415,6 +415,7 @@ func TestATestOfTheLoginService(t *testing.T) {
 	gone := nobody.URL
 	empty := httptest.NewServer(http.NotFoundHandler())
 	nobody.Close()
+	away := accesstest.NewIdP(t, accesstest.IdPOptions{TokenEndpoint: gone + "/token"})
 	t.Cleanup(empty.Close)
 	for name, tc := range map[string]struct {
 		issuer, secret, certificate string
@@ -424,6 +425,7 @@ func TestATestOfTheLoginService(t *testing.T) {
 		"right":                {plain.Issuer(), accesstest.DefaultIdPClientSecret, "", "works", signin.ProviderFinds{Groups: true, LastingKey: true}},
 		"another_secret":       {plain.Issuer(), "wrong", "", "client_refused", signin.ProviderFinds{Groups: true, LastingKey: true}},
 		"nothing_there":        {gone, "x", "", "unreachable", signin.ProviderFinds{}},
+		"no_place_for_codes":   {away.Issuer(), "x", "", "unreachable", signin.ProviderFinds{}},
 		"another_page":         {empty.URL, "x", "", "wrong_address", signin.ProviderFinds{}},
 		"a_slash_too_much":     {plain.Issuer() + "/", "x", "", "wrong_address", signin.ProviderFinds{}},
 		"an_unknown_authority": {own.Issuer(), accesstest.DefaultIdPClientSecret, "", "certificate", signin.ProviderFinds{}},
@@ -451,7 +453,7 @@ func TestATestOfTheLoginService(t *testing.T) {
 	if got := w.testProvider(t, "owner", with(authentik(plain.Issuer()), map[string]any{"name": "", "enabled": false}), "x"); got.code != http.StatusBadRequest || got.says() != "value.name=required" {
 		t.Errorf("a test without a name = %d %s", got.code, got.says())
 	}
-	for range 3 {
+	for range 2 {
 		w.testProvider(t, "owner", authentik(gone), "x")
 	}
 	if got := w.testProvider(t, "owner", authentik(gone), "x"); got.code != http.StatusTooManyRequests {
