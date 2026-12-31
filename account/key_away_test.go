@@ -70,6 +70,14 @@ func TestAKeyThatIsAway(t *testing.T) {
 			}
 		}
 	})
+	t.Run("an_owner_cannot_ask_it_of_everybody_with_one_that_no_code_passes", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := away(t, account.Rules{})
+		pr := f.sessionPrincipal(t, alice, f.now())
+		if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, pr); !errors.Is(err, account.ErrEnableWithoutSecondFactor) {
+			t.Errorf("CheckSecondFactorReady = %v, want ErrEnableWithoutSecondFactor", err)
+		}
+	})
 	t.Run("with_a_second_factor_for_everybody_a_passkey_is_left", func(t *testing.T) {
 		t.Parallel()
 		f, _, _ := away(t, account.Rules{RequireSecondFactor: true})
@@ -101,6 +109,15 @@ func TestAKeyThatIsAway(t *testing.T) {
 		}
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
 			t.Errorf("SetTemporaryPassword with a reset = %v, want it given", err)
+		}
+	})
+	t.Run("nor_does_one_from_before_count_as_a_way_in", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := away(t, account.Rules{})
+		issueTemp(t, f, account.OutOfBand("cli"), alice)
+		f.set(ruled(noPasskeys))
+		if avail, err := f.svc.UsableMethods(t.Context(), f.mem, alice.ID, *f.rules.Load()); err != nil || avail.HasPassword {
+			t.Errorf("UsableMethods = %+v, %v; want no password that signs in", avail, err)
 		}
 	})
 	t.Run("a_temporary_password_is_not_spent_where_no_passkey_works", func(t *testing.T) {

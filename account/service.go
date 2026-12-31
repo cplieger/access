@@ -568,10 +568,10 @@ func (s *Service) checkWiring(r Rules) error {
 // owner turns TOTP off (Rules.DisableTOTP). Every reader of one asks it. A record
 // counts in an app that names no key too: "it cannot be checked" is no "there is
 // none", and an app that forgot Config.TOTP would let its person in by the password.
-func (s *Service) totpOn(r opRules) bool { return !r.DisableTOTP }
+func totpOn(r opRules) bool { return !r.DisableTOTP }
 
 // totpNew reports whether somebody can set up an authenticator app under r.
-func (s *Service) totpNew(r opRules) bool { return s.totpOn(r) && !s.totp.Away }
+func (s *Service) totpNew(r opRules) bool { return totpOn(r) && !s.totp.Away }
 
 // canEnrol reports whether u can set up a second factor on some page under r.
 func (s *Service) canEnrol(ctx context.Context, tx Tx, r opRules, u *access.User) bool {

@@ -257,7 +257,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 	switch {
 	case err != nil:
 		return LoginResult{}, err
-	case !s.totpOn(r):
+	case !totpOn(r):
 		return LoginResult{}, ErrTOTPDisabled
 	case !awaits(&entry, found, NextSecondFactor, access.MethodTOTP):
 		return LoginResult{}, access.ErrTokenInvalid

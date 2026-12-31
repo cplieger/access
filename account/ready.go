@@ -47,8 +47,10 @@ func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *acc
 	if err != nil || mode.dormantFor(u) {
 		return false, err
 	}
-	if held, totpErr := s.usableTOTP(ctx, tx, r, u); totpErr != nil || held {
-		return held, totpErr
+	if s.totpNew(r) { // else its codes are taken by nobody now
+		if held, totpErr := s.usableTOTP(ctx, tx, r, u); totpErr != nil || held {
+			return held, totpErr
+		}
 	}
 	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 	return n > 0, err

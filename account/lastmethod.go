@@ -157,7 +157,7 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, st methodState, u *a
 	}
 	r := opRules{Rules: st.rules}
 	app, code := false, false
-	if s.totpOn(r) && gone != access.MethodTOTP {
+	if totpOn(r) && gone != access.MethodTOTP {
 		if _, app, err = tx.TOTPByUserID(ctx, u.ID); err != nil {
 			return false, err
 		}
@@ -205,8 +205,12 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st methodSta
 	if len(settable(st.rules, u, canEnrol, passkeys)) == 0 {
 		return false, nil
 	}
+	left := []access.Method{gone.method}
+	if !canEnrol { // the sign-in does not list the recovery code then
+		left = append(left, access.MethodRecoveryCode)
+	}
 	// A passkey that would pass it signs in by itself.
-	return s.temporaryWalks(ctx, tx, opRules{Rules: st.rules}, u, []access.Method{gone.method})
+	return s.temporaryWalks(ctx, tx, opRules{Rules: st.rules}, u, left)
 }
 
 // availability is what u, as tx read it, holds and signs in with under st,

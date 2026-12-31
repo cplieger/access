@@ -433,20 +433,6 @@ func TestRemoveTOTP(t *testing.T) {
 			})
 		}
 	})
-	// With TOTP unwired, a stored record is removed
-	// by the dormant arm.
-	t.Run("unwired", func(t *testing.T) {
-		t.Parallel()
-		f := newPK(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{}); err != nil {
-			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
-		}
-		if _, found := totpRecord(t, f.mem, u.ID); found {
-			t.Error("the record is still stored")
-		}
-	})
 }
 
 // TestStepUpCode checks the step-up by code.

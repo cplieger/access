@@ -44,7 +44,7 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 
 ## A stored authenticator app is asked for without its key too
 
-1. **An empty `account.Config.TOTP` no longer reads a stored authenticator app as absent.** Whoever has one is asked for it, and a code answers `auth_second_factor_unavailable`. Until now such a person signed in with the password alone, also in an app that had only lost its key file.
+1. **An empty `account.Config.TOTP` no longer reads a stored authenticator app as absent.** Whoever has one is asked for it, and a code answers `auth_second_factor_unavailable`. Until now such a person signed in with the password alone, unless they had a passkey and the app required a second factor. That was so too in an app that had only lost its key file.
 2. **An app that takes authenticator apps out for good sets `Rules.DisableTOTP`.** Then a stored one counts as absent, as before.
 3. **`TOTPState.Usable`** (`totp.usable` of `me()`) is false too while the key is `Away`.
 
