@@ -174,6 +174,7 @@ code := sealed.RunRotateKey(ctx, sealed.RotateInput{
 - **It names what no key opens** by its user, such as `access/totp/7`. That person recovers with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
 - **It can stop and run again.** What is under the new key already is left alone.
 - **The old key goes later,** with `sealed.RetireKey` in the running app. `account.PendingCount` is the count of access for it.
+- **Leave no part out.** What a part without a hook has sealed no longer opens once the old key is gone. The settings of `sqlitestore` have no hook yet, so an app that keeps secrets there offers neither command until they do.
 
 The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/main/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
 
