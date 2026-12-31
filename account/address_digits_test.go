@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -244,6 +245,76 @@ func TestDigitsThatNeverCame(t *testing.T) {
 	}
 	if me, err := w.svc.Me(t.Context(), localClient, w.p); err != nil || me.AddressWaiting == nil {
 		t.Errorf("afterwards alice waits for %+v, %v; want the digits from before", me.AddressWaiting, err)
+	}
+}
+
+// TestDigitsThatRanOut: they work for ten minutes, also while nothing has swept them away.
+func TestDigitsThatRanOut(t *testing.T) {
+	t.Parallel()
+	w := newAddressWorld(t, linkRules())
+	code := w.begin(t, "alice@work.example")
+	w.pass(10 * time.Minute)
+	requireCode(t, "digits of ten minutes ago", w.finish(t, code), account.ReasonCodeExpired)
+}
+
+// TestNewDigitsDuringAFault: digits that come back after a fault of the store take no place
+// of newer ones.
+func TestNewDigitsDuringAFault(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{options: options{store: fs}})}
+	w.p = w.sessionPrincipal(t, w.alice, w.now())
+	old := w.begin(t, "alice@work.example")
+	w.pass(time.Minute)
+	newer := ""
+	fs.onUpdate(func(context.Context, int) {
+		fs.onUpdate(nil)
+		newer = w.begin(t, "alice@club.example")
+	})
+	fs.failCall("UpdateUser")
+	if err := w.finish(t, old); err == nil {
+		t.Fatal("with a failing store the address was changed")
+	}
+	if err := w.finish(t, newer); err != nil {
+		t.Fatalf("the newer digits = %v, want their address", err)
+	}
+	if u := storedUser(t, w.mem, w.alice.ID); u.Username != "alice@club.example" {
+		t.Errorf("alice is %s, want the address of the newer digits", u.Username)
+	}
+}
+
+// TestAConfirmedAddressAgain needs no digits, and sends none.
+func TestAConfirmedAddressAgain(t *testing.T) {
+	t.Parallel()
+	w := newAddressWorld(t, linkRules())
+	w.confirm(t, w.alice)
+	me, err := w.svc.BeginAddress(t.Context(), localClient, w.p, "alice@home")
+	if err != nil || me.AddressWaiting != nil || len(w.notes(t)) != 0 {
+		t.Errorf("BeginAddress = %+v, %v; want nothing sent and nothing waited for", me.AddressWaiting, err)
+	}
+}
+
+// TestDigitsAfterAFault: the digits work again when it was the store that failed.
+func TestDigitsAfterAFault(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	w := &addressWorld{linkWorld: newLinkWorldWith(t, linkRules(), pwOptions{options: options{store: fs}})}
+	w.p = w.sessionPrincipal(t, w.alice, w.now())
+	code := w.begin(t, "alice@work.example")
+	fs.failCall("UpdateUser")
+	if err := w.finish(t, code); err == nil {
+		t.Fatal("with a failing store the address was changed")
+	}
+	if err := w.finish(t, code); err != nil {
+		t.Fatalf("the same digits after that = %v, want the address changed", err)
+	}
+	w.pass(time.Second)
+	entries, err := w.mem.ListLog(t.Context(), account.LogRange{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(entries, func(e account.LogEntry) bool { return e.Event.Kind == account.EventUserRenamed }); i < 0 || entries[i].FormerName != "alice@home" {
+		t.Errorf("the log's entries = %+v, want user_renamed with the address from before", entries)
 	}
 }
 

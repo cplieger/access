@@ -70,8 +70,14 @@ type linkWorld struct {
 
 func newLinkWorld(t *testing.T, r account.Rules) *linkWorld {
 	t.Helper()
+	return newLinkWorldWith(t, r, pwOptions{})
+}
+
+func newLinkWorldWith(t *testing.T, r account.Rules, o pwOptions) *linkWorld {
+	t.Helper()
 	w := &linkWorld{post: &post{}}
-	w.sfFixture = newSF(t, r, pwOptions{edit: func(c *account.Config) { c.Mailer = w.post }})
+	o.edit = func(c *account.Config) { c.Mailer = w.post }
+	w.sfFixture = newSF(t, r, o)
 	t.Cleanup(func() { w.post.free(t) })
 	at := time.Now().Add(time.Second) // after what the helpers date by the real clock
 	w.at.Store(&at)
@@ -241,6 +247,12 @@ func TestALinkGivesOneNewPassword(t *testing.T) {
 			}
 			if evs := eventsOf(w.events, account.EventPasswordLinkUsed); len(evs) != 1 || evs[0].UserID != w.alice.ID {
 				t.Errorf("password_link_used = %+v, want one for alice", evs)
+			}
+			ended := map[bool]int{false: 1, true: 0}[keep]
+			for _, k := range []account.EventKind{account.EventInviteRevoked, account.EventKeyRevoked} {
+				if evs := eventsOf(w.events, k); len(evs) != ended {
+					t.Errorf("%s = %+v, want %d entries", k, evs, ended)
+				}
 			}
 			if _, err := w.login(t.Context(), clientAt(101), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("the old password afterwards = %v, want ErrInvalidCredentials", err)

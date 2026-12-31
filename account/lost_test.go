@@ -32,11 +32,13 @@ func (w *linkWorld) alices(t *testing.T) []access.PasskeyCredential {
 // end with it.
 func TestALostPhone(t *testing.T) {
 	t.Parallel()
+	linked := func(u *access.User) { u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"} }
 	for name, tc := range map[string]struct {
 		rules  account.Rules
 		edit   func(u *access.User)
 		byMail bool
 	}{
+		"linked_too":            {rules: linkRules(), edit: linked}, // their account is the provider's without a password
 		"by_mail":               {rules: linkRules(), byMail: true},
 		"without_mail":          {rules: account.Rules{HTTPSOrigin: testHTTPSOrigin}},
 		"address_not_confirmed": {rules: linkRules(), edit: func(u *access.User) { u.ConfirmedAt = time.Time{} }},
@@ -45,6 +47,7 @@ func TestALostPhone(t *testing.T) {
 			t.Parallel()
 			w := newLinkWorld(t, tc.rules)
 			sealTOTP(t, w.mem, w.sealer, w.alice)
+			lockMethod(t, w.sfFixture, "alice@home", access.MethodTOTP)
 			w.owned(t)
 			if tc.edit != nil {
 				w.change(t, w.alice, tc.edit)
@@ -56,6 +59,9 @@ func TestALostPhone(t *testing.T) {
 			w.requireLeft(t, "without the phone", 0, 0, 0, 0)
 			if _, found := totpRecord(t, w.mem, w.alice.ID); found {
 				t.Error("the authenticator app is still there")
+			}
+			if rec, found := failureOf(t, w.mem, w.svc, "alice@home", access.MethodTOTP); found {
+				t.Errorf("its lock is still there: %+v", rec)
 			}
 			if _, err := w.login(t.Context(), clientAt(70), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("the password of before = %v, want ErrInvalidCredentials", err)
@@ -73,6 +79,9 @@ func TestALostPhone(t *testing.T) {
 			}
 			if back.Mail != account.InviteMailWaiting || !back.Temporary.Password.IsZero() {
 				t.Fatalf("the way back = %+v, want a mail on its way and no password", back)
+			}
+			if evs := eventsOf(w.events, account.EventPasswordLinkSent); len(evs) != 1 || evs[0].UserID != w.alice.ID || evs[0].Actor.UserID != 1 {
+				t.Errorf("password_link_sent = %+v, want one by root", evs)
 			}
 			var link access.Secret
 			told := false
