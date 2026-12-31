@@ -288,8 +288,7 @@ func TestWokenSweepFailure(t *testing.T) {
 	if !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("attempt taking the last slot = %v, want ErrInvalidCredentials", err)
 	}
-	const failed = "account: failure-record sweep failed; once the untrusted allowance is spent, " +
-		"untrusted password sign-in is refused until a sweep commits; retrying next tick"
+	const failed = "access.sweep.failures_failed"
 	deadline := time.Now().Add(time.Minute)
 	for logged(p.logs, slog.LevelError, failed) == 0 {
 		if time.Now().After(deadline) {
@@ -307,9 +306,9 @@ func TestWokenSweepFailure(t *testing.T) {
 		level slog.Level
 		n     int
 	}{
-		{"account: untrusted allowance spent; failure-record sweep started", slog.LevelInfo, 1},
+		{"access.sweep.failures_started", slog.LevelInfo, 1},
 		{failed, slog.LevelError, 1},
-		{"account: failure-record sweep finished; untrusted allowance refilled", slog.LevelInfo, 0},
+		{"access.sweep.failures_finished", slog.LevelInfo, 0},
 	} {
 		if n := logged(p.logs, want.level, want.msg); n != want.n {
 			t.Errorf("%v %q logged %d times, want %d", want.level, want.msg, n, want.n)

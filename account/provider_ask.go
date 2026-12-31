@@ -284,7 +284,7 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	defer func() { s.asks.end(userID, out, now) }()
 	defer func() {
 		if v := recover(); v != nil { // from the app's store, Rules or clock
-			s.logger().ErrorContext(ctx, "account: a question to the single sign-on provider panicked and was ended; it is asked again at the next use", panicAttrs(v)...)
+			s.logger().ErrorContext(ctx, "access.oidc.question_panicked", append(panicAttrs(v), "detail", "it is asked again at the next use")...)
 		}
 	}()
 	now = s.now()
@@ -294,14 +294,14 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	case err == nil:
 		out = got
 	case ctx.Err() == nil:
-		s.askWarn.Log(s.logger(), "account: the store or the rules failed while the single sign-on provider was asked about somebody; it is asked again in five minutes", "user_id", userID, "err_class", errclass.Of(err))
+		s.askWarn.On(s.logger()).Warn("access.oidc.question_failed", "user_id", userID, "error_type", errclass.Of(err), "detail", "the store or the rules failed; it is asked again in five minutes")
 	}
 	switch {
 	case !out.asked:
 	case out.outcome == wiring.OIDCNoAnswer:
-		s.askWarn.Log(s.logger(), "account: the single sign-on provider gave no answer about somebody, who stays signed in; it is asked again in five minutes, for a week", "user_id", userID, "status", out.status, "code", out.code)
+		s.askWarn.On(s.logger()).Warn("access.oidc.question_unanswered", "user_id", userID, "status", out.status, "code", out.code, "detail", "the person stays signed in; it is asked again in five minutes, for a week")
 	case out.outcome == wiring.OIDCNotSetUp:
-		s.askWarn.Log(s.logger(), "account: the single sign-on provider does not let this app ask whether people are still there, so they sign in through it once a week; allow the app's entry there the grant refresh_token and the scope offline_access", "status", out.status, "code", out.code)
+		s.askWarn.On(s.logger()).Warn("access.oidc.question_not_allowed", "status", out.status, "code", out.code, "detail", "people sign in through the provider once a week; allow the app's entry there the grant refresh_token and the scope offline_access")
 	}
 }
 

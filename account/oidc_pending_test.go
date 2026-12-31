@@ -122,7 +122,7 @@ func TestPendingTooLarge(t *testing.T) {
 		rec := httptest.NewRecorder()
 		_, target, err := f.svc.OIDCFinish(t.Context(), localClient, cb.p, rec, cb.r, cb.query)
 		a := answer{err: err, cookie: pendingCookieOf(f.svc, rec), target: target, payload: -1, name: pendingCookieName(f.svc)}
-		recs := f.logs.Records("does not fit its cookie")
+		recs := f.logs.Records("access.oidc.pending_too_long")
 		if len(recs) > 1 || len(recs) == 1 && recs[0].Level != slog.LevelWarn {
 			t.Fatalf("logs %v, want at most one WARN", recs)
 		}

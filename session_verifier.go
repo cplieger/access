@@ -94,7 +94,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	if !IsPassive(ctx) && activityDue(sess, ts, now, v.cfg.ActivityThrottle) {
 		act := SessionActivity{At: now, IP: activityIP(ca.IP())}
 		if err := v.store.UpdateSessionActivity(ctx, hash, act); err != nil {
-			v.warn.Log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "err_class", errclass.Of(err))
+			v.warn.On(v.cfg.log()).Warn("access.session.touch_failed", "session_id", sess.ID, "error_type", errclass.Of(err))
 		} else {
 			sess.LastActivity = now
 		}
@@ -135,7 +135,7 @@ func (v *sessionVerifier) checkCookie(ctx context.Context, cookie string, sess *
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	case ended:
 		v.copied.add(sess.TokenHash)
-		v.cfg.log().WarnContext(ctx, "access: a session cookie from before its last change came back, so the session ended", "session_id", sess.ID, "user_id", sess.UserID)
+		v.cfg.log().WarnContext(ctx, "access.session.old_cookie", "session_id", sess.ID, "user_id", sess.UserID, "detail", "a cookie from before its last change came back, so the session ended")
 	case !v.copied.has(sess.TokenHash): // a confirmation took its place meanwhile
 		return failreason.Wrap(errSessionGone, failreason.SessionUnknown)
 	}
@@ -216,7 +216,7 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 		return nil, nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
 	if !found || user == nil || !user.Enabled {
-		v.cfg.log().Debug("access: session user missing or disabled", "session_id", sess.ID, "user_id", sess.UserID)
+		v.cfg.log().Debug("access.session.user_gone", "session_id", sess.ID, "user_id", sess.UserID)
 		return nil, nil, ts, failreason.Wrap(errSessionGone, failreason.AccountDisabled)
 	}
 	return sess, user, ts, nil
@@ -258,7 +258,7 @@ func (v *sessionVerifier) keepAlive(ctx context.Context, p *Principal, reason st
 	if err := v.store.UpdateSessionActivity(ctx, p.credential, SessionActivity{At: now, IP: activityIP(p.IP)}); err != nil {
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
-	v.cfg.log().DebugContext(ctx, "access: the app keeps a session alive", "session_id", sess.ID, "user_id", sess.UserID, "reason", reason)
+	v.cfg.log().DebugContext(ctx, "access.session.kept_alive", "session_id", sess.ID, "user_id", sess.UserID, "reason", reason)
 	return nil
 }
 

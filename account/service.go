@@ -415,7 +415,7 @@ func (s *Service) loadRulesIn(ctx context.Context, tx Tx) (opRules, error) {
 	r, err := s.checkedRules(ctx, tx)
 	if err != nil {
 		if errors.Is(err, ErrRulesInvalid) {
-			s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
+			s.logger().Error("access.rules.invalid", "error", err, "detail", "the operation was refused")
 		}
 		return opRules{}, err
 	}
@@ -502,7 +502,7 @@ func (s *Service) readRulesIn(ctx context.Context, tx Tx) (Rules, error) {
 	r, err := s.rulesFn(ctx, tx)
 	if err != nil {
 		if ok, n := s.rulesLog.Allow(); ok {
-			s.logger().Error("account: Config.Rules cannot be read; the operation is refused", "err_class", errclass.Of(err), "suppressed", n)
+			s.logger().Error("access.rules.unreadable", "error_type", errclass.Of(err), "suppressed", n, "detail", "the operation was refused")
 		}
 		return Rules{}, fmt.Errorf("account: Config.Rules: %w: %w", access.ErrAuthBackend, err)
 	}

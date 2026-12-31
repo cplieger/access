@@ -19,7 +19,7 @@ import (
 // connection string with its credentials, and a record's data.
 const foreignText = "postgres://access:hunter2@db.internal/auth row(alice,203.0.113.9)" // gitleaks:allow (test fixture)
 
-// driverError is a driver's error type, so a line's err_class tells the
+// driverError is a driver's error type, so a line's error_type tells the
 // store's error from the errors.New values account wraps it in.
 type driverError struct{ msg string }
 
@@ -174,7 +174,7 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 			fs.panicTokens.Store(true)
 			tick()
 			requireNoForeignText(t, f.logs)
-			requirePanicNamed(t, &logRecords(t, f.logs, slog.LevelError, "sweep pass panicked")[0], driverClass, "account.(*Service).sweep")
+			requirePanicNamed(t, &logRecords(t, f.logs, slog.LevelError, "access.sweep.panicked")[0], driverClass, "account.(*Service).sweep")
 			if err := f.svc.Shutdown(t.Context()); err != nil {
 				t.Errorf("Shutdown = %v, want nil", err)
 			}
@@ -189,7 +189,7 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		requireNoForeignText(t, p.logs)
-		requirePanicNamed(t, &logRecords(t, p.logs, slog.LevelError, "OnEvent panicked")[0], driverClass, "account.(*Service).deliver")
+		requirePanicNamed(t, &logRecords(t, p.logs, slog.LevelError, "access.hook.panicked")[0], driverClass, "account.(*Service).deliver")
 	})
 	for _, tc := range []struct {
 		name, field string

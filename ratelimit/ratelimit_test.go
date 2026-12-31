@@ -1193,7 +1193,7 @@ func (w *warnings) all() []warning {
 	return slices.Clone(w.got)
 }
 
-const evictionMsg = "evicted keys at their limit"
+const evictionMsg = "access.rate_limit.evicted"
 
 // evictAtLimit makes l's account dimension, at MaxEntries 1 and an Account
 // limit of 1, evict one window at its limit.
@@ -1612,7 +1612,7 @@ func TestAttemptOmitIP(t *testing.T) {
 
 // unknownWarnMsg is the shared-unknown-key WARN's message, matched by
 // substring.
-const unknownWarnMsg = "no client address"
+const unknownWarnMsg = "access.rate_limit.address_unknown"
 
 // go-chi/httprate's CanonicalizeIP warns that an unresolved client puts
 // every request in one bucket. Every Attempt or Request keyed on the shared
@@ -1654,8 +1654,8 @@ func TestLimiterWarnsUnknownBucket(t *testing.T) {
 		if len(recs) != 1 {
 			t.Fatalf("%d WARNs in the first minute, want 1", len(recs))
 		}
-		if r := recs[0]; r.Level != slog.LevelWarn || !strings.Contains(r.Message, "trust") {
-			t.Errorf("WARN %v %q, want a WARN naming the resolver's trusted proxies", r.Level, r.Message)
+		if r := recs[0]; r.Level != slog.LevelWarn || !strings.Contains(detailOf(r), "trust") {
+			t.Errorf("%v %q, want a WARN naming the resolver's trusted proxies", r.Level, detailOf(r))
 		}
 		if _, found := suppressed(recs[0]); found {
 			t.Error("the first WARN carries suppressed, want none")
@@ -1697,4 +1697,14 @@ func TestLimiterWarnsUnknownBucket(t *testing.T) {
 			t.Errorf("%d WARNs, want 0", got)
 		}
 	})
+}
+
+func detailOf(r slog.Record) (detail string) {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "detail" {
+			detail = a.Value.String()
+		}
+		return true
+	})
+	return detail
 }

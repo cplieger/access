@@ -82,12 +82,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.run(r.Context(), &req)
-	attrs := []any{"command", req.Verb, "peer_uid", uid}
+	attrs := []any{"command", listed(req.Verb), "peer_uid", uid}
 	if d.user != nil {
 		attrs = append(attrs, "user_id", d.user.ID)
 	}
 	if d.key != 0 {
-		attrs = append(attrs, "key_id", d.key)
+		attrs = append(attrs, "api_key_id", d.key)
 	}
 	if err == nil {
 		h.log().InfoContext(r.Context(), "access.admin.done", attrs...)
@@ -96,7 +96,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	code, say := h.words(&req, d.user, err)
 	if code == codeFailed || code == codeUnavailable {
-		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "err_class", errclass.Of(err))...)
+		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "error_type", errclass.Of(err))...)
 	} else {
 		h.log().InfoContext(r.Context(), "access.admin.refused", append(attrs, "code", code)...)
 	}

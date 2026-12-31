@@ -652,7 +652,7 @@ func TestPendingTooLarge(t *testing.T) {
 			if len(audits) != 1 || audits[0].Reason != "pending_too_large" {
 				t.Errorf("audits %+v, want one with Reason pending_too_large", audits)
 			}
-			if recs := e.logs.Records("does not fit its cookie"); len(recs) != 1 || recs[0].Level != slog.LevelWarn {
+			if recs := e.logs.Records("access.oidc.pending_too_long"); len(recs) != 1 || recs[0].Level != slog.LevelWarn {
 				t.Errorf("logs %v, want one WARN", recs)
 			}
 		})

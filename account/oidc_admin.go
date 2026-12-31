@@ -127,7 +127,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		res.Fail()
 		return err
 	case err != nil:
-		s.reportUnverifiable("account: a stored temporary password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous, or issue a new temporary password", v.userID, err)
+		s.reportUnverifiable("access.temporary_password.hash_unknown", v.userID, err)
 		res.Fail()
 		return ErrInvalidCredentials
 	case !ok:

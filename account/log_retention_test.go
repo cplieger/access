@@ -468,7 +468,7 @@ func TestSweepPrunesLogByAge(t *testing.T) {
 			fill(t, fs.mem, account.LogClassSession, 2, old)
 			fs.failCall("PruneLog")
 			tick()
-			if got := f.logs.CountMsg("security-log age prune failed"); got != 1 || warnings(f.logs) != 1 {
+			if got := f.logs.CountMsg("access.sweep.log_failed"); got != 1 || warnings(f.logs) != 1 {
 				t.Errorf("after the failing tick: %d log-prune WARN lines of %d WARN lines, want 1 of 1", got, warnings(f.logs))
 			}
 			if got := classSeqs(t, fs.mem, account.LogClassChange); !slices.Equal(got, stale) {

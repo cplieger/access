@@ -76,7 +76,7 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 		if got := asked(f); got != without {
 			t.Errorf("scope = %q, want %q: an unlisted scope can fail the request", got, without)
 		}
-		if warned := len(f.logs.Records("states no claim that a rule reads")); warned != 1 {
+		if warned := len(f.logs.Records("access.oidc.claim_missing")); warned != 1 {
 			t.Errorf("warnings of a claim the provider never sent = %d, want one for two sign-ins", warned)
 		}
 	})

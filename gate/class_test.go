@@ -196,7 +196,7 @@ func TestVerifierErrorLogs(t *testing.T) {
 		if a.status != http.StatusServiceUnavailable || a.code != access.CodeAccountsUnavailable {
 			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeAccountsUnavailable)
 		}
-		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "err_class=*errors.errorString") {
+		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "error_type=*errors.errorString") {
 			t.Errorf("logs = %q, want one ERROR naming the route and the error's class", logs)
 		}
 	})

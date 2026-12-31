@@ -35,13 +35,13 @@ func costlierHash(t *testing.T, text string) access.Hash {
 // log write never times that arm apart from a wrong secret's.
 func requireUnlistedRefusals(t *testing.T, f *pwFixture, n int) {
 	t.Helper()
-	got := logRecords(t, f.logs, slog.LevelError, "parameters the hasher does not run")
+	got := logRecords(t, f.logs, slog.LevelError, ".hash_unknown")
 	if len(got) != n {
 		t.Errorf("ERROR lines for a stored hash of unlisted parameters = %d, want %d", len(got), n)
 	}
 	for _, r := range got {
-		if !strings.Contains(r.Message, "HasherConfig.Previous") {
-			t.Errorf("ERROR %q names no fix, want it to name HasherConfig.Previous", r.Message)
+		if fix := attrsOf(&r)["detail"].String(); !strings.Contains(fix, "HasherConfig.Previous") {
+			t.Errorf("ERROR %q says %q, want it to name HasherConfig.Previous", r.Message, fix)
 		}
 	}
 }

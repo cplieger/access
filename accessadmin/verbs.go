@@ -39,8 +39,17 @@ var verbs = []Verb{
 func Verbs() []Verb { return slices.Clone(verbs) }
 
 // Has reports whether verb is one of them.
-func Has(verb string) bool {
-	return slices.ContainsFunc(verbs, func(v Verb) bool { return v.Name == verb })
+func Has(verb string) bool { return listed(verb) != "" }
+
+// listed is verb as the list of commands has it, empty for none, so that the log
+// names a command in our words and never in those of a request.
+func listed(verb string) string {
+	for i := range verbs {
+		if verbs[i].Name == verb {
+			return verbs[i].Name
+		}
+	}
+	return ""
 }
 
 // request is one command as it travels.

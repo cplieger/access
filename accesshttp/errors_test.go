@@ -200,10 +200,10 @@ func TestCodeFilter(t *testing.T) {
 		e.h.errors = func(w http.ResponseWriter, _ *http.Request, er access.Error) { got = er; w.WriteHeader(er.Status) }
 		s := &routeSpec{name: "testRoute", method: http.MethodPost, class: ClassPublic, serve: func(*Handler, *call) error { return err }}
 		d := &Descriptor{Name: "testRoute", Method: http.MethodPost, Path: "/test", Class: ClassPublic, Codes: codes}
-		before := e.logs.CountMsg("contract break")
+		before := e.logs.CountMsg("access.request.error_unknown")
 		rt := Route{Descriptor: *d, Handler: e.h.mount(s, d)}
 		do(rt, request(rt, ""))
-		logged = e.logs.CountMsg("contract break") - before
+		logged = e.logs.CountMsg("access.request.error_unknown") - before
 		return got
 	}
 	t.Run("unlisted_sentinel", func(t *testing.T) {
@@ -241,14 +241,14 @@ func TestSessionGoneCodes(t *testing.T) {
 					t.Errorf("operation answers auth_oidc_failed with session_gone: %v", a.listed)
 				}
 			}
-			errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
+			errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("access.request.error_unknown")
 			w := httptest.NewRecorder()
 			e.h.fail(&call{w: w, r: httptest.NewRequest(rt.Method, rt.Path, nil), spec: specNamed(t, name), desc: &rt.Descriptor}, fmt.Errorf("rotate: %w", account.ErrSessionGone))
 			errs := e.errs.all()[errsBefore:]
 			if len(errs) != 1 || errs[0].Code != access.CodeSessionExpired || errs[0].Status != http.StatusUnauthorized || errs[0].Reason != "session_gone" {
 				t.Errorf("errors %+v, want one 401 auth_session_expired session_gone", errs)
 			}
-			if n := e.logs.CountMsg("contract break") - breaksBefore; n != 0 {
+			if n := e.logs.CountMsg("access.request.error_unknown") - breaksBefore; n != 0 {
 				t.Errorf("%d contract-break logs, want none", n)
 			}
 		})
@@ -260,7 +260,7 @@ func TestSessionGoneCodes(t *testing.T) {
 		if !slices.Contains(rt.Codes, access.CodeSessionExpired) {
 			t.Errorf("Codes %v lack auth_session_expired", rt.Codes)
 		}
-		errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
+		errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("access.request.error_unknown")
 		w := httptest.NewRecorder()
 		c := &call{w: w, r: httptest.NewRequest(rt.Method, rt.Path, nil), spec: specNamed(t, rt.Name), desc: &rt.Descriptor}
 		e.h.redirectFailure(c, fmt.Errorf("link: %w", account.ErrSessionGone), "/settings")
@@ -270,7 +270,7 @@ func TestSessionGoneCodes(t *testing.T) {
 		if n := len(e.errs.all()) - errsBefore; n != 0 {
 			t.Errorf("%d ErrorWriter calls, want none", n)
 		}
-		if n := e.logs.CountMsg("contract break") - breaksBefore; n != 0 {
+		if n := e.logs.CountMsg("access.request.error_unknown") - breaksBefore; n != 0 {
 			t.Errorf("%d contract-break logs, want none", n)
 		}
 	})
@@ -311,8 +311,14 @@ func TestClientGoneIsNotContractBreak(t *testing.T) {
 			if w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeAccountsUnavailable {
 				t.Errorf("status %d errors %+v, want 503 accounts_unavailable", w.Code, errs)
 			}
-			if n := e.logs.CountMsg("contract break"); n != tc.breaks {
+			if n := e.logs.CountMsg("access.request.error_unknown"); n != tc.breaks {
 				t.Errorf("%d contract-break logs, want %d", n, tc.breaks)
+			}
+			if lines, events := e.logs.CountMsg("auth.request.refused"), len(e.audits.all()); lines != tc.breaks || events != tc.breaks {
+				t.Errorf("%d lines and %d events of a refusal, want %d: who has gone is refused nothing", lines, events, tc.breaks)
+			}
+			if n := e.logs.CountMsg("auth.request.abandoned"); n != 1-tc.breaks {
+				t.Errorf("%d lines of a visitor who has gone, want %d: the try may count, so its address is kept", n, 1-tc.breaks)
 			}
 		})
 	}

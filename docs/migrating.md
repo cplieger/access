@@ -4,6 +4,84 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Every line in the log has a name
+
+access writes the lines about sign-ins, changes of accounts and refusals itself now, the same in every app ([The lines in your app's log](log-lines.md)).
+
+1. **Take out your own lines about them,** the ones you write from `account.Config.OnEvent` and from `Audit`, or each stands there twice. Keep both hooks for whatever else you do there. A visitor who goes away before the answer is no refusal any more: `Audit` does not hear of it, and the log has `auth.request.abandoned`.
+2. **Give each `Config` your `Logger`,** or leave it nil for `slog.Default()`. An app that logs from the level WARN on does not see the lines at INFO.
+3. **The older lines have names in place of sentences.** An alert, a dashboard, a test, or a program such as fail2ban or CrowdSec that locks an address out takes the new name, also in place of the lines of your own that you take out. Say so in your release notes. The sentence stands in the field `detail`, `err_class` is called `error_type`, `err` is `error` or `error_type`, and `key_id` is `api_key_id`, also in the log value of an `access.Principal`.
+
+| Before | Now |
+| --- | --- |
+| `access: Bearer value is not an API key` | `access.api_key.malformed` |
+| `access: API key not found` | `access.api_key.unknown` |
+| `access: API key expired` | `access.api_key.expired` |
+| `access: API key paused` | `access.api_key.paused` |
+| `access: API key previous secret retired` | `access.api_key.secret_retired` |
+| `access: API key resolved to missing or disabled user` | `access.api_key.user_gone` |
+| `access: API key touch failed` | `access.api_key.touch_failed` |
+| `access: the session cookie keeps the default name; give it a name of this app's own, or ...` | `access.cookie.default_name` |
+| `access: authentication bypass hook installed; requests are bypassed only while it reports true` | `access.bypass.installed` |
+| `access: authentication bypass is active; matching requests are granted synthetic admin ...` | `access.bypass.active` |
+| `access: a request claims HTTPS but is not secure; if its peer is your TLS proxy, add it ...` | `access.proxy.untrusted` |
+| `access: a session cookie from before its last change came back, so the session ended` | `access.session.old_cookie` |
+| `access: session user missing or disabled` | `access.session.user_gone` |
+| `access: the app keeps a session alive` | `access.session.kept_alive` |
+| `access: session activity update failed` | `access.session.touch_failed` |
+| `accesshttp: hook refusal outside its codes` | `access.hook.code_unknown` |
+| `accesshttp: contract break` | `access.request.error_unknown` |
+| `accesshttp: the page for plain HTTP was not sent whole` | `access.request.page_cut_off` |
+| `accesswire: a call that holds its connection was refused` | `access.hold.unavailable` |
+| `accesswire: the recent sign-in check failed` | `access.recent_sign_in.failed` |
+| `accesswire: the recent sign-in check is unavailable` | `access.recent_sign_in.unavailable` |
+| `accesswire: the setup code cannot be checked` | `access.setup_token.unavailable` |
+| `signin: the settings cannot be read; nobody can sign in until they are` | `access.settings.unreadable` |
+| `oidc: the provider refused a sign-in that asked for offline_access; that browser's next ...` | `access.oidc.scope_refused` |
+| `oidc: the provider's lasting key is too long to keep, so nobody is asked about with it` | `access.oidc.key_too_long` |
+| `oidc: the provider's UserInfo endpoint gave no usable answer, so this sign-in has no name ...` | `access.oidc.userinfo_unusable` |
+| `access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last ...` | `access.oidc.keys_expired` |
+| `access/oidc: JWKS refetch failed; the cached key set stays in use` | `access.oidc.keys_fetch_failed` |
+| `access/oidc: verifying from a JWKS key set older than 24 hours; its refresh failed, and ...` | `access.oidc.keys_old` |
+| `access/oidc: two JWKS keys share a kid and fit one algorithm; both are tried` | `access.oidc.keys_ambiguous` |
+| `access/ratelimit: evicted keys at their limit; past max_entries keys a dimension forgets ...` | `access.rate_limit.evicted` |
+| `access/ratelimit: a request with no client address is counted on the one IP key every ...` | `access.rate_limit.address_unknown` |
+| `account: password rehash skipped; the next sign-in retries` | `access.password.rehash_skipped` |
+| `account: a question to the single sign-on provider panicked and was ended; it is asked ...` | `access.oidc.question_panicked` |
+| `account: the store or the rules failed while the single sign-on provider was asked about ...` | `access.oidc.question_failed` |
+| `account: the single sign-on provider gave no answer about somebody, who stays signed in; ...` | `access.oidc.question_unanswered` |
+| `account: the single sign-on provider does not let this app ask whether people are still ...` | `access.oidc.question_not_allowed` |
+| `account: the OIDC pending link does not fit its cookie; none set` | `access.oidc.pending_too_long` |
+| `access: the single sign-on provider states no claim that a rule reads; if it is missing ...` | `access.oidc.claim_missing` |
+| `account: ResealTOTP left a TOTP record no sealer key opens` | `access.totp.unopenable` |
+| `account: a TOTP record opens under no sealer key; restore the key or reset the user's ...` | `access.totp.unopenable` |
+| `account: a changed session policy waits until its write commits; the next verification retries` | `access.session.policy_waits` |
+| `account: the second-factor rule waits until every owner holds the break-glass path, a ...` | `access.second_factor.waits` |
+| `account: breached-password check unavailable; the password is accepted` | `access.password.breach_unchecked` |
+| `account: the rules leave no owner the break-glass path, a password that signs in, with an ...` | `access.rules.owner_shut_out` |
+| `account: the rules give a right that Config.Rights does not list, so nobody gets it; ...` | `access.rules.right_unknown` |
+| `account: known-browser sweep failed; retrying next tick` | `access.sweep.browsers_failed` |
+| `account: a sweep pass panicked and was ended; the next tick runs it again` | `access.sweep.panicked` |
+| `account: untrusted allowance spent; failure-record sweep started` | `access.sweep.failures_started` |
+| `account: failure-record sweep finished; untrusted allowance refilled` | `access.sweep.failures_finished` |
+| `account: sweep started` | `access.sweep.started` |
+| `account: sweep finished` | `access.sweep.finished` |
+| `account: expired-token sweep failed; retrying next tick` | `access.sweep.tokens_failed` |
+| `account: waiting-registration sweep failed; retrying next tick` | `access.sweep.registrations_failed` |
+| `account: retired key-secret sweep failed; retrying next tick` | `access.sweep.key_secrets_failed` |
+| `account: expired-session sweep failed; retrying next tick` | `access.sweep.sessions_failed` |
+| `account: failure-record sweep failed; once the untrusted allowance is spent, untrusted ...` | `access.sweep.failures_failed` |
+| `account: security-log age prune failed; retrying next tick` | `access.sweep.log_failed` |
+| `account: OnEvent panicked` | `access.hook.panicked` |
+| `account: Config.Rules returned invalid rules; the operation is refused` | `access.rules.invalid` |
+| `account: Config.Rules cannot be read; the operation is refused` | `access.rules.unreadable` |
+| `account: a stored password hash was made with parameters ...` | `access.password.hash_unknown` |
+| `account: a stored temporary password hash was made with parameters ...` | `access.temporary_password.hash_unknown` |
+| `account: a stored recovery code hash was made with parameters ...` | `access.recovery_code.hash_unknown` |
+| `gate: request ended, accesshttp: request ended` | `access.request.ended` |
+| `gate: verifier error access does not map` | `access.credential.error_unknown` |
+| `gate: authentication unavailable` | `access.credential.unavailable` |
+
 ## An API key may let a machine in
 
 The [security standard](app-security-standard.md) changed in two rules.

@@ -283,7 +283,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		if _, ok := members["narrowed"]; !ok {
 			t.Errorf("an oversized link's members %v, want it marked narrowed", members)
 		}
-		if n := f.logs.CountMsg("does not fit its cookie"); n != 0 {
+		if n := f.logs.CountMsg("access.oidc.pending_too_long"); n != 0 {
 			t.Errorf("%d WARNs for a link that fit once narrowed, want none", n)
 		}
 	})

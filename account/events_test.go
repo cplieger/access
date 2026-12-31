@@ -79,7 +79,7 @@ func withAt(evs []account.Event) []account.Event {
 
 func TestOnEventPanicRecovered(t *testing.T) {
 	t.Parallel()
-	const msg = "account: OnEvent panicked"
+	const msg = "access.hook.panicked"
 	for _, tc := range []struct {
 		name    string
 		hook    func(account.Event)

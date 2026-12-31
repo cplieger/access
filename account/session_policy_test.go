@@ -323,16 +323,16 @@ func TestPolicyWriteFailureKeepsTheApplied(t *testing.T) {
 		t.Errorf("Timeouts() after the failed write = %+v, want the 1h idle limit", got)
 	}
 	warned := 0
-	for _, r := range f.logs.Records("a changed session policy waits") {
+	for _, r := range f.logs.Records("access.session.policy_waits") {
 		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "err_class" {
+			if a.Key == "error_type" {
 				warned++
 			}
 			return true
 		})
 	}
 	if warned != 1 {
-		t.Errorf("WARNs naming err_class = %d, want 1", warned)
+		t.Errorf("WARNs naming error_type = %d, want 1", warned)
 	}
 	if err := verify(t, f, token); !errors.Is(err, access.ErrUnauthenticated) {
 		t.Errorf("the session at the retry = %v, want a refusal under the 30m limit", err)

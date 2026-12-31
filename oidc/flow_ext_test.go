@@ -1785,7 +1785,7 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			if own {
 				want, unwanted = &given, deflt
 			}
-			if got := want.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "JWKS refetch failed") {
+			if got := want.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "access.oidc.keys_fetch_failed") {
 				t.Errorf("logs = %q, want one WARN for the one failed re-read", got)
 			}
 			if unwanted.Len() != 0 {
