@@ -473,11 +473,11 @@ func flowCookie(t *testing.T) {
 			return []*http.Cookie{c}
 		},
 		"other_purpose": func(t *testing.T, s *sealed.Sealer, c *http.Cookie) []*http.Cookie {
-			payload, _, err := s.OpenAtRest("access/oidc-flow", c.Value)
+			payload, _, err := s.Open("access/oidc-flow", c.Value)
 			if err != nil {
 				t.Fatalf("Open the flow cookie: %v", err)
 			}
-			if c.Value, err = s.SealAtRest("access/oidc-pending", payload); err != nil {
+			if c.Value, err = s.Seal("access/oidc-pending", payload, 10*time.Minute); err != nil {
 				t.Fatal(err)
 			}
 			return []*http.Cookie{c}

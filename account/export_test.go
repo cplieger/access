@@ -179,7 +179,7 @@ func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member stri
 	if err != nil {
 		t.Fatalf("marshal the pending members: %v", err)
 	}
-	if cookie.Value, err = s.pendingSealer.SealAtRest(pendingLinkPurpose, payload); err != nil {
+	if cookie.Value, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, pendingLinkLifetime); err != nil {
 		t.Fatalf("seal the pending members: %v", err)
 	}
 	return cookie
@@ -189,7 +189,7 @@ func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member stri
 // each member as sealed.
 func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
 	t.Helper()
-	payload, _, err := s.pendingSealer.OpenAtRest(pendingLinkPurpose, cookie.Value)
+	payload, _, err := s.pendingSealer.Open(pendingLinkPurpose, cookie.Value)
 	if err != nil {
 		t.Fatalf("open the pending cookie: %v", err)
 	}

@@ -274,7 +274,7 @@ func TestProviderError(t *testing.T) {
 
 // TestNewProviderRefusesAFlowThatCannotFit is NewProvider sizing the largest
 // flow before discovery: a client ID long enough that the flow payload
-// passes sealed.MaxAtRestPayload is ErrConfigInvalid matching
+// passes sealed.MaxPayload is ErrConfigInvalid matching
 // sealed.ErrTooLarge, the longest one that still seals is ErrConfigInvalid
 // for the cookie, whose name under the longest session cookie Name and
 // value pass 4096 bytes, and a short one reaches discovery.
@@ -287,10 +287,10 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 	if err := newWith("client"); !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
 		t.Errorf("NewProvider with a short client ID = %v, want access.ErrOIDCDiscovery from the unreachable issuer", err)
 	}
-	if err := newWith(strings.Repeat("c", sealed.MaxAtRestPayload)); !errors.Is(err, ErrConfigInvalid) || !errors.Is(err, sealed.ErrTooLarge) {
-		t.Errorf("NewProvider with a %d-byte client ID = %v, want ErrConfigInvalid matching sealed.ErrTooLarge", sealed.MaxAtRestPayload, err)
+	if err := newWith(strings.Repeat("c", sealed.MaxPayload)); !errors.Is(err, ErrConfigInvalid) || !errors.Is(err, sealed.ErrTooLarge) {
+		t.Errorf("NewProvider with a %d-byte client ID = %v, want ErrConfigInvalid matching sealed.ErrTooLarge", sealed.MaxPayload, err)
 	}
-	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
+	longest := sort.Search(sealed.MaxPayload, func(n int) bool {
 		return errors.Is(newWith(strings.Repeat("c", n)), sealed.ErrTooLarge)
 	}) - 1
 	if err := newWith(strings.Repeat("c", longest)); !errors.Is(err, ErrConfigInvalid) || errors.Is(err, sealed.ErrTooLarge) {
@@ -312,7 +312,7 @@ func TestBeginConfirmFits(t *testing.T) {
 			FlowSealer: sealer, Now: func() time.Time { return now },
 		}
 	}
-	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool { return configWith(n).Validate() != nil }) - 1
+	longest := sort.Search(sealed.MaxPayload, func(n int) bool { return configWith(n).Validate() != nil }) - 1
 	cfg := configWith(longest)
 	st := flowState{
 		state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(),
@@ -322,7 +322,7 @@ func TestBeginConfirmFits(t *testing.T) {
 			Redirect: "/" + strings.Repeat("r", access.MaxOIDCRedirectBytes-1), BeganAt: now,
 		},
 	}
-	value, err := sealer.SealAtRest(flowPurpose, st.encode())
+	value, err := sealer.Seal(flowPurpose, st.encode(), flowLifetime)
 	if err != nil {
 		t.Fatalf("seal the largest confirm flow under a %d-byte client ID: %v", longest, err)
 	}
@@ -348,7 +348,7 @@ func TestValidateSizesTheFlow(t *testing.T) {
 		return c
 	}
 	longest := func(own bool) int {
-		return sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
+		return sort.Search(sealed.MaxPayload, func(n int) bool {
 			return configWith(strings.Repeat("c", n), own).Validate() != nil
 		}) - 1
 	}
@@ -383,7 +383,7 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	configWith := func(clientID string) Config {
 		return Config{IssuerURL: "https://idp.example", ClientID: clientID, RedirectURL: "https://app.example/cb", Name: "Authelia", FlowSealer: sealed.NewEphemeral(), Now: time.Now}
 	}
-	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
+	longest := sort.Search(sealed.MaxPayload, func(n int) bool {
 		cfg := configWith(strings.Repeat("c", n))
 		return checkFlowFits(&cfg) != nil
 	}) - 1

@@ -308,10 +308,10 @@ func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink) (value st
 		return "", 0, err
 	}
 	size = len(payload)
-	if len(cfg.CookieName())+max(size, sealed.AtRestLen(size)) > maxCookieBytes { // the length is 0 for more than a Sealer takes
+	if size > sealed.MaxPayload || len(cfg.CookieName())+sealed.ExpiringLen(size) > maxCookieBytes {
 		return "", size, ErrPendingTooLarge
 	}
-	value, err = s.pendingSealer.SealAtRest(pendingLinkPurpose, payload)
+	value, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, pendingLinkLifetime)
 	return value, size, err
 }
 
@@ -324,7 +324,7 @@ func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	if value == "" {
 		return pendingLink{}, false
 	}
-	payload, _, err := s.pendingSealer.OpenAtRest(pendingLinkPurpose, value)
+	payload, _, err := s.pendingSealer.Open(pendingLinkPurpose, value)
 	if err != nil {
 		return pendingLink{}, false
 	}

@@ -146,12 +146,12 @@ func TestPendingTooLarge(t *testing.T) {
 		t.Fatalf("callback with a short group = %v, pending cookie %v; want the cookie set", small.err, small.cookie)
 	}
 	// The size of the payload with an empty group.
-	overhead := sort.Search(4096, func(n int) bool { return sealed.AtRestLen(n) >= len(small.cookie.Value) }) - 1
+	overhead := sort.Search(4096, func(n int) bool { return sealed.ExpiringLen(n) >= len(small.cookie.Value) }) - 1
 	// groupFor is the group whose cookie's name and value are total octets.
 	groupFor := func(t *testing.T, total int) string {
 		t.Helper()
 		for p := overhead; p <= total; p++ {
-			if len(small.name)+sealed.AtRestLen(p) == total {
+			if len(small.name)+sealed.ExpiringLen(p) == total {
 				return strings.Repeat("u", p-overhead)
 			}
 		}

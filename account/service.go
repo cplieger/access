@@ -271,8 +271,10 @@ func validateConfig(cfg Config) error {
 	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err
 	}
-	if cfg.PendingSealer != nil && keyless(cfg.PendingSealer) {
-		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")
+	if cfg.PendingSealer != nil {
+		if _, err := cfg.PendingSealer.Seal(pendingLinkPurpose, nil, pendingLinkLifetime); err != nil {
+			return fmt.Errorf("account: Config.PendingSealer cannot seal for %s; leave it nil for an ephemeral sealer: %w", pendingLinkLifetime, err)
+		}
 	}
 	if cfg.CleanupInterval < 0 {
 		return fmt.Errorf("account: Config.CleanupInterval must not be negative, got %s", cfg.CleanupInterval)

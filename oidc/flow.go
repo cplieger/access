@@ -154,7 +154,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 		clientID:    p.cfg.ClientID,
 		redirectURL: p.cfg.RedirectURL,
 	}
-	value, err := p.cfg.FlowSealer.SealAtRest(flowPurpose, st.encode())
+	value, err := p.cfg.FlowSealer.Seal(flowPurpose, st.encode(), flowLifetime)
 	if err != nil {
 		return "", fmt.Errorf("%w: flow cookie: %w", ErrConfigInvalid, err)
 	}
@@ -234,7 +234,7 @@ func (p *Provider) openFlow(value string) (flowState, error) {
 	if value == "" {
 		return flowState{}, fmt.Errorf("%w: no single flow cookie", access.ErrOIDCStateLost)
 	}
-	payload, _, err := p.cfg.FlowSealer.OpenAtRest(flowPurpose, value)
+	payload, _, err := p.cfg.FlowSealer.Open(flowPurpose, value)
 	if err != nil {
 		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCStateLost, err)
 	}
@@ -439,7 +439,7 @@ func checkFlowFits(cfg *Config) error {
 			state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), flow: *flow,
 			issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
 		}
-		value, err := cfg.FlowSealer.SealAtRest(flowPurpose, largest.encode())
+		value, err := cfg.FlowSealer.Seal(flowPurpose, largest.encode(), flowLifetime)
 		if err != nil {
 			return fmt.Errorf("%w: the largest %s flow cookie: %w", ErrConfigInvalid, flow.Intent, err)
 		}
