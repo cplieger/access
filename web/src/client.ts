@@ -733,13 +733,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         body: { ticket, code },
       }),
     loginSetPassword: (ticket, password) =>
-      json("POST", p("/login/set-password"), parseSignInOutcome, {
-        body: { ticket, password },
-      }),
+      shows(
+        json("POST", p("/login/set-password"), parseSignInOutcome, {
+          body: { ticket, password },
+        }),
+      ),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
-      json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred)),
+      shows(json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred))),
     pendingTOTPBegin: (r) =>
       json("POST", p("/pending/totp/begin"), parsePendingTOTPBeginResponse, { body: r }),
     pendingTOTPFinish: (ticket, code) =>
