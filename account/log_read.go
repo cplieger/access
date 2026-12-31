@@ -67,11 +67,16 @@ func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilt
 
 // AdmitsSecurityLog answers nil for a principal SecurityLog admits, what
 // Users admits: whoever has access.RightUsers and whose Policy
-// allows OpListUsers; else the refusal SecurityLog answers it. It asks the Policy
+// allows OpListUsers; else the refusal SecurityLog answers it. In an app of one
+// person it is access.RightAPIKeys, since nobody has access.RightUsers there. It asks the Policy
 // and reads no store, so an app relaying accounts events may call it per
 // event and per recipient.
 func (s *Service) AdmitsSecurityLog(ctx context.Context, p access.Principal) error {
-	if err := s.admitReader(p); err != nil {
+	right := access.RightUsers
+	if s.singleUser {
+		right = access.RightAPIKeys
+	}
+	if err := s.admitReader(p, right); err != nil {
 		return err
 	}
 	return s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)})

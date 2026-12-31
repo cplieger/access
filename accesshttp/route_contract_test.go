@@ -95,6 +95,8 @@ type routeExpectation struct {
 	Right      string      `json:"right"`
 	Resend     ResendClass `json:"resend"`
 	PersonOnly bool        `json:"person_only"`
+	// Others marks a route about somebody else than the one person of an app.
+	Others bool `json:"others"`
 }
 
 // TestRouteExpectations holds every route's access level and resend class

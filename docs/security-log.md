@@ -138,7 +138,7 @@ The library keeps the bound on the log's size and makes the loss visible: `Secur
 
 `Service.SecurityLog(ctx, p, account.LogFilter{...})` returns an `account.LogPage`: the matching `Entries` and one `Classes` row per class.
 
-- It admits what `Service.Users` admits: a full session, or an API key with the right `users`, of a user whom the `Policy` allows `OpListUsers`. `Service.AdmitsSecurityLog(ctx, p)` is that admission on its own, the check `SecurityLog` runs first, answering nil or the refusal `SecurityLog` would give. It asks the `Policy` and reads no store, so an app that relays `accounts` events calls it for each recipient and sends an event only where it answers nil. Under `RightsPolicy` that is an admin, and under `SingleOwnerPolicy` the owner. A refused principal never learns whether its filter was valid.
+- It admits what `Service.Users` admits: a full session, or an API key with the right `users`, of a user whom the `Policy` allows `OpListUsers`. In an app of one person the right is `api_keys`, since nobody has `users` there. `Service.AdmitsSecurityLog(ctx, p)` is that admission on its own, the check `SecurityLog` runs first, answering nil or the refusal `SecurityLog` would give. It asks the `Policy` and reads no store, so an app that relays `accounts` events calls it for each recipient and sends an event only where it answers nil. Under `RightsPolicy` that is an admin, and under `SingleOwnerPolicy` the owner. A refused principal never learns whether its filter was valid.
 - Every field set in `LogFilter` must match. `Kinds` takes library and app kinds, and nil is every kind. `UserID` is the account the entry is about, `ActorUserID` and `ActorKeyID` the actor's user and key, and zero matches any.
 - Entries come newest first, or oldest first when `OldestFirst` is set. `AfterSeq` and `BeforeSeq` are exclusive bounds and never change the order. To page back, pass the smallest `Seq` of the page as `BeforeSeq`. To catch up, set `OldestFirst` and pass the largest `Seq` you hold as `AfterSeq`, as a page that shows new entries from `OnEvent` does after it reconnects.
 - `Limit` is the most entries returned: zero means `account.DefaultLogPage`, 50, and the largest is `account.MaxLogPage`, 500. A filtered page reads the store 500 entries at a time until it holds `Limit` matches or the range ends, so the log's size bounds its cost.
@@ -178,7 +178,7 @@ Entries never change after they are written, so a copy never needs to read an en
 
 ## The HTTP route
 
-`accesshttp` serves the log as `GET {Prefix}/security-log`, the route `authAdminSecurityLog`. It is guarded like the other admin lists: a session, or an API key, of somebody with the right `users`.
+`accesshttp` serves the log as `GET {Prefix}/security-log`, the route `authAdminSecurityLog`. It is guarded like the other admin lists: a session, or an API key, of somebody with the right `users`, or `api_keys` in an app of one person.
 
 | Query key | `LogFilter` field |
 | --- | --- |

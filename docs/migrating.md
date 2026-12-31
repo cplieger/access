@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An app of one person has no calls about other people
+
+For an app whose `Policy` is `account.SingleOwnerPolicy{}`, or one of its own that admits one account.
+
+1. **22 calls are gone there:** those about users, invitations, sign-ups, other people's API keys and tokens, and the recovery at the login service that needs the mode `sso_only` ([One person or several](configuration.md#one-person-or-several)). What changes something always refused. The lists answered with the one person, their own API keys and nothing else: read `authMe` and `authKeys` in their place. Take the names out of `Mount`, `Skip`, `Select` and `Without`, which refuse a name they do not know.
+2. **An API key reads the security log with `api_keys`,** in place of `users`, which nobody has there. The sentence beside the tick says so, also behind a sentence of your own. Look through the keys that have it. Leave `users` out of your list of rights, since it opens nothing there.
+3. **A test of yours over `accesshttp.Descriptors`** sets `DescriptorConfig.OnePerson`.
+
+Nothing changes for an app of several people.
+
 ## Nobody has more than 50 sessions
 
 1. **Leave `Rules.MaxSessionsPerUser` out,** or name a lower number. Zero is 50 now, and was no limit until now. A sign-in past it ends the session that was used longest ago.
