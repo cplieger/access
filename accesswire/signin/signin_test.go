@@ -85,7 +85,7 @@ func TestWhoMaySave(t *testing.T) {
 	for who, want := range map[string]string{
 		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "person_required", "": "auth_required",
 	} {
-		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true}} {
+		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true, "refuse_breached": false}} {
 			w := setUp(t, at(home))
 			tag, before := w.tag(t, section), w.dump(t)
 			got := w.send(t, who, at(home), http.MethodPut, section, tag, value)
@@ -322,7 +322,7 @@ func TestFactors(t *testing.T) {
 	person("kim@example.org")
 	w.passkey(t, person("lou@example.org"), "notes.example.org")
 
-	alone := map[string]any{"second_factor": false, "owner_passwords_only": true}
+	alone := map[string]any{"second_factor": false, "owner_passwords_only": true, "refuse_breached": false}
 	got, check := w.save(t, at(home), "/factors", alone)
 	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_people_locked_out 1"}) {
 		t.Errorf("passwords for the owner alone = %d %v, warned %v; want it saved, and kim counted who has nothing else", got.code, got.body, warned(check))
@@ -336,7 +336,7 @@ func TestFactors(t *testing.T) {
 	if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordContainsForbiddenWord {
 		t.Errorf("a password of nothing but the app's name = %v, want it refused as a forbidden word", err)
 	}
-	both := map[string]any{"second_factor": true, "owner_passwords_only": true}
+	both := map[string]any{"second_factor": true, "owner_passwords_only": true, "refuse_breached": false}
 	refused := func(why, code string) {
 		t.Helper()
 		before := w.dump(t)
@@ -365,6 +365,28 @@ func TestFactors(t *testing.T) {
 	}
 }
 
+// Whether a leaked password is refused is an owner's to say: off at first, and in force
+// with the save.
+func TestLeakedPasswords(t *testing.T) {
+	w := setUp(t, at(home))
+	if r := must(w.set.Rules(t.Context(), nil)); r.Breach != account.BreachOff {
+		t.Errorf("at first the app asks outside: %v", r.Breach)
+	}
+	if got, _ := w.save(t, at(home), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": false, "refuse_breached": true}); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %s", got.code, got.raw)
+	}
+	if r := must(w.set.Rules(t.Context(), nil)); r.Breach != account.BreachFailOpen {
+		t.Errorf("after the save the mode is %v, want leaked passwords refused, and none held back while the service is away", r.Breach)
+	}
+	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings"}))
+	if _, err := set.Adapter(w.accounts); err == nil || !strings.Contains(err.Error(), "Breach") {
+		t.Errorf("Adapter of an app that forgot the client = %v, want it named", err)
+	}
+	if _, err := signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Rules: account.Rules{Breach: account.BreachFailOpen}}); err == nil {
+		t.Error("Config.Rules with Breach was taken")
+	}
+}
+
 // A save is judged by what the one before it left, also in the moment when the app
 // does not go by that yet.
 func TestASaveIsJudgedByWhatIsStored(t *testing.T) {
@@ -375,7 +397,7 @@ func TestASaveIsJudgedByWhatIsStored(t *testing.T) {
 		w := setUp(t, at(home))
 		w.passkey(t, w.owner, "notes.example.org") // of the old address, so it is no second factor any more
 		w.set.Lag(w.stop, w.db, move(w))
-		got := w.send(t, "owner", at(moved), http.MethodPut, "/factors", w.tag(t, "/factors"), map[string]any{"second_factor": true, "owner_passwords_only": false})
+		got := w.send(t, "owner", at(moved), http.MethodPut, "/factors", w.tag(t, "/factors"), map[string]any{"second_factor": true, "owner_passwords_only": false, "refuse_breached": false})
 		if got.code != http.StatusBadRequest || !strings.Contains(got.raw, "factors_yours_first") {
 			t.Errorf("a second factor for everybody = %d %s, want factors_yours_first", got.code, got.raw)
 		}
@@ -497,6 +519,7 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 	}{
 		"who may use a password":  {"factors", `{"second_factor":false,"owner_passwords_only":"yes"}`, "value.owner_passwords_only", false, true, home, nil, stayed},
 		"the second factor":       {"factors", `{"second_factor":1,"owner_passwords_only":false}`, "value.second_factor", true, false, home, nil, stayed},
+		"who asks outside":        {"factors", `{"second_factor":false,"owner_passwords_only":false,"refuse_breached":"no"}`, "value.refuse_breached", false, false, home, nil, stayed},
 		"all of the factors":      {"factors", `[false,false]`, "value", true, true, home, nil, stayed},
 		"an address of a number":  {"address", `{"address":7,"aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
 		"an address that is none": {"address", `{"address":"notes","aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
@@ -520,6 +543,9 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 				return err
 			}); err != nil {
 				t.Error(err)
+			}
+			if want := strings.Contains(c.body, "refuse_breached") || strings.HasPrefix(c.body, "["); (r.Breach == account.BreachFailOpen) != want {
+				t.Errorf("a leaked password is looked for: %t, want %t", r.Breach == account.BreachFailOpen, want)
 			}
 			if got := w.set.Timeouts(); got != c.stay {
 				t.Errorf("the times are %+v, want %+v", got, c.stay)
@@ -640,7 +666,7 @@ func TestAFileOfAnotherInstallation(t *testing.T) {
 	if got, _ := other.save(t, at(moved), "/stay", map[string]any{"trusted_days": 30, "other_minutes": 600}); got.code != http.StatusOK {
 		t.Fatalf("the save there = %d %v", got.code, got.body)
 	}
-	if got, _ := other.save(t, at(moved), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": true}); got.code != http.StatusOK {
+	if got, _ := other.save(t, at(moved), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": true, "refuse_breached": false}); got.code != http.StatusOK {
 		t.Fatalf("the save there = %d %v", got.code, got.body)
 	}
 	file := other.send(t, "admin", at(moved), http.MethodGet, "/export", "", nil)
@@ -675,6 +701,7 @@ func TestASectionForOthers(t *testing.T) {
 			App: "notes", Title: "Notes", ReadRight: "settings", Sections: []settings.Definition{section},
 			Rows: []settingsapi.Row{&settingsapi.Section[proxies, settingsapi.NoSecrets]{Section: section, SaveRight: right}},
 		}))
+		_ = set.Breach()
 		_, err := set.Adapter(w.accounts)
 		return err
 	}

@@ -12,6 +12,7 @@ An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer 
 2. **Mount the four rows** `signin.provider.get`, `signin.provider.save`, `signin.provider.save.check` and `signin.provider.test`.
 3. **Tell your owner before the update:** they type the address, the client ID and the secret once more. Until then everybody comes in with a password or a passkey, so at least one owner needs one of these. Without it, a temporary password from the [command on the server](server-commands.md) helps.
 4. **Append `set.Conditions()` to your status,** if you do not have it for the mail server already. It has `login_service_unreachable`.
+5. **Give `account.Config.Breach` the client `set.Breach()`.** The section `factors` has the new switch `refuse_breached`, off at first, and `signin.New` refuses `Rules.Breach`. A switch of your own for leaked passwords goes. `Adapter` refuses an app that forgot the client.
 
 `authState` has the new field `oidc_unreachable`: the name of a login service that is set up and cannot be reached now. An app that builds its provider itself puts `oidc.Unreached(&cfg)` into `Rules.OIDC` in place of `oidc.Method(nil)` for it.
 

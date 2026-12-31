@@ -135,6 +135,9 @@ type calls struct {
 
 // rows are the sections of the page.
 func (c calls) rows() ([]settingsapi.Row, error) {
+	if !c.set.breach.Load() { // an owner who switches it on would leave rules nobody can sign in under
+		return nil, errors.New("signin: account.Config.Breach needs Set.Breach")
+	}
 	rows := []settingsapi.Row{
 		&settingsapi.Section[Address, settingsapi.NoSecrets]{
 			Section: c.set.address, Title: "Address", Rule: c.address,

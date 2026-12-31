@@ -332,6 +332,7 @@ func TestALoginServiceThatCannotBeRead(t *testing.T) {
 func TestALoginServiceForOnePerson(t *testing.T) {
 	w := newWorld(t)
 	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Sealer: sealed.New([32]byte{9}), Callback: "/api/auth/oidc/callback", OnePerson: true}))
+	_ = set.Breach()
 	if _, err := set.Adapter(w.accounts); err == nil || !strings.Contains(err.Error(), "OnePerson") {
 		t.Errorf("Adapter of an app for many = %v, want it to name what differs", err)
 	}

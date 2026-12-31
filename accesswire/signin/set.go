@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -42,7 +43,7 @@ type Config struct {
 	ReadRight string
 	// Rules is what the app decides by itself, such as KeyPrefix. What follows
 	// from the settings has to be left empty: HTTPSOrigin, Origins, Passkeys,
-	// RequireSecondFactor, OwnerPasswordsOnly and Mail.
+	// RequireSecondFactor, OwnerPasswordsOnly, Breach and Mail.
 	Rules account.Rules
 	// Pages are the pages of the app that the links in its mails open. With them the
 	// settings have the section "mail", and the app sends the mails of the sign-in
@@ -85,6 +86,7 @@ type Set struct {
 	factors *settings.Section[Factors]
 	mail    *mailer       // nil without Config.Pages
 	login   *loginService // nil without Config.Callback
+	breach  atomic.Bool   // the app has asked for the client of Breach
 	all     *settings.Settings
 	now     atomic.Pointer[state]
 	db      atomic.Pointer[sqlitestore.DB]
@@ -118,8 +120,8 @@ func (cfg *Config) check() error {
 	switch {
 	case cfg.App == "" || cfg.Title == "" || cfg.ReadRight == "":
 		return errors.New("signin: Config needs App, Title and ReadRight")
-	case r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly || r.Mail:
-		return errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor, OwnerPasswordsOnly or Mail, which follow from the settings")
+	case r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly || r.Breach != account.BreachOff || r.Mail:
+		return errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor, OwnerPasswordsOnly, Breach or Mail, which follow from the settings")
 	case cfg.Callback != "":
 		return cfg.checkCallback()
 	}
@@ -342,7 +344,7 @@ func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.St
 }
 
 // factorsIn is what is stored of the factors. What this version cannot read
-// counts as on, the stricter side of both, and the page names the field.
+// counts as on, the stricter side of each, and the page names the field.
 func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Factors], error) {
 	st, err := s.factors.Get(ctx, q)
 	lost := func(field string) bool {
@@ -350,6 +352,7 @@ func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.St
 	}
 	st.Value.SecondFactor = st.Value.SecondFactor || lost("second_factor")
 	st.Value.OwnerPasswordsOnly = st.Value.OwnerPasswordsOnly || lost("owner_passwords_only")
+	st.Value.RefuseBreached = st.Value.RefuseBreached || lost("refuse_breached")
 	return st, err
 }
 
@@ -357,6 +360,10 @@ func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.St
 func (s *Set) rulesOf(v Address, w Factors, p *Provider) (account.Rules, error) {
 	r := s.cfg.Rules
 	r.RequireSecondFactor, r.OwnerPasswordsOnly = w.SecondFactor, w.OwnerPasswordsOnly
+	r.Breach = account.BreachOff
+	if w.RefuseBreached {
+		r.Breach = account.BreachFailOpen // the service outside must keep nobody from a password
+	}
 	r.HTTPSOrigin = string(v.Address)
 	r.ForbiddenWords = slices.Concat(r.ForbiddenWords, []string{s.cfg.App, s.cfg.Title})
 	for _, a := range v.Aliases {
@@ -379,6 +386,13 @@ func (s *Set) rulesOf(v Address, w Factors, p *Provider) (account.Rules, error) 
 func (s *Set) Address(ctx context.Context, q sqlitestore.Queryer) (Address, error) {
 	v, err := s.addressIn(ctx, q)
 	return v.Value, err
+}
+
+// Breach is account.Config.Breach: the client that asks whether a password stands in a
+// known data breach, once an owner has switched that on.
+func (s *Set) Breach() *http.Client {
+	s.breach.Store(true)
+	return &http.Client{Timeout: 5 * time.Second}
 }
 
 // Rules is account.Config.Rules.

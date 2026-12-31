@@ -41,6 +41,7 @@ accounts, err := account.New(ctx, account.Config{
 	Rules:      set.Rules,
 	FirstOwner: set.FirstOwner(), // saves the address with the first owner
 	Mailer:     set.Mailer(),
+	Breach:     set.Breach(), // asks whether a password was leaked, once an owner has switched that on
 	TOTP:       account.TOTPConfig{Sealer: sealer, Issuer: "Notes"}, // the first setup asks for an authenticator app
 	// ...
 })
@@ -77,7 +78,7 @@ The other calls of a set, such as its history, are those of [`settingsapi`](http
 ```
 
 ```json
-{ "value": { "second_factor": true, "owner_passwords_only": false } }
+{ "value": { "second_factor": true, "owner_passwords_only": false, "refuse_breached": false } }
 ```
 
 ```json
@@ -103,6 +104,8 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 ## What people need to sign in
 
 `second_factor` asks everybody for a second factor, and `owner_passwords_only` leaves passwords to the owners ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). The first is on and the second is off until an owner saves something else, so the first setup asks the owner for an authenticator app. Whoever comes through single sign-on is asked for neither ([The provider's second factor](identity.md#the-providers-second-factor)).
+
+`refuse_breached` refuses a new password that stands in a known data breach. It is off at first, since the app asks a service outside for it, [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords), with five characters of the password's hash. While that service does not answer, the password is taken ([Passwords](primitives.md#passwords)).
 
 | Code | Kind | When | What helps |
 | --- | --- | --- | --- |
@@ -221,7 +224,7 @@ Nobody can sign in then, and nobody is signed out: the times that were read last
 
 | What cannot be read | What counts |
 | --- | --- |
-| `second_factor`, `owner_passwords_only` | On, also where `value` says `false`. An owner without an authenticator app comes back with [a temporary password](server-commands.md) |
+| `second_factor`, `owner_passwords_only`, `refuse_breached` | On, also where `value` says `false`. An owner without an authenticator app comes back with [a temporary password](server-commands.md) |
 | The address | None. Passkeys, single sign-on and links in mails stop, as in an app that has no address yet, until an owner saves one or [`set-address`](server-commands.md) does |
 | Another name | It is left out, and the rest of the list counts |
 | A value of the login service | It lets nobody in until the page is saved again. `reason` of its condition is `unreadable` |

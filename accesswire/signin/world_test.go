@@ -111,7 +111,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}, {Name: access.RightUsers}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}, {Name: access.RightUsers}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), Breach: w.set.Breach(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	w.api = must(w.table(must(w.set.Adapter(w.accounts))))
@@ -197,7 +197,7 @@ func (w *world) follows(t *testing.T) bool {
 	t.Helper()
 	want := w.saved(t)
 	r, err := w.set.Rules(t.Context(), nil)
-	return err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins) && r.RequireSecondFactor == want.RequireSecondFactor && r.OwnerPasswordsOnly == want.OwnerPasswordsOnly
+	return err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins) && r.RequireSecondFactor == want.RequireSecondFactor && r.OwnerPasswordsOnly == want.OwnerPasswordsOnly && r.Breach == want.Breach
 }
 
 // settle waits for it, after the first setup, which nothing waits for.

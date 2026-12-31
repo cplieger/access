@@ -317,6 +317,7 @@ func TestAnAppThatForgetsTheMailer(t *testing.T) {
 	w := newWorld(t)
 	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Sealer: sealed.New([32]byte{9}), Pages: mailsend.Pages{Password: "/signin#link="}}))
 	t.Cleanup(func() { _ = set.Shutdown(context.Background()) })
+	_ = set.Breach()
 	if _, err := set.Adapter(w.accounts); err == nil || !strings.Contains(err.Error(), "Mailer") {
 		t.Errorf("Adapter = %v, want it to name what is missing", err)
 	}

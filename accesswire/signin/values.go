@@ -53,6 +53,10 @@ type Factors struct {
 	// OwnerPasswordsOnly leaves passwords to the owners. Everybody else signs in
 	// with a passkey or single sign-on.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
+	// RefuseBreached refuses a new password that stands in a known data breach. For
+	// that the app asks a service outside, Have I Been Pwned, with five characters of
+	// the password's hash.
+	RefuseBreached bool `json:"refuse_breached"`
 }
 
 // Days is a number of days.
