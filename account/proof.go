@@ -50,7 +50,7 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	case proof.IsZero():
 		return proven{}, ErrSecondFactorProofRequired
 	case proof.code != "":
-		if !s.totpOn(r) {
+		if !totpOn(r) {
 			return proven{}, ErrTOTPDisabled
 		}
 		return s.verifyCode(ctx, c, u, proof.code, fieldCode, ReasonCodeInvalid)

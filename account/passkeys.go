@@ -322,7 +322,7 @@ func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access
 			return refuse(ErrSecondFactorProofRequired)
 		}
 		return err
-	case !s.totpOn(r):
+	case !totpOn(r):
 		return refuse(ErrSecondFactorProofRequired)
 	}
 	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
