@@ -8,6 +8,8 @@ const OIDC_PREFIX = "/api/auth/oidc";
 export interface Answer {
   readonly status: number;
   readonly body?: unknown;
+  /** Whom the answer names as Account-Hint, as httpwire quotes it. */
+  readonly hint?: string;
 }
 
 interface Sent {
@@ -74,12 +76,12 @@ export function fakeServer(
     if (a === undefined) {
       throw new TypeError(`no answer for ${key}`);
     }
-    return a.body === undefined
-      ? new Response(null, { status: a.status })
-      : new Response(JSON.stringify(a.body), {
-          status: a.status,
-          headers: { "Content-Type": "application/json" },
-        });
+    const headers = new Headers(a.hint === undefined ? {} : { "Account-Hint": a.hint });
+    if (a.body === undefined) {
+      return new Response(null, { status: a.status, headers });
+    }
+    headers.set("Content-Type", "application/json");
+    return new Response(JSON.stringify(a.body), { status: a.status, headers });
   };
   const client = createAuthClient({
     fetch: createFetch({
