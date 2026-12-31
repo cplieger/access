@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // The client data's refusals (WebAuthn §5.8.1).
@@ -44,7 +44,7 @@ var utf8BOM = []byte{0xef, 0xbb, 0xbf}
 // step). origin is the one the ceremony began at; its serialization is the
 // only origin accepted, and access is never framed, so crossOrigin true and
 // any topOrigin are refused.
-func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin access.Origin) ([sha256.Size]byte, error) {
+func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin urlform.Origin) ([sha256.Size]byte, error) {
 	if len(raw) > maxClientDataBytes {
 		return [sha256.Size]byte{}, fmt.Errorf("%w: %d bytes", errClientData, len(raw))
 	}
@@ -77,7 +77,7 @@ func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin a
 // fails (WebAuthn §7.1 and §7.2: C.origin is an origin the relying party
 // expects). It is a verification failure, never the origin's own refusal,
 // which belongs to a begin.
-func (rp *RelyingParty) expects(origin access.Origin) error {
+func (rp *RelyingParty) expects(origin urlform.Origin) error {
 	if rp.CheckOrigin(origin) != nil {
 		return errOriginRemoved
 	}

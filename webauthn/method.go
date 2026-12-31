@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Method answers rp for account.Rules.Passkeys, an account.PasskeyMethod. A
@@ -30,22 +31,22 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 	return wiring.PasskeyOps{
 		ID:          rp.id,
 		CheckOrigin: rp.CheckOrigin,
-		BeginRegistration: func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
+		BeginRegistration: func(u *access.User, creds []access.PasskeyCredential, origin urlform.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.registrationOptions(u, creds, origin, now)
 			return sealed(options, st, now, err)
 		},
-		BeginReauthentication: func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
+		BeginReauthentication: func(u *access.User, creds []access.PasskeyCredential, origin urlform.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.assertionOptions(origin, ceremonyReauthentication, u, creds, now)
 			return sealed(options, st, now, err)
 		},
-		BeginLogin: func(origin access.Origin, now time.Time) (json.RawMessage, []byte, error) {
+		BeginLogin: func(origin urlform.Origin, now time.Time) (json.RawMessage, []byte, error) {
 			options, st, err := rp.assertionOptions(origin, ceremonyLogin, nil, nil, now)
 			if err != nil {
 				return nil, nil, err
 			}
 			return encodeJSON(options), encodeLogin(st, now), nil
 		},
-		OpenLogin: func(state []byte, origin access.Origin) (wiring.Ceremony, error) {
+		OpenLogin: func(state []byte, origin urlform.Origin) (wiring.Ceremony, error) {
 			st, issued, err := decodeLogin(state, rp, origin)
 			if err != nil {
 				return wiring.Ceremony{}, err

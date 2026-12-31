@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -9,6 +10,8 @@ import (
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/urlform"
 )
 
 const (
@@ -75,14 +78,14 @@ func mailOn(r *Rules) bool { return r.Mail && r.HTTPSOrigin != "" }
 func (s *Service) sendLink(ctx context.Context, canonical string) {
 	defer func() {
 		if v := recover(); v != nil { // from the app's store, Rules or Mailer
-			s.logger().ErrorContext(ctx, "access.mail.link_panicked", panicAttrs(v)...)
+			s.logger().LogAttrs(ctx, slog.LevelError, "access.mail.link_panicked", slogx.PanicAttrs(v)...)
 		}
 	}()
 	now := s.now()
 	// A stranger can ask for many names, and most requests end here, without a write.
 	userID, err := read(ctx, s, func(tx Tx) (int64, error) { return s.linkWorthIn(ctx, tx, canonical, now) })
 	if err != nil {
-		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_failed", "error_type", errclass.Of(err))
+		s.sometimes(ctx, slog.LevelWarn, "access.mail.link_failed", "error_type", errclass.Of(err))
 		return
 	}
 	if userID == 0 {
@@ -90,14 +93,14 @@ func (s *Service) sendLink(ctx context.Context, canonical string) {
 	}
 	send, err := s.holdMail(LetterPasswordLink)
 	if err != nil {
-		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_refused", "user_id", userID, "error_type", errclass.Of(err))
+		s.sometimes(ctx, slog.LevelWarn, "access.mail.link_refused", "user_id", userID, "error_type", errclass.Of(err))
 		return
 	}
 	defer send(nil)
 	letter, userID, err := s.linkLetter(ctx, canonical, now)
 	if err != nil {
 		s.links.giveBack(userID, now)
-		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_failed", "error_type", errclass.Of(err))
+		s.sometimes(ctx, slog.LevelWarn, "access.mail.link_failed", "error_type", errclass.Of(err))
 		return
 	}
 	if letter == nil {
@@ -287,7 +290,7 @@ func (s *Service) linkedUserIn(ctx context.Context, tx Tx, r *Rules, hash access
 
 // pendLink is the step u's link, made at sentAt, opens at page, or why it cannot go on in
 // this browser.
-func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page access.Origin, b ratelimit.Binding, u *access.User, sentAt time.Time) (entry *pending, refused, err error) {
+func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page urlform.Origin, b ratelimit.Binding, u *access.User, sentAt time.Time) (entry *pending, refused, err error) {
 	next, err := s.temporaryNext(ctx, tx, r, u, page)
 	if err != nil {
 		return nil, nil, err

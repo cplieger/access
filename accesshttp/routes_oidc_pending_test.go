@@ -149,8 +149,8 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		e, b, shift := pendingUnder(t, provisionOn, nil, admitStaff)
 		shift()
 		status, got, left := create(t, e, b)
-		if status != http.StatusUnauthorized || got.Code != access.CodeOIDCFailed || got.Reason != ReasonConfirmRequired || left != nil {
-			t.Errorf("create: %d %s/%s, pending cookie %v; want 401 auth_oidc_failed/confirm_required with the cookie kept", status, got.Code, got.Reason, left)
+		if status != http.StatusForbidden || got.Code != access.CodeOIDCFailed || got.Reason != ReasonConfirmRequired || left != nil {
+			t.Errorf("create: %d %s/%s, pending cookie %v; want 403 auth_oidc_failed/confirm_required with the cookie kept", status, got.Code, got.Reason, left)
 		}
 		if _, found, err := e.mem.UserByUsername(t.Context(), "picked@home"); err != nil || found {
 			t.Errorf("UserByUsername(picked) = %t, %v; want nothing created", found, err)

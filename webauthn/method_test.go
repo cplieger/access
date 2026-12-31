@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // methodRig is the operation set over one relying party at
@@ -22,7 +23,7 @@ import (
 type methodRig struct {
 	begun  time.Time
 	set    wiring.PasskeyOps
-	origin access.Origin
+	origin urlform.Origin
 	alice  *access.User
 	bob    *access.User
 }
@@ -37,7 +38,7 @@ func newMethodRig(t *testing.T) *methodRig {
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}
-	origin, err := access.ParseOrigin("https://example.com")
+	origin, err := urlform.ParseOrigin("https://example.com")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -397,7 +398,7 @@ func TestMethod_WebAuthn7_2_identification(t *testing.T) {
 func TestMethod_WebAuthn13_4_9_beginOrigin(t *testing.T) {
 	t.Parallel()
 	r := newMethodRig(t)
-	evil, err := access.ParseOrigin("https://evilexample.com")
+	evil, err := urlform.ParseOrigin("https://evilexample.com")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

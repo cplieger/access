@@ -26,6 +26,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/urlform"
 )
 
 const (
@@ -294,7 +295,7 @@ func (w *world) principal(t testing.TB, c cred) access.Principal {
 
 // client is the account.Client of a browser on the RP's origin over TLS.
 func client() account.Client {
-	origin, err := access.ParseOrigin("https://" + rpID)
+	origin, err := urlform.ParseOrigin("https://" + rpID)
 	if err != nil {
 		panic(err)
 	}

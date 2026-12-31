@@ -217,7 +217,7 @@ func TestRoutesNameWhoSignedIn(t *testing.T) {
 		return f.write(t, "/auth/login/password", `{"username":"alice","password":"`+password+`"}`, page, c)
 	}
 	rec := login("wrong-horse-battery-1", credentialNamed("none"), "")
-	wantCode(t, "a wrong password", rec, http.StatusUnauthorized, "auth_invalid_credentials")
+	wantCode(t, "a wrong password", rec, http.StatusForbidden, "auth_invalid_credentials")
 	if got := rec.Header().Values("Account-Hint"); got != nil {
 		t.Errorf("a wrong password names %q, want nobody", got)
 	}

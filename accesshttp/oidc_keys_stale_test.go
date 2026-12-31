@@ -9,7 +9,7 @@ import (
 
 // OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a signing key at
 // any time, so from 7 days after the key set's last good fetch a sign-in or
-// step-up callback lands auth_oidc_unavailable, while a session signed in
+// step-up callback lands auth_oidc_provider_unavailable, while a session signed in
 // before keeps verifying from the store; the next good fetch ends it.
 func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 	e := newEnv(t, envOptions{})
@@ -40,12 +40,12 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 
 	jwksDown.Store(true)
 	clk.advance(7 * 24 * time.Hour)
-	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/signin?auth_error=auth_oidc_unavailable" {
-		t.Errorf("a sign-in on a 7-day-old key set landed %q, want /signin?auth_error=auth_oidc_unavailable", loc)
+	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/signin?auth_error=auth_oidc_provider_unavailable" {
+		t.Errorf("a sign-in on a 7-day-old key set landed %q, want /signin?auth_error=auth_oidc_provider_unavailable", loc)
 	}
 	b := newBrowser(t, sc)
-	if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/keys", nil)); loc != "/keys?auth_error=auth_oidc_unavailable" {
-		t.Errorf("a step-up on a 7-day-old key set landed %q, want /keys?auth_error=auth_oidc_unavailable", loc)
+	if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/keys", nil)); loc != "/keys?auth_error=auth_oidc_provider_unavailable" {
+		t.Errorf("a step-up on a 7-day-old key set landed %q, want /keys?auth_error=auth_oidc_provider_unavailable", loc)
 	}
 	if p := e.principal(t, sc); p.User.Username != "alice@home" {
 		t.Errorf("the session signed in before is %s's, want alice's", p.User.Username)
@@ -63,7 +63,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 
 // The security standard's rule 12.5 and docs/oidc.md "The key cache": when
 // the provider rotates its signing key while its key set answers 503, the
-// sign-in that needed the new key lands auth_oidc_unavailable, the provider
+// sign-in that needed the new key lands auth_oidc_provider_unavailable, the provider
 // being down, never auth_oidc_failed as a forged token would; once the key
 // set answers again the sign-in completes.
 func TestOIDCKeyRolloverDuringOutageAnswersUnavailable(t *testing.T) {
@@ -85,8 +85,8 @@ func TestOIDCKeyRolloverDuringOutageAnswersUnavailable(t *testing.T) {
 
 	jwksDown.Store(true)
 	idp.RotateKey()
-	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/signin?auth_error=auth_oidc_unavailable" {
-		t.Errorf("a sign-in under a key the down key set cannot serve landed %q, want /signin?auth_error=auth_oidc_unavailable", loc)
+	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/signin?auth_error=auth_oidc_provider_unavailable" {
+		t.Errorf("a sign-in under a key the down key set cannot serve landed %q, want /signin?auth_error=auth_oidc_provider_unavailable", loc)
 	}
 
 	jwksDown.Store(false)

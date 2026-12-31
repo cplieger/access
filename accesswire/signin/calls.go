@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access/accesswire/internal/caller"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -263,7 +264,7 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 	}
 	// Two names for one page where a proxy hides the one in the browser: the app
 	// has to go on answering to both.
-	at, _ := access.ParseOrigin("https://" + r.Host)
+	at, _ := urlform.ParseOrigin("https://" + r.Host)
 	sent := r.Header.Get("Origin")
 	if now.Address != old.Address {
 		switch {

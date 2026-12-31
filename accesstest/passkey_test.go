@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 const passkeyRPID = "example.com"
@@ -31,7 +32,7 @@ type relyingParty struct {
 	set    wiring.PasskeyOps
 	store  accesstest.DirectStore
 	user   *access.User
-	origin access.Origin
+	origin urlform.Origin
 }
 
 func newRelyingParty(t *testing.T) *relyingParty {
@@ -44,7 +45,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}
-	origin, err := access.ParseOrigin("https://" + passkeyRPID)
+	origin, err := urlform.ParseOrigin("https://" + passkeyRPID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -248,7 +249,7 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 	return done, nil
 }
 
-// warnMissingClaims logs, at most once a warnlimit.Interval, the claims that
+// warnMissingClaims logs, at most once a minute, the claims that
 // decide who may sign in, or as what, and that the provider did not state.
 func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) {
 	var missing []string
@@ -258,7 +259,7 @@ func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) {
 		}
 	}
 	if len(missing) > 0 {
-		s.claimWarn.On(s.logger()).Warn("access.oidc.claim_missing", "claims", missing, "detail", "a rule reads a claim that the provider does not state; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client")
+		s.sometimes(context.Background(), slog.LevelWarn, "access.oidc.claim_missing", "claims", missing, "detail", "a rule reads a claim that the provider does not state; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client")
 	}
 }
 

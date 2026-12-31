@@ -294,7 +294,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.createUser(t, "alice@home", userRights)
 			for range 3 {
 				res := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: newPassword})))
-				e.requireStatus(t, res, http.StatusUnauthorized)
+				e.requireStatus(t, res, http.StatusForbidden)
 			}
 			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 		}},

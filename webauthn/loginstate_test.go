@@ -10,11 +10,12 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // beginLogin is set's BeginLogin with its state opened at origin, as account
 // opens it at the finish.
-func beginLogin(t testing.TB, set wiring.PasskeyOps, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
+func beginLogin(t testing.TB, set wiring.PasskeyOps, origin urlform.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 	t.Helper()
 	options, state, err := set.BeginLogin(origin, now)
 	if err != nil {

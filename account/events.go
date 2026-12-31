@@ -2,10 +2,13 @@ package account
 
 import (
 	"cmp"
+	"context"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/slogx"
 )
 
 // EventKind names what an Event reports.
@@ -292,7 +295,7 @@ type EventActor struct {
 }
 
 // deliver hands ev to Config.OnEvent in the calling goroutine. A panic in
-// the hook is recovered and logged at ERROR (panicAttrs): the write has
+// the hook is recovered and logged at ERROR (slogx.PanicAttrs): the write has
 // committed, and the operation must not fail after the fact.
 func (s *Service) deliver(ev Event) {
 	if s.onEvent == nil {
@@ -300,7 +303,7 @@ func (s *Service) deliver(ev Event) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			s.logger().Error("access.hook.panicked", append([]any{"detail", "Config.OnEvent panicked; the change it was told of is saved", "kind", string(ev.Kind)}, panicAttrs(r)...)...)
+			s.logger().LogAttrs(context.Background(), slog.LevelError, "access.hook.panicked", append(slogx.PanicAttrs(r), slog.String("detail", "Config.OnEvent panicked; the change it was told of is saved"), slog.String("kind", string(ev.Kind)))...)
 		}
 	}()
 	s.onEvent(ev)

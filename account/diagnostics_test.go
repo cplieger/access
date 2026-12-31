@@ -146,13 +146,8 @@ func requirePanicNamed(t *testing.T, r *slog.Record, typ, frame string) {
 	if got := attrs["panic_type"].String(); got != typ {
 		t.Errorf("%q panic_type = %q, want %s", r.Message, got, typ)
 	}
-	frames, _ := attrs["frames"].Any().([]string)
-	found := false
-	for _, f := range frames {
-		found = found || strings.HasSuffix(f, frame)
-	}
-	if !found {
-		t.Errorf("%q frames = %v, want one ending in %s", r.Message, frames, frame)
+	if stack := attrs["stack"].String(); !strings.Contains(stack, frame+" ") {
+		t.Errorf("%q stack = %s, want %s in it", r.Message, stack, frame)
 	}
 }
 

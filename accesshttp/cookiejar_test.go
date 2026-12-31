@@ -375,8 +375,8 @@ func (e *env) requireFailureOnBrowser(t *testing.T, name string, device *http.Co
 	}
 	rt := e.route(t, "authLoginPassword")
 	wrong := jsonBody(t, LoginRequest{Username: name, Password: "not-" + testPassword})
-	if w := do(rt, e.post(t, "authLoginPassword", wrong, &http.Cookie{Name: device.Name, Value: device.Value})); w.Code != http.StatusUnauthorized {
-		t.Fatalf("a wrong password presenting the device cookie answered %d, want 401", w.Code)
+	if w := do(rt, e.post(t, "authLoginPassword", wrong, &http.Cookie{Name: device.Name, Value: device.Value})); w.Code != http.StatusForbidden {
+		t.Fatalf("a wrong password presenting the device cookie answered %d, want 403", w.Code)
 	}
 	if w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name))); w.Code != http.StatusOK {
 		t.Errorf("a new browser's sign-in after that failure answered %d, errors %+v; want 200, the failure counted on the known one", w.Code, e.errs.all())
@@ -403,15 +403,15 @@ func (e *env) lockNewBrowsers(t *testing.T) *browser {
 	for i := range account.FailureCap {
 		r := e.post(t, "authLoginPassword", wrong)
 		r.RemoteAddr = fmt.Sprintf("198.18.%d.%d:4000", i/200, i%200+1)
-		if w := do(login, r); w.Code != http.StatusUnauthorized {
-			t.Fatalf("a new browser's failure %d: status %d, errors %+v, want 401", i, w.Code, e.errs.all())
+		if w := do(login, r); w.Code != http.StatusForbidden {
+			t.Fatalf("a new browser's failure %d: status %d, errors %+v, want 403", i, w.Code, e.errs.all())
 		}
 	}
 	return b
 }
 
 // requireNewBrowsersLocked checks that alice's password is locked for new
-// browsers, by the limiter's full window when limiter is set (a 401 whose
+// browsers, by the limiter's full window when limiter is set (a 403 whose
 // audit names account_limited), else by the persisted failure cap alone,
 // that /me shows the lock, and that b, presenting its device cookie, still
 // signs in.
@@ -428,11 +428,11 @@ func (e *env) requireNewBrowsersLocked(t *testing.T, b *browser, limiter bool) {
 	last, audit := errs[len(errs)-1], audits[len(audits)-1]
 	switch {
 	case limiter:
-		if w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "account_limited" {
-			t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 401 from the limiter's full window (account_limited)", w.Code, last, audit)
+		if w.Code != http.StatusForbidden || last.Code != access.CodeInvalidCredentials || audit.Reason != "account_limited" {
+			t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 403 from the limiter's full window (account_limited)", w.Code, last, audit)
 		}
-	case w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "method_locked":
-		t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 401 from the persisted lock (method_locked)", w.Code, last, audit)
+	case w.Code != http.StatusForbidden || last.Code != access.CodeInvalidCredentials || audit.Reason != "method_locked":
+		t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 403 from the persisted lock (method_locked)", w.Code, last, audit)
 	}
 	if locks := e.meOf(t, b).Methods.Locks; !slices.Equal(locks, []access.Method{access.MethodPassword}) {
 		t.Errorf("locks %v, want the password alone", locks)

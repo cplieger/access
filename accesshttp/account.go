@@ -11,13 +11,14 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // accountAPI is what the handlers call; *account.Service satisfies it, and
 // a test stands a fake in its place to drive every sentinel on every route.
 type accountAPI interface {
 	Authenticator() *access.Authenticator
-	Origins() []access.Origin
+	Origins() []urlform.Origin
 	Rights() []account.Right
 	CountingRights(k *access.Key, u *access.User) []string
 	OwnerCodes() []errcode.Code

@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/core/urlform"
 )
 
 func fetchSite(v string) cred {
@@ -31,7 +32,7 @@ func originOnly(v string) cred {
 func TestExactOrigin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	listed, err := access.ParseOrigin("https://example.com")
+	listed, err := urlform.ParseOrigin("https://example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestExactOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			log := &auditLog{}
-			cfg := gate.Config{Authenticator: f.authn, Audit: log.record, Origins: func() []access.Origin { return []access.Origin{listed} }}
+			cfg := gate.Config{Authenticator: f.authn, Audit: log.record, Origins: func() []urlform.Origin { return []urlform.Origin{listed} }}
 			if tc.unset {
 				cfg.Origins = nil
 			}

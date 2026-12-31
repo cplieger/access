@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // PasskeyLoginBegin starts a discoverable passkey sign-in at c's page origin,
@@ -436,7 +437,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 // passkey under the relying party's ID (ErrNotFound) and page an origin the
 // relying party accepts (its *access.OriginError). It answers those passkeys,
 // or a refusal or a store error.
-func passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page access.Origin) ([]access.PasskeyCredential, error) {
+func passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page urlform.Origin) ([]access.PasskeyCredential, error) {
 	set, on := r.passkeyOps()
 	if !on {
 		return nil, refuse(ErrPasskeysUnavailable)

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/cplieger/access"
@@ -96,29 +97,20 @@ func (s *Service) settled(next SessionPolicy) (SessionPolicy, bool) {
 func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolicy {
 	p, err := s.applyPolicy(ctx, wait)
 	if err != nil {
-		s.policyWarn.On(s.logger()).Warn("access.session.policy_waits", "error_type", errclass.Of(err), "detail", "the next request tries to save it again")
+		s.sometimes(ctx, slog.LevelWarn, "access.session.policy_waits", "error_type", errclass.Of(err), "detail", "the next request tries to save it again")
 	}
 	return p
 }
 
-// logRuleHeld logs, at most once a warnlimit.Interval, the ERROR naming
-// the owner whose missing break-glass path holds r's second-factor rule
-// off, and its remediation: a temporary password, or the rules to change
-// while they leave no owner the path.
+// logRuleHeld logs the ERROR naming the owner whose missing break-glass path holds
+// r's second-factor rule off, and its remediation: a temporary password, or the
+// rules to change while they leave no owner the path.
 func (s *Service) logRuleHeld(r opRules, userID int64) {
-	ok, n := s.heldLog.Allow()
-	if !ok {
-		return
-	}
-	args := []any{"user_id", userID}
-	if n > 0 {
-		args = append(args, "suppressed", n)
-	}
+	args := []any{"user_id", userID, "detail", "this owner has no password with an authenticator app or a recovery code; give them a temporary password on the server"}
 	if field := s.noPathField(r, r); field != "" {
-		s.logger().Error("access.second_factor.waits", append(args, "detail", "the rules leave no owner a password with an authenticator app or a recovery code; change the rules", "field", field)...)
-		return
+		args = []any{"user_id", userID, "detail", "the rules leave no owner a password with an authenticator app or a recovery code; change the rules", "field", field}
 	}
-	s.logger().Error("access.second_factor.waits", append(args, "detail", "this owner has no password with an authenticator app or a recovery code; give them a temporary password on the server")...)
+	s.sometimes(context.Background(), slog.LevelError, "access.second_factor.waits", args...)
 }
 
 // policyApply is what applyPolicyIn wrote.

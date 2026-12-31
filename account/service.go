@@ -19,12 +19,13 @@ import (
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/signinproof"
-	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/keylock"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Service runs the account operations over one Store. Build it with New and
@@ -83,7 +84,7 @@ type Service struct {
 	// held is the configured policy whose second-factor rule the last
 	// apply held off for an owner's missing break-glass path.
 	held        atomic.Pointer[SessionPolicy]
-	policyWarn  warnlimit.Limiter
+	limited     *slogx.Limited // the lines that would come with every request
 	links       mailShare
 	digits      digitsOnTheWay
 	notes       mailShare
@@ -91,10 +92,6 @@ type Service struct {
 	linkMails   inviteMails   // by user, of a link an admin caused
 	mailer      Mailer        // Config.Mailer; nil sends nothing
 	asked       chan struct{} // a place for each name ForgotPassword looks up
-	rulesLog    warnlimit.Limiter
-	heldLog     warnlimit.Limiter
-	claimWarn   warnlimit.Limiter
-	askWarn     warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
@@ -153,6 +150,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	s := &Service{
+		limited:       newLimited(),
 		store:         cfg.Store,
 		policy:        cfg.Policy,
 		authn:         cfg.Authenticator,
@@ -321,15 +319,15 @@ func (s *Service) Authenticator() *access.Authenticator { return s.authn }
 // Rules.Origins as Config.Rules returns them now, none while they are
 // invalid. Give it to gate.Config.Origins so the app's rows admit what the
 // auth routes admit.
-func (s *Service) Origins() []access.Origin {
+func (s *Service) Origins() []urlform.Origin {
 	r, err := s.loadRules()
 	if err != nil {
 		return nil
 	}
-	var out []access.Origin
+	var out []urlform.Origin
 	for _, raw := range append([]string{r.HTTPSOrigin}, r.Origins...) {
 		// An unset HTTPSOrigin is "", which ParseOrigin refuses.
-		if o, err := access.ParseOrigin(raw); err == nil {
+		if o, err := urlform.ParseOrigin(raw); err == nil {
 			out = append(out, o)
 		}
 	}
@@ -530,9 +528,7 @@ func (s *Service) readRules() (Rules, error) { return s.readRulesIn(context.Back
 func (s *Service) readRulesIn(ctx context.Context, tx Tx) (Rules, error) {
 	r, err := s.rulesFn(ctx, tx)
 	if err != nil {
-		if ok, n := s.rulesLog.Allow(); ok {
-			s.logger().Error("access.rules.unreadable", "error_type", errclass.Of(err), "suppressed", n, "detail", "the operation was refused")
-		}
+		s.sometimes(ctx, slog.LevelError, "access.rules.unreadable", "error_type", errclass.Of(err), "detail", "the operation was refused")
 		return Rules{}, fmt.Errorf("account: Config.Rules: %w: %w", access.ErrAuthBackend, err)
 	}
 	return r, nil
