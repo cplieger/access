@@ -51,6 +51,7 @@ type world struct {
 	hint     map[string]string // the account header each page has seen
 	named    []signin.Address
 	owner    *access.User
+	puts     int
 	admitted chan struct{} // gets a value for each request the guard has let in
 }
 
@@ -229,8 +230,9 @@ func (w *world) saved(t *testing.T) (out account.Rules) {
 // the app goes by it.
 func (w *world) put(t *testing.T, section, body string) {
 	t.Helper()
+	w.puts++ // each has a tag of its own, or the app sees no change
 	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-		if _, err := tx.ExecContext(ctx, "insert into settings_sections(name, body, tag, was, mark, who, at) values(?1, ?2, ?3, '', '', 'test', 1) on conflict do update set body = ?2, tag = ?3", section, body, strings.Repeat("a", 26)); err != nil {
+		if _, err := tx.ExecContext(ctx, "insert into settings_sections(name, body, tag, was, mark, who, at) values(?1, ?2, ?3, '', '', 'test', 1) on conflict do update set body = ?2, tag = ?3", section, body, strings.Repeat(string(rune('a'+w.puts)), 26)); err != nil {
 			return err
 		}
 		_, err := tx.Changed(ctx, "settings."+section)

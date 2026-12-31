@@ -130,6 +130,12 @@ func TestTheLoginService(t *testing.T) {
 	if r := must(w.set.Rules(t.Context(), nil)); r.OIDCAdmission.Claim != "" || r.Provisioning.Enabled {
 		t.Errorf("off, its rules are still there: %+v %+v", r.OIDCAdmission, r.Provisioning)
 	}
+	if got := w.saveProvider(t, value, ""); got.code != http.StatusOK {
+		t.Fatalf("switching it on again = %d %s", got.code, got.raw)
+	}
+	if w.shows(t, "Authentik", ""); f.asked.Load() == asked {
+		t.Error("switched on again, it was not asked anew")
+	}
 }
 
 // A login service that is down takes nobody's other ways in, is named on the page and
@@ -198,7 +204,10 @@ func (w *world) through(t *testing.T, idp *accesstest.IdP, during func()) (accou
 	}
 	during()
 	browser := &http.Client{Transport: idp.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	got := must(browser.Do(must(http.NewRequestWithContext(t.Context(), http.MethodGet, to, http.NoBody))))
+	got, err := browser.Do(must(http.NewRequestWithContext(t.Context(), http.MethodGet, to, http.NoBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = got.Body.Close()
 	back := must(got.Location())
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, back.String(), http.NoBody)
@@ -242,12 +251,15 @@ func TestASignInThroughTheLoginService(t *testing.T) {
 		t.Errorf("a sign-in with another secret = %+v", out)
 	}
 	save(value, accesstest.DefaultIdPClientSecret)
-	out, err := w.through(t, idp, func() { save(with(value, map[string]any{"name": "Home"}), "") })
+	out, err := w.through(t, idp, func() {})
 	if err != nil || out.Kind != account.OutcomeSignedIn {
 		t.Fatalf("the sign-in = %+v, %v", out, err)
 	}
 	if u := out.SignedIn.User; strings.Join(u.Rights, " ") != "settings users" || u.OIDC.Issuer != idp.Issuer() || u.Owner {
 		t.Errorf("who comes in is %+v, want the rights of everybody and of admins", u)
+	}
+	if _, err := w.through(t, idp, func() { save(with(value, map[string]any{"name": "Home"}), "") }); err != nil {
+		t.Errorf("a sign-in with a save in the middle = %v", err)
 	}
 	if n := w.lastingKeys(t); n != 0 {
 		t.Errorf("the app keeps %d keys, want none while it does not ask each hour", n)
@@ -327,8 +339,19 @@ func TestALoginServiceNeedsTheAddress(t *testing.T) {
 		}
 	}
 	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.SetSSOMode(ctx, account.SSOForLinked) })
-	if got := w.saveProvider(t, with(authentik("https://login.example.org"), map[string]any{"enabled": false}), ""); got.says() != "value.enabled=provider_needed_by_mode" {
-		t.Errorf("switching it off while people are sent to it = %d %s", got.code, got.says())
+	for name, body := range map[string]string{
+		"it stands":                  "",
+		"its address cannot be used": `{"enabled":true,"issuer":"login","client_id":"c","name":"Authentik"}`,
+		"nobody knows if it is on":   `{"enabled":"yes","issuer":"https://login.example.org","client_id":"c","name":"Authentik"}`,
+	} {
+		value := authentik("https://login.example.org")
+		if body != "" {
+			w.put(t, "provider", body)
+			value = w.send(t, "owner", at(home), http.MethodGet, "/provider", "", nil).body["value"].(map[string]any)
+		}
+		if got := w.saveProvider(t, with(value, map[string]any{"enabled": false}), ""); got.says() != "value.enabled=provider_needed_by_mode" {
+			t.Errorf("switching it off while people are sent to it, and %s = %d %s", name, got.code, got.says())
+		}
 	}
 }
 
@@ -374,7 +397,7 @@ func TestATestOfTheLoginService(t *testing.T) {
 			t.Errorf("%s = %d %s, want %d", who, got.code, got.raw, want)
 		}
 	}
-	if got := w.testProvider(t, "owner", with(authentik(plain.Issuer()), map[string]any{"name": ""}), "x"); got.code != http.StatusBadRequest || got.says() != "value.name=required" {
+	if got := w.testProvider(t, "owner", with(authentik(plain.Issuer()), map[string]any{"name": "", "enabled": false}), "x"); got.code != http.StatusBadRequest || got.says() != "value.name=required" {
 		t.Errorf("a test without a name = %d %s", got.code, got.says())
 	}
 	for range 3 {
@@ -383,6 +406,36 @@ func TestATestOfTheLoginService(t *testing.T) {
 	if got := w.testProvider(t, "owner", authentik(gone), "x"); got.code != http.StatusTooManyRequests {
 		t.Errorf("the eleventh test of the hour = %d %s, want 429", got.code, got.raw)
 	}
+}
+
+// A client secret that does not open any more has to be typed again. Until then nobody
+// comes in through a login service that was built before.
+func TestAClientSecretThatIsLost(t *testing.T) {
+	w, f := setUp(t, at(home)), newFront(t, accesstest.IdPOptions{})
+	value := authentik(f.URL)
+	if got := w.saveProvider(t, value, ""); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %s", got.code, got.raw)
+	}
+	w.shows(t, "Authentik", "")
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.ExecContext(ctx, "insert into settings_secrets(section, name, binding, text, at) values('provider', 'client_secret', 1, 'does not open', 1)")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.put(t, "provider", asJSON(t, value))
+	w.shows(t, "", "Authentik")
+	for secret, want := range map[string]signin.ProviderOutcome{"": signin.ProviderSecretLost, accesstest.DefaultIdPClientSecret: signin.ProviderWorks} {
+		got := w.testProvider(t, "owner", value, secret)
+		var out signin.ProviderTested
+		if err := json.Unmarshal([]byte(got.raw), &out); err != nil || out.Outcome != want || (out.Help == "") != (want == signin.ProviderWorks) {
+			t.Errorf("a test with the secret %q typed = %d %s, want %s", secret, got.code, got.raw, want)
+		}
+	}
+	if got := w.saveProvider(t, value, accesstest.DefaultIdPClientSecret); got.code != http.StatusOK {
+		t.Fatalf("typed again = %d %s", got.code, got.raw)
+	}
+	w.shows(t, "Authentik", "")
 }
 
 // An owner who is none any more when the values arrive tests nothing.

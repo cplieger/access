@@ -8,9 +8,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer builds its provider by itself.
 
-1. **Name `Callback` in `signin.Config`,** the path of your OIDC callback, and take your own settings for the login service, its retry loop and `oidc.NewProvider` out. An app for one person sets `OnePerson` too.
+1. **Name `Callback` in `signin.Config`,** the path of your OIDC callback, and take your own settings for the login service, its retry loop and `oidc.NewProvider` out. `Rules.OIDC`, `Rules.OIDCAdmission` and `Rules.Provisioning` follow from the section now, and `signin.New` refuses them. An app for one person sets `OnePerson` too.
 2. **Mount the four rows** `signin.provider.get`, `signin.provider.save`, `signin.provider.save.check` and `signin.provider.test`.
-3. **Tell your owner before the update:** they type the address, the client ID and the secret once more. Until then everybody comes in with a password or a passkey, so at least one owner needs one of these. Without it, a temporary password from the [command on the server](server-commands.md) helps.
+3. **Tell your owner before the update:** first set the [SSO mode](identity.md#the-sso-mode) to `SSOAlongside` and sign in once with a password or a passkey of the app. With another mode the app does not start until a login service is set up. After the update they type the address, the client ID, the secret, the name, who gets in and what they may do once more, sign in through it, and set the mode again.
 4. **Append `set.Conditions()` to your status,** if you do not have it for the mail server already. It has `login_service_unreachable`.
 5. **Give `account.Config.Breach` the client `set.Breach()`.** The section `factors` has the new switch `refuse_breached`, off at first, and `signin.New` refuses `Rules.Breach`. A switch of your own for leaked passwords goes. `Adapter` refuses an app that forgot the client.
 

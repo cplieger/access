@@ -170,7 +170,7 @@ An app that names `Config.Callback` gets the section `provider`: an owner sets u
 - **`issuer`** is the address the login service has for this app, to the last slash. The page shows the return address to enter there, the app's address with the callback behind it.
 - **`admit`** is the groups that get in. Empty is everybody whom the login service lets through to this app.
 - **`new_accounts`** makes an account for whoever gets in and has none. `rights` is what everybody from the login service may do, and `group_rights` what a group may do beside it. With `sync_rights` both are given anew at each sign-in.
-- **`groups_claim`** is where the login service names the groups. Keycloak's roles need another name than `groups`.
+- **`groups_claim`** is where the login service names the groups: a claim of its own that holds a list of names. Keycloak sends none at first. Give the client the mapper "Group Membership" there with the claim name `groups` and "Full group path" off, or "User Realm Role" with a name such as `roles`, which you then type here.
 - **`certificate`** is the certificate of an authority of your own, as PEM, where the login service has one that no browser knows.
 - **`check_hourly`** asks the login service about once an hour whether somebody is still there ([Is somebody still there](identity.md#is-somebody-still-there)).
 - **In an app for one person** (`Config.OnePerson`) only `enabled`, `issuer`, `client_id`, `name`, `certificate` and `check_hourly` are there. The owner links their own account once, and nobody else comes in through the login service.
@@ -182,7 +182,8 @@ An app that names `Config.Callback` gets the section `provider`: an owner sets u
 | `works` | It was reached and knows the client and the secret |
 | `client_unclear` | It was reached and does not say. One sign-in will |
 | `client_refused` | It knows no such client, or another secret |
-| `unreachable` | Nothing answers there, or a fault |
+| `unreachable` | Nothing answers there, or where it takes codes, or with a fault |
+| `secret_lost` | The saved secret does not open any more, and none was typed |
 | `certificate` | Its certificate is not trusted |
 | `wrong_address` | Something else answers there, or the address differs from what it calls itself |
 
@@ -197,7 +198,7 @@ A save asks the login service nothing, so it works while that is down.
 | `provider_admits_everybody` | Warning | New accounts, and no group named |
 | `provider_new_return_address` | Warning at the address | The login service has to learn the new return address |
 
-**While the login service cannot be reached,** passwords, passkeys and running sign-ins go on. `oidc_unreachable` of `authState` has its name, so the sign-in page says so in place of the button. The app tries again after five seconds, then after ten, and in the end every quarter of an hour. A save and a test that works end the wait. After five minutes `set.Conditions()` has `login_service_unreachable`, with the outcome in `reason`.
+**Until the app has reached the login service,** after a start or a save, passwords, passkeys and running sign-ins go on. `oidc_unreachable` of `authState` has its name, so the sign-in page says so in place of the button. The app tries again after five seconds, then after ten, and in the end every quarter of an hour. A save and a test that works end the wait. After five minutes `set.Conditions()` has `login_service_unreachable`, with the outcome in `reason`. A login service that goes away later keeps its button, and [Is somebody still there](identity.md#is-somebody-still-there) says what happens then.
 
 ## From the server
 

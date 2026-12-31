@@ -10,8 +10,9 @@ import (
 	"github.com/cplieger/go/core/masked"
 )
 
-// RFC 6749 section 5.2: invalid_grant is about the code, so the client is known;
-// invalid_client and unauthorized_client are about the client.
+// RFC 6749 section 5.2: invalid_grant is about the code, so the client is known, and
+// invalid_client is about the client. unauthorized_client is about a client that is known
+// and may not redeem codes, but Keycloak says it with 401 for another secret.
 func TestCheckClient(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -19,11 +20,13 @@ func TestCheckClient(t *testing.T) {
 		secret string
 		want   oidc.ClientCheck
 	}{
-		"the_right_secret":    {nil, accesstest.DefaultIdPClientSecret, oidc.ClientKnown},
-		"another_secret":      {nil, "wrong", oidc.ClientRefused},
-		"unauthorized_client": {answers401(`{"error":"unauthorized_client"}`), "x", oidc.ClientRefused},
-		"only_a_status":       {answers401(`no`), "x", oidc.ClientUnclear},
-		"it_fails":            {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, "x", oidc.ClientUnclear},
+		"the_right_secret":           {nil, accesstest.DefaultIdPClientSecret, oidc.ClientKnown},
+		"another_secret":             {nil, "wrong", oidc.ClientRefused},
+		"unauthorized_client":        {answers401(`{"error":"unauthorized_client"}`), "x", oidc.ClientRefused},
+		"a_client_without_the_grant": {answersWith(http.StatusBadRequest, `{"error":"unauthorized_client"}`), "x", oidc.ClientUnclear},
+		"only_a_status":              {answers401(`no`), "x", oidc.ClientUnclear},
+		"it_fails":                   {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, "x", oidc.ClientUnreached},
+		"nobody_there":               {nil, "x", oidc.ClientUnreached},
 		"a_token_for_a_made_up": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"a","token_type":"Bearer"}`))
@@ -36,6 +39,11 @@ func TestCheckClient(t *testing.T) {
 				srv := httptest.NewServer(tc.answer)
 				t.Cleanup(srv.Close)
 				o.TokenEndpoint = srv.URL
+			}
+			if name == "nobody_there" {
+				srv := httptest.NewServer(http.NotFoundHandler())
+				o.TokenEndpoint = srv.URL
+				srv.Close()
 			}
 			cfg := configFor(accesstest.NewIdP(t, o))
 			cfg.ClientSecret = masked.NewSecret(tc.secret)
@@ -65,10 +73,12 @@ func TestLists(t *testing.T) {
 	}
 }
 
-func answers401(body string) http.HandlerFunc {
+func answers401(body string) http.HandlerFunc { return answersWith(http.StatusUnauthorized, body) }
+
+func answersWith(status int, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
+		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}
 }

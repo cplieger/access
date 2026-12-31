@@ -11,13 +11,15 @@ import (
 // The Go Programming Language Specification, "Exported identifiers": the
 // package's API is its exported package-level names and the exported methods
 // of its exported types. It is closed to configuring a provider and handing
-// it to Method; Error and Unwrap on a listed error type would be the error
+// it to Method, to checking one, and to naming one that
+// is away; Error and Unwrap on a listed error type would be the error
 // interface and errors.Unwrap's path, not new API.
 func TestExportsAreClosed(t *testing.T) {
 	t.Parallel()
 	want := []string{
+		"ClientCheck", "ClientKnown", "ClientRefused", "ClientUnclear", "ClientUnreached",
 		"Config", "Config.Validate", "ErrConfigInvalid", "Method",
-		"NewProvider", "Provider", "Provider.Issuer", "Provider.LogValue",
+		"NewProvider", "Provider", "Provider.CheckClient", "Provider.Issuer", "Provider.Lists", "Provider.LogValue", "Unreached",
 	}
 	got := slices.DeleteFunc(golist.Exported(t, "github.com/cplieger/access/oidc"), func(name string) bool {
 		typ, method, isMethod := strings.Cut(name, ".")

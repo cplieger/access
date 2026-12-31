@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/cplieger/access"
@@ -20,12 +21,15 @@ const (
 	ClientRefused ClientCheck = "refused"
 	// ClientUnclear is an answer that says neither. A sign-in will.
 	ClientUnclear ClientCheck = "unclear"
+	// ClientUnreached says that nothing usable answers where codes are redeemed, though
+	// the provider's document could be read.
+	ClientUnreached ClientCheck = "unreached"
 )
 
 // CheckClient asks the provider whether it knows the app's client, before anybody
 // signs in: it redeems a code that nobody has given out. A provider looks at the
 // client first and at the code after it, and says which of the two it refuses
-// (RFC 6749 section 5.2). It is one refused request in the provider's log.
+// (RFC 6749 section 5.2). It is a refused request in the provider's log, or two.
 func (p *Provider) CheckClient(ctx context.Context) ClientCheck {
 	_, _, err := p.exchange(ctx, &flowState{verifier: oauth2.GenerateVerifier()}, "access-check-"+rand.Text())
 	e, _ := errors.AsType[*access.OIDCExchangeError](err)
@@ -34,8 +38,10 @@ func (p *Provider) CheckClient(ctx context.Context) ClientCheck {
 		return ClientUnclear
 	case e.Code == codeInvalidGrant:
 		return ClientKnown
-	case e.Code == codeInvalidClient, e.Code == codeUnauthorizedClient:
+	case e.Code == codeInvalidClient, e.Code == codeUnauthorizedClient && e.Status == http.StatusUnauthorized: // Keycloak's word for another secret
 		return ClientRefused
+	case e.Status == 0, e.Status >= http.StatusInternalServerError:
+		return ClientUnreached
 	}
 	return ClientUnclear
 }

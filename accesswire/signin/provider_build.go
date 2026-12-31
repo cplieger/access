@@ -191,6 +191,9 @@ func (s *Set) providerIn(ctx context.Context, q sqlitestore.Queryer) (*Provider,
 
 // goBy makes the login service follow what the settings say now.
 func (l *loginService) goBy(w *wantedProvider) {
+	if w == nil {
+		l.built.Store(nil) // switched on again, it is asked anew
+	}
 	if was := l.wanted.Swap(w); w != nil && was != nil && was.key == w.key && was.cannot == w.cannot {
 		return
 	}
@@ -207,7 +210,7 @@ func (l *loginService) again() {
 
 // standing is the provider that stands for w, nil until one does.
 func (l *loginService) standing(w *wantedProvider) *oidc.Provider {
-	if b := l.built.Load(); b != nil && b.key == w.key {
+	if b := l.built.Load(); b != nil && b.key == w.key && w.cannot == "" {
 		return b.provider
 	}
 	return nil
@@ -218,6 +221,10 @@ func (l *loginService) standing(w *wantedProvider) *oidc.Provider {
 // for the same.
 func (l *loginService) run(ctx context.Context, s *Set) {
 	for wait := l.first; ; {
+		select {
+		case <-l.wake: // for what is read below
+		default:
+		}
 		var next <-chan time.Time
 		switch w := l.wanted.Load(); {
 		case w == nil, l.standing(w) != nil:

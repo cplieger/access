@@ -51,14 +51,11 @@ func providerSpecs() map[errcode.Code]string {
 
 // provider judges a save of the login service by what the app has and by what it
 // takes from people. It asks the login service nothing.
-func (c calls) provider(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was, now *Provider) error {
-	if !now.Enabled && (was == nil || !was.Enabled) {
-		return nil
-	}
+func (c calls) provider(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, now *Provider) error {
 	var refused refusal
 	checkProvider(&refused, now)
-	if refused {
-		return nil // at its field, by the section's own check
+	if now.Enabled && bool(refused) {
+		return nil // at its field by the section's own check, or stored so, and then nobody gets in
 	}
 	tx, ok := q.(*sqlitestore.Tx)
 	if !ok {
@@ -93,7 +90,7 @@ func (c calls) providerTakes(ctx context.Context, tx *sqlitestore.Tx, f *setting
 	in := accessdb.In(tx)
 	err = c.accounts.CheckRules(ctx, in, rules)
 	if e, is := errors.AsType[*account.RulesError](err); is && e.Field == "OIDC" {
-		f.Refuse("enabled", CodeProviderNeeded, "enabled")
+		f.Refuse("enabled", CodeProviderNeeded) // also where the page shows "off" for a value nobody can read
 		return nil
 	}
 	if err != nil {
@@ -147,20 +144,17 @@ func (c calls) providerRow() settingsapi.Row {
 	if one := c.set.login.one; one != nil {
 		return &settingsapi.Section[OwnProvider, ProviderSecrets]{
 			Section: one, Title: title, Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded}, Warns: []errcode.Code{CodeProviderLockedOut}, Owners: owners,
-			Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *OwnProvider, now OwnProvider) error {
-				next, before := now.whole(), (*Provider)(nil)
-				if was != nil {
-					before = new(was.whole())
-				}
-				return c.provider(ctx, q, f, before, &next)
+			Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *OwnProvider, now OwnProvider) error {
+				next := now.whole()
+				return c.provider(ctx, q, f, &next)
 			},
 		}
 	}
 	return &settingsapi.Section[Provider, ProviderSecrets]{
 		Section: c.set.login.many, Title: title, Owners: owners,
 		Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded, CodeProviderUsersForAll}, Warns: []errcode.Code{CodeProviderLockedOut, CodeProviderEverybody},
-		Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Provider, now Provider) error {
-			return c.provider(ctx, q, f, was, &now)
+		Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *Provider, now Provider) error {
+			return c.provider(ctx, q, f, &now)
 		},
 	}
 }
@@ -255,11 +249,13 @@ func (c calls) providerTestRow(a *httpwire.Adapter, save httpwire.Access) {
 	const row = name + ".provider.test"
 	request := reflect.TypeFor[ProviderTest]()
 	binding := httpwire.Bind(row, func(ctx context.Context, in httpwire.Call[httpwire.None, httpwire.None, ProviderTest, httpwire.None]) (ProviderTested, error) {
+		in.Body.Value.Enabled = true // what a test needs is what the login service needs
 		return testProvider(ctx, c, c.set.login.many, in.Body.Value, in.Body.Value, in.Body.Secrets)
 	})
 	if one := c.set.login.one; one != nil {
 		request = reflect.TypeFor[OwnProviderTest]()
 		binding = httpwire.Bind(row, func(ctx context.Context, in httpwire.Call[httpwire.None, httpwire.None, OwnProviderTest, httpwire.None]) (ProviderTested, error) {
+			in.Body.Value.Enabled = true
 			return testProvider(ctx, c, one, in.Body.Value, in.Body.Value.whole(), in.Body.Secrets)
 		})
 	}
@@ -281,24 +277,9 @@ func testProvider[T any](ctx context.Context, c calls, section *settings.Section
 		return ProviderTested{}, err
 	}
 	var w *wantedProvider
-	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
-		p, _ := accesswire.Principal(ctx)
-		if ownErr := c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p); ownErr != nil {
-			return ownErr
-		}
-		address, readErr := c.set.Address(ctx, tx)
-		if readErr != nil {
-			return readErr
-		}
-		if address.Address == "" {
-			return invalid(errcode.Field{Path: "value.enabled", Code: CodeProviderNoAddress})
-		}
-		_, secrets, tryErr := section.Try(ctx, tx, settings.Input[T]{Value: body, Secrets: map[string]settings.SecretChange{secretClient: settings.Replace(typed.ClientSecret.Secret)}})
-		if tryErr != nil {
-			return tryErr
-		}
-		w = l.want(c.set, &v, secrets[secretClient], address.Address)
-		return nil
+	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		w, err = wantedToTest(ctx, tx, c, section, body, &v, typed)
+		return err
 	})
 	if bad, is := errors.AsType[errcode.FieldErrors](err); is {
 		return ProviderTested{}, inValue(bad)
@@ -321,7 +302,35 @@ func testProvider[T any](ctx context.Context, c calls, section *settings.Section
 	return out, nil
 }
 
+// wantedToTest is the login service on the page, for an owner alone.
+func wantedToTest[T any](ctx context.Context, tx *sqlitestore.Tx, c calls, section *settings.Section[T], body T, v *Provider, typed ProviderSecrets) (*wantedProvider, error) {
+	p, _ := accesswire.Principal(ctx)
+	if err := c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p); err != nil {
+		return nil, err
+	}
+	address, err := c.set.Address(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if address.Address == "" {
+		return nil, invalid(errcode.Field{Path: "value.enabled", Code: CodeProviderNoAddress})
+	}
+	_, secrets, err := section.Try(ctx, tx, settings.Input[T]{Value: body, Secrets: map[string]settings.SecretChange{secretClient: settings.Replace(typed.ClientSecret.Secret)}})
+	if err != nil {
+		return nil, err
+	}
+	w := c.set.login.want(c.set, v, secrets[secretClient], address.Address)
+	_, is, err := section.Secret(ctx, tx, secretClient)
+	if is == settings.Again && typed.ClientSecret.IsZero() {
+		w.cannot = ProviderSecretLost
+	}
+	return w, err
+}
+
 func (l *loginService) try(ctx context.Context, w *wantedProvider, groups string) ProviderTested {
+	if w.cannot != "" {
+		return ProviderTested{Outcome: w.cannot, Help: w.cannot.help()}
+	}
 	p, err := oidc.NewProvider(ctx, w.config)
 	if err != nil {
 		o := outcomeOf(err)
@@ -333,6 +342,8 @@ func (l *loginService) try(ctx context.Context, w *wantedProvider, groups string
 		o = ProviderWorks
 	case oidc.ClientRefused:
 		o = ProviderClientRefused
+	case oidc.ClientUnreached:
+		o = ProviderUnreachable
 	case oidc.ClientUnclear:
 	}
 	return ProviderTested{Outcome: o, Help: o.help(), Finds: ProviderFinds{Groups: groups != "" && p.Lists(groups), LastingKey: p.Lists("offline_access")}}
