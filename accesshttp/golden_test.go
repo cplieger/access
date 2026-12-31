@@ -93,7 +93,7 @@ func goldenMethods() MethodsView {
 	return MethodsView{
 		Locks:    []access.Method{access.MethodPassword},
 		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
-		SecondFactorHeld: true, RecoveryCode: true,
+		SecondFactorHeld: true, RecoveryCode: true, StepUpWithCode: true,
 		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
 		TOTP:   TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
 	}
@@ -152,7 +152,8 @@ func fixtures() []fixture {
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
 		{name: "ProfileRequest", request: true, value: ProfileRequest{DisplayName: "Alice"}},
-		{name: "PasswordRequest", request: true, value: PasswordRequest{Password: "fixture-password"}},
+		{name: "PasswordRequest", request: true, value: PasswordRequest{Password: "fixture-password", Code: "123456"}},
+		{name: "PasswordRequest.noCode", absent: "code", request: true, value: PasswordRequest{Password: "fixture-password"}},
 		{name: "PasswordChangeRequest", request: true, value: PasswordChangeRequest{CurrentPassword: "fixture-old-password", Password: "fixture-password", KeepKeys: true}},
 		{name: "PasswordChangeRequest.noCurrent", absent: "current_password", request: true, value: PasswordChangeRequest{Password: "fixture-password"}},
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},

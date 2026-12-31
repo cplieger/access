@@ -490,7 +490,7 @@ func (m *accountModel) stepUp(rt *rapid.T) {
 	if !correct {
 		pw = wrongPassword
 	}
-	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(pw))
+	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(pw), "")
 	switch {
 	case !correct:
 		requireErr(rt, "StepUpPassword with a wrong password", err, account.ErrInvalidCredentials)

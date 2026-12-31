@@ -257,6 +257,7 @@ describe("wire fixtures", () => {
       "PasskeySignedInResponse.noWarning",
       "PasskeyStepOutcome.pending",
       "PasswordChangeRequest.noCurrent",
+      "PasswordRequest.noCode",
       "PendingLinkResponse.noCreate",
       "RecoveryCodeIssuedResponse.none",
       "RegistrationOutcome.pending",
@@ -318,12 +319,13 @@ describe("wire fixtures", () => {
     },
   );
 
-  it.each(["SetupPasswordRequest.noToken", "PasswordChangeRequest.noCurrent"])(
-    "%s without password is refused",
-    (name) => {
-      expect(validatorFor(typeOf(name))(without(fixture(name), "password"))).toBeUndefined();
-    },
-  );
+  it.each([
+    "SetupPasswordRequest.noToken",
+    "PasswordChangeRequest.noCurrent",
+    "PasswordRequest.noCode",
+  ])("%s without password is refused", (name) => {
+    expect(validatorFor(typeOf(name))(without(fixture(name), "password"))).toBeUndefined();
+  });
 
   // The security standard's rule 6.4: an admin never chooses a user's password, so the body
   // takes none, as accesshttp's strict decoder refuses one.

@@ -140,7 +140,10 @@ const parseAddressCodeRequest: Validator<AddressCodeRequest> = object({ code: re
 
 const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
 
-const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(str) });
+const parsePasswordRequest: Validator<PasswordRequest> = object({
+  password: req(str),
+  code: opt(str),
+});
 
 const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
   current_password: opt(str),

@@ -595,7 +595,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
 	}

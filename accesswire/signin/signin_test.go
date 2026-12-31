@@ -255,7 +255,7 @@ func TestALostAnswer(t *testing.T) {
 	}
 	// The cookie changes at a new sign-in from the same session, and it is still
 	// the same session.
-	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), access.NewSecret(pass))
+	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), access.NewSecret(pass), "")
 	if err != nil {
 		t.Fatal(err)
 	}

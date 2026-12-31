@@ -63,7 +63,7 @@ func serveStepUpPassword(h *Handler, c *call) error {
 		return err
 	}
 	password := access.NewSecret(req.Password)
-	is, err := h.acct.StepUpPassword(c.r.Context(), c.client, c.p, password)
+	is, err := h.acct.StepUpPassword(c.r.Context(), c.client, c.p, password, req.Code)
 	if err != nil {
 		return err
 	}
