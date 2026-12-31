@@ -384,7 +384,7 @@ func TestANewKey(t *testing.T) {
 		}
 	})
 	h.open = false
-	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "enter again on its settings page: 7.") || !strings.Contains(say, "recovery code") {
+	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "after that: 7.") || !strings.Contains(say, "app admin reset-second-factor") {
 		t.Errorf("new-key = %d, %q, %q", code, out, say)
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
@@ -395,6 +395,27 @@ func TestANewKey(t *testing.T) {
 	}
 	if code, _, _ := h.run(t, "new-key", "alice@home"); code != 2 {
 		t.Errorf("new-key for somebody = %d, want 2", code)
+	}
+}
+
+// TestLogSetup says how the first person gets in, and nothing once somebody has.
+func TestLogSetup(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	say := func() {
+		accessadmin.LogSetup(t.Context(), slog.New(slog.NewTextHandler(h.logs, nil)), h.accounts, "docker exec notes /notes", "https://notes.example.org")
+	}
+	say()
+	for _, want := range []string{"msg=access.setup.open", "address=https://notes.example.org", `command="docker exec notes /notes admin setup-token"`} {
+		if !h.logs.contains(want) {
+			t.Errorf("the log of a new app does not have %q", want)
+		}
+	}
+	h = newHost(t)
+	h.user(t, "alice@home", true)
+	say()
+	if h.logs.contains("access.setup.open") {
+		t.Error("the log of an app with an owner has the line")
 	}
 }
 

@@ -29,8 +29,10 @@ type Config struct {
 	// address is no setting of its own.
 	SetAddress func(ctx context.Context, address string) (account.RulesImpact, error)
 	// NewKey makes a new key file in place of one that is missing, for good, and answers
-	// how many of the app's saved secrets have to be entered again. While the old one is
-	// there it is [ErrKeyThere]. Nil is an app that keeps nothing sealed.
+	// how many of the app's saved secrets have to be entered again. It counts before it
+	// makes one, so data it cannot read is an error and no key. It never replaces a file:
+	// where one is there, or another call was faster, it answers [ErrKeyThere]. The app
+	// seals with the new key from its next start. Nil is an app that keeps nothing sealed.
 	NewKey func(ctx context.Context) (again int64, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
@@ -203,11 +205,11 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		return done{}, errNoKey
 	}
 	again, err := h.cfg.NewKey(ctx)
-	say := "The app has a new key."
+	say := "The app has a new key. Start it again before you do anything else."
 	if again > 0 {
-		say += fmt.Sprintf(" Saved secrets to enter again on its settings page: %d.", again)
+		say += fmt.Sprintf(" Saved secrets to enter again on its settings page after that: %d.", again)
 	}
-	return done{say: say + " Whoever has an authenticator app signs in with their recovery code once and sets up a new one. Without the code, give them a temporary password with --reset-second-factor. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
+	return done{say: say + " Whoever has an authenticator app then signs in with a passkey, or once with their recovery code, and sets up a new one. For somebody who has neither, use " + h.cfg.Program + " admin " + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
