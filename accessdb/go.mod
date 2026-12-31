@@ -4,12 +4,13 @@ go 1.27.5
 
 require (
 	github.com/cplieger/access v1.0.0-dev.96
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.37
+	github.com/cplieger/go/core v1.0.0-dev.18
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.41
 )
 
 require (
-	github.com/cplieger/go/core v1.0.0-dev.18 // indirect
 	github.com/cplieger/go/health/v2 v2.1.0-dev.21 // indirect
+	github.com/cplieger/go/measure/v3 v3.0.0-dev.8 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
