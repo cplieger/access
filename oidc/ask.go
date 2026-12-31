@@ -1,7 +1,6 @@
 package oidc
 
 import (
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -38,6 +37,8 @@ type lastingKey struct {
 	// InBody reports that the provider takes the client's name in the body and not
 	// in the header.
 	InBody bool `json:"b,omitempty"`
+	// Until is when Token ends, as it or the provider states, zero for no end.
+	Until time.Time `json:"u,omitzero"`
 }
 
 // stated is where the provider stated a claim, or the person's name under
@@ -144,13 +145,25 @@ func (p *Provider) firstKey(tok *oauth2.Token, k *lastingKey) wiring.OIDCKey {
 		return wiring.OIDCKey{}
 	}
 	k.Token = tok.RefreshToken
+	return p.sealKey(k, statedLeft(tok))
+}
+
+// statedLeft is how long tok says its refresh token works on, zero for nothing.
+func statedLeft(tok *oauth2.Token) time.Duration {
 	left, _ := tok.Extra("refresh_token_expires_in").(float64)
-	return p.sealKey(k, time.Duration(left)*time.Second)
+	return time.Duration(left) * time.Second
 }
 
 // sealKey is k for the store, with the times its token states, or the provider
-// states of it: left, zero for none.
+// states of it: left, zero for none, which leaves the end that k has.
 func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
+	from, until := timesOf(k.Token)
+	switch {
+	case left > 0:
+		k.Until = p.cfg.Now().Add(left)
+	case !until.IsZero():
+		k.Until = until
+	}
 	plain, err := json.Marshal(k)
 	if err != nil {
 		return wiring.OIDCKey{}
@@ -160,12 +173,7 @@ func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
 		p.log().Warn("access.oidc.key_too_long", "issuer", p.cfg.IssuerURL, "detail", "nobody is asked about with a key that is too long to keep")
 		return wiring.OIDCKey{}
 	}
-	out := wiring.OIDCKey{Sealed: value}
-	out.From, out.Until = timesOf(k.Token)
-	if left > 0 {
-		out.Until = p.cfg.Now().Add(left)
-	}
-	return out
+	return wiring.OIDCKey{Sealed: value, From: from, Until: k.Until}
 }
 
 // timesOf is when a token that is a readable JWT is taken (RFC 7519 §4.1.4,
@@ -205,11 +213,12 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 		return out
 	}
 	out.Outcome = wiring.OIDCNoAnswer // until all of it has been read
-	next := cmp.Or(tok.RefreshToken, k.Token)
-	if next != k.Token || !current { // sealed again too, before the app lets its key before go
-		k.Token = next
-		left, _ := tok.Extra("refresh_token_expires_in").(float64)
-		if fresh := p.sealKey(&k, time.Duration(left)*time.Second); fresh.Sealed == "" || keep(fresh) != nil {
+	left, another := statedLeft(tok), tok.RefreshToken != "" && tok.RefreshToken != k.Token
+	if another {
+		k.Token, k.Until = tok.RefreshToken, time.Time{}
+	}
+	if another || left > 0 || !current { // the last: before the app lets its own key before go
+		if fresh := p.sealKey(&k, left); fresh.Sealed == "" || keep(fresh) != nil {
 			return out
 		}
 	}

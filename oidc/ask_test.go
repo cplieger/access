@@ -313,7 +313,7 @@ func TestAskKeepsTheNextKeyFirst(t *testing.T) {
 
 // NIST SP 800-57 Part 1 Rev. 5 section 5.3.4: a provider that keeps to one key has
 // it sealed under the app's new key with the next question, before the app lets its
-// key before go.
+// key before go. The end that the provider stated for it stays.
 func TestAskSealsAKeyAgain(t *testing.T) {
 	t.Parallel()
 	keys, err := sealed.OpenKeyFile(t.Context(), filepath.Join(t.TempDir(), "keys", "sealing.key"))
@@ -324,12 +324,15 @@ func TestAskSealsAKeyAgain(t *testing.T) {
 	if err := keys.Create(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	o := family1
+	o, says := family1, `,"refresh_token":"the one key","refresh_token_expires_in":3600`
 	o.Refresh = func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"a","token_type":"Bearer"}`))
+		_, _ = fmt.Fprint(w, `{"access_token":"a","token_type":"Bearer"`+says+`}`)
 	}
 	a := newAsker(t, o, func(c *oidc.Config) { c.LastingKeys = keys.Sealer() })
+	a.now.Store(1_700_000_000)
+	a.ask(t)
+	says = `,"refresh_token":"the one key"`
 	first := a.key.Sealed
 	if a.ask(t); a.key.Sealed != first {
 		t.Error("a key under the app's key of today was written again")
@@ -343,12 +346,24 @@ func TestAskSealsAKeyAgain(t *testing.T) {
 	if code := sealed.RunRotateKey(t.Context(), sealed.RotateInput{KeyFile: keys, Hooks: map[string]sealed.ResealHook{"app": idle}}, nil, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("the change of the key ended with %d", code)
 	}
+	says = "" // RFC 6749 section 6: no key in the answer, so the one there is goes on
 	if a.ask(t); a.key.Sealed == first {
 		t.Fatal("the key is still sealed under the app's key before")
+	}
+	if !a.key.Until.Equal(time.Unix(1_700_003_600, 0)) {
+		t.Errorf("it ends at %v now, want the end the provider stated", a.key.Until)
 	}
 	again := a.key.Sealed
 	if a.ask(t); a.key.Sealed != again {
 		t.Error("it was sealed a second time")
+	}
+	says = `,"refresh_token_expires_in":7200`
+	if a.ask(t); !a.key.Until.Equal(time.Unix(1_700_007_200, 0)) {
+		t.Errorf("it ends at %v, want the later end the provider states of it now", a.key.Until)
+	}
+	says = `,"refresh_token":"another"`
+	if a.ask(t); !a.key.Until.IsZero() {
+		t.Errorf("another key ends at %v, want none stated", a.key.Until)
 	}
 }
 

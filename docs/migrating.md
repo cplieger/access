@@ -13,7 +13,7 @@ access had a type of its own for a secret and one for what seals. Both are gone,
 3. **Change the key with `sealed.RunRotateKey`** and `account.ResealHook(store)` ([Changing the key](totp.md#changing-the-key)), in place of `Service.ResealTOTP` with two keys in a ring.
 4. **Start with empty accounts,** or have everybody with an authenticator app set it up again: what was sealed before does not open.
 
-The errors `ErrSealInvalid`, `ErrSealExpired` and `ErrSealTooLarge` are `sealed.ErrInvalid`, `sealed.ErrExpired` and `sealed.ErrTooLarge`. A key that a login service gives may be up to 64 KiB long now, where it was 3 KB.
+The errors `ErrSealInvalid`, `ErrSealExpired` and `ErrSealTooLarge` are `sealed.ErrInvalid`, `sealed.ErrExpired` and `sealed.ErrTooLarge`. access keeps a login service's key of up to about 60 KB now, where the limit was 3 KB.
 
 ## An API key works over plain HTTP at home
 
