@@ -24,13 +24,16 @@ var Codes = []errcode.Code{
 }
 
 // Plain is a's refusal of r when r did not arrive over HTTPS: Authenticate's
-// own, made before it reads any credential, with its unlisted-proxy WARN.
-// It is nil for a secure request.
+// own, made with no credential read, not even an API key that access.Config.PlainKeys
+// would let in, and with its unlisted-proxy WARN. It is nil for a secure request.
 func Plain(a *access.Authenticator, r *http.Request) error {
 	if a.ClientAddr(r).Secure {
 		return nil
 	}
-	_, err := a.Authenticate(r)
+	bare := r.WithContext(r.Context())
+	bare.Header = r.Header.Clone()
+	bare.Header.Del("Authorization")
+	_, err := a.Authenticate(bare)
 	return err
 }
 

@@ -945,7 +945,7 @@ func sessionOperations() []operation {
 		{name: "APIKeys", class: classOwnKeys, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.APIKeys(ctx, p); return err }, want: none}
 		}},
-		{name: "KeySelf", class: classKey, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "KeySelf", class: classKey, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.KeySelf(ctx, p); return err }, want: none}
 		}},
 		{name: "RenameAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

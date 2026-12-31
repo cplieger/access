@@ -134,8 +134,13 @@ func (h *Handler) methodChecked(next http.Handler, s *routeSpec, d *Descriptor) 
 	})
 }
 
-// securedOnly answers a plain request before anything else reads it.
+// securedOnly answers a plain request before anything else reads it. A route for API keys
+// alone leaves that to its guard, which lets a key of the home network in
+// (access.Config.PlainKeys).
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
+	if d.Class == ClassKey {
+		return next
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := admission.Plain(h.acct.Authenticator(), r); err != nil {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, &authnError{err: err})

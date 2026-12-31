@@ -181,7 +181,8 @@ var syntheticAdminUser = User{
 // Rights; else the first [ErrUnauthenticated] a verifier returned, or bare
 // ErrUnauthenticated, and any other verifier error at once. A nil or disabled
 // User, or an empty Method, is an [*InvalidCredentialError]. A plain request
-// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then one
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), but for an API key that
+// [Config.PlainKeys] lets in, then one
 // carrying more than one credential [ErrMixedCredentials], before the bypass. It writes a session's
 // activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
@@ -198,7 +199,7 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
-		return Principal{}, ErrHTTPSRequired
+		return a.plainKey(r, ca)
 	}
 	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
 		return Principal{}, ErrMixedCredentials
@@ -239,6 +240,26 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 		return Principal{}, unusable
 	}
 	return Principal{}, ErrUnauthenticated
+}
+
+// plainKey authenticates r, a plain request, by its API key where Config.PlainKeys lets
+// ca send one, and refuses every other before it reads anything.
+func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, error) {
+	if _, ok := bearerToken(r); !ok || a.cfg.PlainKeys == nil || a.anyCookie(r) || !a.cfg.PlainKeys(ca) {
+		return Principal{}, ErrHTTPSRequired
+	}
+	p, _, err := a.keys.Verify(r.Context(), r)
+	if err != nil {
+		return Principal{}, err
+	}
+	p.IP = ca.IP()
+	return a.grant(p)
+}
+
+// anyCookie reports whether r, which has a Bearer credential, carries a cookie of access
+// beside it.
+func (a *Authenticator) anyCookie(r *http.Request) bool {
+	return slices.ContainsFunc(a.cfg.Cookie.Names(), func(name string) bool { return bearer.Mixed(r, name) })
 }
 
 // Recheck re-validates p for a long-lived connection and returns it with
@@ -325,6 +346,9 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 func (a *Authenticator) grant(p Principal) (Principal, error) {
 	if err := refuseGrant(&p); err != nil {
 		return Principal{}, err
+	}
+	if p.source == sourceAPIKey && !p.Secure && (slices.Contains(p.Rights, RightUsers) || slices.Contains(p.Rights, RightAPIKeys)) {
+		return Principal{}, ErrKeyNeedsHTTPS
 	}
 	p.User = p.User.Clone()
 	p.Rights = slices.Clone(p.Rights)

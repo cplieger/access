@@ -72,6 +72,13 @@ type Config struct {
 	// address, unmapped, Secure is r.TLS != nil, and Direct is false when
 	// Forwarded, X-Forwarded-For, X-Real-IP or X-Forwarded-Proto is present.
 	ClientAddr func(*http.Request) ClientAddr
+	// PlainKeys reports whether an API key may come over plain HTTP from the client c, as
+	// one does that a script or a widget at home sends, which often cannot trust the app's
+	// own certificate. An app passes account.Locality's Local, which takes clients of the
+	// home network alone. It is asked of a plain request that carries one Bearer credential
+	// and none of the app's cookies, and then only an API key is taken, one that may manage
+	// neither people nor API keys (else [ErrKeyNeedsHTTPS]). Nil takes none.
+	PlainKeys func(c ClientAddr) bool
 	// Verifier runs between the built-in session and API-key verifiers. The
 	// API-key verifier refuses every Bearer value it cannot find, so a
 	// Verifier for another Bearer credential answers ok false and a nil error

@@ -354,6 +354,39 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 	}
 }
 
+// TestAKeyInClearEveryClass: where the app takes keys of the home network in clear, a row
+// admits one as over HTTPS, a write too, and nothing else.
+func TestAKeyInClearEveryClass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	authn, err := access.New(f.store, access.Config{Logger: f.logger(), Cookie: access.CookieConfig{Name: "gate_session"}, PlainKeys: func(access.ClientAddr) bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: authn}, classRoutes, s)
+	for _, rt := range classRoutes {
+		if rt.Class == gate.Public {
+			continue
+		}
+		for who, tc := range map[string]struct {
+			c    cred
+			same bool // as over HTTPS
+		}{"key": {keyReadCred, true}, "session": {sessionCred, false}, "none": {noCred, false}} {
+			t.Run(rt.Name+"_"+who, func(t *testing.T) {
+				t.Parallel()
+				a, over := doPlain(t, f, g, rt.Method, rt.Path, tc.c, nonBrowser), do(t, f, g, rt.Method, rt.Path, tc.c, nonBrowser)
+				if tc.same && (a.status != over.status || a.code != over.code) {
+					t.Errorf("in clear %s %s = %d %q, over HTTPS %d %q; want the same", rt.Method, rt.Path, a.status, a.code, over.status, over.code)
+				}
+				if !tc.same && (a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired) {
+					t.Errorf("in clear %s %s as %s = %d %q, want 403 auth_https_required", rt.Method, rt.Path, who, a.status, a.code)
+				}
+			})
+		}
+	}
+}
+
 // TestPlainDecidedBeforeOrigin pins standard rule 5.1's order on a gate
 // write: the transport is decided before rule 11.3's origin check, so a
 // plain request on an unsafe Session or Scoped row gets 403

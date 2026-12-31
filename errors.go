@@ -1,6 +1,9 @@
 package access
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Errors of authentication. A verifier's or the [Authenticator]'s refusal
 // carries one of the first three, [ErrHTTPSRequired] or
@@ -36,9 +39,12 @@ var (
 	// missing or disabled.
 	ErrAccountDisabled = errors.New("access: account disabled")
 	// ErrHTTPSRequired refuses a plain request ([ClientAddr.Secure] false):
-	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
-	// error, so it stops the chain.
+	// [Authenticator.Authenticate]'s answer to every one that [Config.PlainKeys] does
+	// not let in. It wraps no other error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
+	// ErrKeyNeedsHTTPS is the ErrHTTPSRequired of an API key that may manage people or
+	// API keys, sent in clear where another key would do.
+	ErrKeyNeedsHTTPS = fmt.Errorf("%w: this API key may manage people or API keys", ErrHTTPSRequired)
 	// ErrMixedCredentials refuses a request carrying more than one
 	// credential, a session cookie beside a Bearer credential or two
 	// Authorization lines, whose principal would be ambiguous:

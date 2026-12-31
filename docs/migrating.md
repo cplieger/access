@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key works over plain HTTP at home
+
+For an app that wants it, two lines ([An API key at home](plain-http.md#an-api-key-at-home)):
+
+1. **`access.Config.PlainKeys`** is `account.Locality`'s `Local`, so a script or a widget in the home network may send its key without your certificate.
+2. **`httpserver.GateConfig.HomeKeys`** lets the HTTP port hand such a request on.
+
+A key that may manage people or API keys gets 403 `auth_https_required` with the new reason `key_manages`. Say beside those two rights that such a key needs HTTPS. Without the two lines nothing changes.
+
 ## People get a new password by mail
 
 An app that sends no mail changes only what steps 2 and 4 to 7 name.

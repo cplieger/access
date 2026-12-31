@@ -67,4 +67,38 @@ func TestKeySelf(t *testing.T) {
 		}
 		e.requireRefused(t, do(e.route(t, "authKeySelf"), withBearer(e.at(t, "authKeySelf", "", ""), old.Plaintext)), access.CodeKeyInvalid)
 	})
+	t.Run("in_clear_at_home", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.PlainKeys = func(access.ClientAddr) bool { return true } }})
+		e.createUser(t, "root@home", adminRights)
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "widget", Rights: []string{"read"}})
+		ops := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{"read", access.RightUsers}})
+		plain := func(route string, key access.Secret) *http.Request {
+			r := withBearer(e.at(t, route, "", ""), key)
+			r.TLS = nil
+			return r
+		}
+		got := decoded[KeyView](t, e, do(e.route(t, "authKeySelf"), plain("authKeySelf", k.Plaintext)), http.StatusOK)
+		if got.ID != Number(k.Key.ID) {
+			t.Errorf("a key in clear gets %+v, want its own entry", got)
+		}
+		refused := e.requireRefused(t, do(e.route(t, "authKeySelf"), plain("authKeySelf", ops.Plaintext)), access.CodeHTTPSRequired)
+		if refused.Reason != ReasonKeyManages {
+			t.Errorf("a key that manages people is refused with the reason %q, want %s", refused.Reason, ReasonKeyManages)
+		}
+		used := func() time.Time {
+			key, _, err := e.mem.APIKeyByID(t.Context(), k.Key.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return key.LastUsedAt
+		}
+		before := used()
+		for _, route := range []string{"authKeys", "authAdminUsers", "authMe", "authLoginPassword", "authLogout"} {
+			e.requireRefused(t, do(e.route(t, route), plain(route, k.Plaintext)), access.CodeHTTPSRequired)
+		}
+		if !used().Equal(before) {
+			t.Error("a route that takes nothing in clear counted the key as used")
+		}
+	})
 }

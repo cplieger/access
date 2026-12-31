@@ -38,6 +38,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "custom_credential_refused", err: &access.InvalidCredentialError{Method: "agent", Err: access.ErrAccountDisabled}, code: "auth_invalid_credentials"},
 		{name: "key_refused", err: &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}, code: "auth_key_invalid"},
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required"},
+		{name: "key_needs_https", err: access.ErrKeyNeedsHTTPS, code: "auth_https_required", reason: "key_manages"},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required"},
 		{name: "person_required", err: account.ErrSessionRequired, code: "person_required"},
 		{name: "right_required", err: &account.RightError{Right: access.RightUsers}, code: "auth_right_required"},

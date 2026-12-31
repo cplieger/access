@@ -129,12 +129,13 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 	return rw
 }
 
-// securedOnly answers a plain request before the origin check next runs,
-// so the transport is decided first (the standard's rule 5.1).
+// securedOnly keeps a plain request from the origin check next runs, so the
+// transport is decided first (the standard's rule 5.1). admit refuses it but for an API
+// key of the home network (access.Config.PlainKeys), which no browser sends by itself.
 func (rw *row) securedOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := admission.Plain(rw.g.cfg.Authenticator, r); err != nil {
-			rw.g.unauthenticated(w, r, &rw.route, err)
+		if !rw.g.cfg.Authenticator.ClientAddr(r).Secure {
+			rw.admit(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)

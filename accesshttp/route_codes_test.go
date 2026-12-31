@@ -52,7 +52,7 @@ func operationScenarios() map[scenarioKey]scenario {
 func plainScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	for i := range specs {
-		if specs[i].plainOK {
+		if specs[i].plainOK || specs[i].class == ClassKey { // the guard of a route for keys answers it
 			continue
 		}
 		route := specs[i].name
