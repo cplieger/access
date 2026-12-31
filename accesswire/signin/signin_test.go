@@ -630,6 +630,9 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
 		t.Errorf("the names are %+v, want the old one kept", last)
 	}
+	if !slices.Equal(w.landed, []signin.Origin{moved}) {
+		t.Errorf("Landed ran at %q, want it once, with the new address in force", w.landed)
+	}
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, home); err != nil {
 		t.Errorf("back again = %v", err)
 	}
