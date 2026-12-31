@@ -13,7 +13,8 @@ import (
 // networks of the proxies the app trusts. None trusts nobody, so no header counts.
 //
 // A trusted proxy has to write X-Forwarded-Proto by itself on every request, in
-// place of what the client sent. A trusted peer that sends no header a proxy writes
+// place of what the client sent, and the address it saw at the end of
+// X-Forwarded-For. A trusted peer that sends no header a proxy writes
 // calls for itself, such as another container beside the proxy: its own connection
 // says whether it is secure, and it is no direct client.
 func ClientAddr(r *http.Request, trusted ...netip.Prefix) access.ClientAddr {

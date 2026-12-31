@@ -218,7 +218,8 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 		return wiring.OIDCAnswer{Outcome: wiring.OIDCUnusable}
 	}
 	if !current { // before the app lets its own key before go
-		if again := p.sealKey(&k, 0); again.Sealed == "" || keep(again) != nil {
+		again := p.sealKey(&k, 0)
+		if again.Leaves = true; again.Sealed == "" || keep(again) != nil {
 			return wiring.OIDCAnswer{Outcome: wiring.OIDCNoAnswer}
 		}
 	}

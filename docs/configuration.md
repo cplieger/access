@@ -93,7 +93,7 @@ access.Config{
 }
 ```
 
-- **A proxy you trust has to write `X-Forwarded-Proto` on every request.** One that takes plain HTTP, reaches you over TLS and writes no header at all would pass for secure.
+- **A proxy you trust has to write two headers itself, on every request:** `X-Forwarded-Proto` in place of what the client sent, and the address it saw at the end of `X-Forwarded-For`. nginx does neither until you tell it to, and then a stranger chooses the address your limits count on. A proxy that takes plain HTTP, reaches you over TLS and writes no header at all would pass for secure.
 - **A trusted peer that writes no header of a proxy calls for itself,** such as another container beside the proxy. Its own connection says whether it is secure, and it is never `Direct`.
 - **What a stranger writes is not believed,** and takes `Direct` away from them.
 

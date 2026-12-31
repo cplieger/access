@@ -176,7 +176,7 @@ code := sealed.RunRotateKey(ctx, sealed.RotateInput{
 - **The old key goes a day later or more,** with `sealed.RetireKey` in the running app. `account.PendingCount` is the count of access for it.
 - **Leave no part out.** What a part without a hook has sealed no longer opens once the old key is gone. The settings of `sqlitestore` have no hook yet, so an app that keeps secrets there offers neither command until they do.
 
-The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app, also when the login service does not answer. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/dev/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
+The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app. Where the login service could not be reached when your app started, it can ask only once it is back, so let the old key go after that. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/dev/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
 
 ## When the key file is gone
 

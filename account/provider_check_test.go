@@ -631,6 +631,28 @@ func TestALinkBringsItsKey(t *testing.T) {
 	}
 }
 
+// A key that is sealed again before it is sent counts as sent: when the answer is
+// lost, the service may have used it up, and its next no says nothing about the
+// person (RFC 6749 section 6).
+func TestAKeySealedAgainCountsAsSent(t *testing.T) {
+	t.Parallel()
+	a := newScripted(t, true, nil)
+	at := a.now()
+	u, session, _ := a.managed(t, account.ProviderCheck{Key: "under the key before", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+	a.answer = wiring.OIDCAnswer{Sent: true}
+	a.during = func(_ context.Context, keep func(wiring.OIDCKey) error) {
+		if err := keep(wiring.OIDCKey{Sealed: "again", Leaves: true}); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := a.authenticate(t.Context(), session); err != nil {
+		t.Fatalf("a request whose answer was lost = %v, want signed in", err)
+	}
+	if rec, _, err := a.mem.ProviderCheckByUserID(t.Context(), u.ID); err != nil || rec.Key != "again" || !rec.Sent {
+		t.Errorf("the record = %+v, %v; want the key as it was sealed again, noted as sent", rec, err)
+	}
+}
+
 // A store that fails once does not lose what the service said.
 func TestARefusalIsSavedAgain(t *testing.T) {
 	t.Parallel()
