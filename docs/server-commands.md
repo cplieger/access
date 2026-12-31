@@ -28,7 +28,7 @@ The secret alone goes to the standard output, and every other word to the error 
 
 `set-address` works where your app keeps its address in the [settings of the sign-in](signin-settings.md). It says how many passkeys stop working and how many people have no way in left. The old address stays among the names the app answers to.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file is there. What people have to do after it is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`. It refuses while the key file is there. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -56,7 +56,7 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	SetAddress: func(ctx context.Context, address string) (account.RulesImpact, error) {
 		return set.SetAddress(ctx, accounts, address)
 	},
-	// Makes a key where none is, so that new-key works; it answers how many saved secrets have to be entered again:
+	// Counts the saved secrets that have to be entered again, then makes a key where no file is, so that new-key works:
 	NewKey: app.newKey,
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
@@ -68,7 +68,13 @@ go func() {
 }()
 ```
 
-`Accounts` may answer nil while your accounts are not open. The commands then say so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
+`Accounts` may answer nil while your accounts are not open. Every command but `new-key` then says so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
+
+At each start, once your ports are open, say in the log how the first person gets in. `LogSetup` writes one line with the address and the command that prints the code, and nothing once somebody has an account:
+
+```go
+accessadmin.LogSetup(ctx, logger, accounts, "docker exec app app", "https://notes.example.org")
+```
 
 In `main`, everything behind `app admin` is a command. `Run` takes it with its verb, and answers a wrong one with the list of commands and exit code 2:
 

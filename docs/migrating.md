@@ -42,6 +42,10 @@ Whoever has a password and an authenticator app, and neither a passkey nor singl
 1. **Ask before you make a key:** `accessdb.Sealed(ctx, tx)` counts the values that only the old one opens. While there are some, start without the file ([When the key file is gone](totp.md#when-the-key-file-is-gone)).
 2. **`accessadmin.Config.NewKey`** is new, for the command `new-key`. Without it the command says that your app has no key file.
 
+## The log says how the first person gets in
+
+Call `accessadmin.LogSetup` at each start. While nobody has an account it writes one line, `access.setup.open`, with the address and the command that prints the setup code.
+
 ## An app of one person has no calls about other people
 
 For an app whose `Policy` is `account.SingleOwnerPolicy{}`, or one of its own that admits one account.
