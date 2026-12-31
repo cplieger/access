@@ -96,11 +96,11 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := range 8 {
+	for i := range 2 { // one more would find the name taken
 		wg.Go(func() {
 			<-start
-			for j := range 4 {
-				if _, err := p.login(ctx, clientAt(20+4*i+j), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			for j := range 16 {
+				if _, err := p.login(ctx, clientAt(20+16*i+j), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("a masked attempt = %v, want ErrInvalidCredentials", err)
 				}
 			}

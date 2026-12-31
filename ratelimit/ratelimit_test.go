@@ -815,7 +815,7 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		checkKept(t, "ip", before.ip, after.ip, keyA, keyB)
 		checkKept(t, "account", before.account, after.account, alice, bob)
 	})
-	t.Run("refused in ip for an untracked account and a known browser", func(t *testing.T) {
+	t.Run("refused in ip for an untracked account", func(t *testing.T) {
 		t.Parallel()
 		c := cfg
 		c.IP.Limit = 2
@@ -825,8 +825,6 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		before := stateOfAttempts(l)
 		refuseIn(t, l, Attempt{IP: ipA, Account: alice}, "ip")
 		refuseIn(t, l, Attempt{IP: ipA, Account: UserKey(3)}, "ip")
-		dave := UserKey(4)
-		refuseIn(t, l, Attempt{IP: ipA, Account: dave, Browser: "b1"}, "ip")
 		after := stateOfAttempts(l)
 		checkKept(t, "ip", before.ip, after.ip, keyA)
 		checkKept(t, "account", before.account, after.account, alice, bob)

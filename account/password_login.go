@@ -2,8 +2,6 @@ package account
 
 import (
 	"context"
-	"sync"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
@@ -12,8 +10,9 @@ import (
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
 // docs/configuration.md "Rate limiter" gives. A full window of its address ends
-// it before anything is read. Then a known browser (knownBrowser) is keyed on
-// its user without reading the typed name; any other request goes on as a new
+// it before anything is read, but for a cookie of a known browser, whose tries
+// count nowhere but on itself. Such a browser (knownBrowser) is keyed on its user
+// without reading the typed name; any other request goes on as a new
 // one, its cookie set aside, through the anonymous hash permit, which one try on a
 // name holds at a time (newBrowserPermit), and the name's one user read. A full
 // account window is masked (rule 1.7). It answers the user's ID, 0 for none, the
@@ -21,7 +20,8 @@ import (
 // a new one's anonymous permit, which the caller releases.
 func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
 	ip := ratelimit.IPKey(c.IP())
-	if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
+	ipErr := s.limiter.CheckIP(ip)
+	if ipErr != nil && c.Device.IsZero() {
 		return nil, 0, nil, nil, ipErr
 	}
 	browser, err := s.knownBrowser(ctx, c, canonical)
@@ -29,6 +29,9 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (
 		return nil, 0, nil, nil, err
 	}
 	u := browser.user
+	if u == nil && ipErr != nil {
+		return nil, 0, nil, nil, ipErr
+	}
 	var held hashPermit
 	if u == nil {
 		if held, err = s.newBrowserPermit(ctx, canonical); err != nil {
@@ -51,39 +54,6 @@ func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (
 		return res, userID, nil, nil, err
 	}
 	return res, userID, browser, held, nil
-}
-
-// guestWait is how long a new browser's try waits for the one before it on its name.
-const guestWait = time.Second
-
-// guestPermit is a new browser's permit, and its name's one place.
-type guestPermit struct {
-	hashPermit
-	free func()
-}
-
-func (p guestPermit) Release() {
-	p.hashPermit.Release()
-	p.free()
-}
-
-// newBrowserPermit is the anonymous permit for a new browser's try on canonical. One try
-// on a name holds one at a time, and the next waits for it empty-handed: a flood on one
-// name then takes one place of the anonymous share and leaves the others to everybody
-// else. access.ErrHashBusy is a wait that was too long, or a full share.
-func (s *Service) newBrowserPermit(ctx context.Context, canonical string) (hashPermit, error) {
-	waiting, cancel := context.WithTimeout(ctx, guestWait)
-	defer cancel()
-	free, err := s.guests.Lock(waiting, canonical)
-	if err != nil {
-		return nil, busy(err)
-	}
-	permit, err := s.hashes.anonymous(ctx)
-	if err != nil {
-		free()
-		return nil, err
-	}
-	return guestPermit{hashPermit: permit, free: sync.OnceFunc(free)}, nil
 }
 
 // signedInOn is knownBrowser's answer: the user whose browser the request
