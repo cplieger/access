@@ -99,7 +99,7 @@ func (v Stay) timeouts() access.SessionTimeouts {
 
 // checkAddress is the section's own check.
 func checkAddress(f settings.Findings, v Address) {
-	if o, ok := v.Address.parse(); v.Address != "" && (!ok || !isName(o)) {
+	if v.Address != "" && !v.Address.isAddress() {
 		f.Refuse("address", errcode.FieldPattern, "address")
 	}
 	for i, a := range v.Aliases {
@@ -115,7 +115,7 @@ func checkAddress(f settings.Findings, v Address) {
 
 // usable is v without what is no name or stands there twice, a value of its own.
 func (v Address) usable() Address {
-	if o, ok := v.Address.parse(); !ok || !isName(o) {
+	if !v.Address.isAddress() {
 		v.Address = ""
 	}
 	names := Origins{} // a page reads a list
@@ -133,6 +133,12 @@ func (v Address) usable() Address {
 func (v Origin) parse() (urlform.Origin, bool) {
 	o, err := urlform.ParseOrigin(string(v))
 	return o, err == nil && o.Scheme() == "https" && o.String() == string(v)
+}
+
+// isAddress reports whether v can be an app's address.
+func (v Origin) isAddress() bool {
+	o, ok := v.parse()
+	return ok && isName(o)
 }
 
 // isName reports whether o can be an app's address: a name that a browser makes
