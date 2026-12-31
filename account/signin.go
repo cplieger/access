@@ -124,7 +124,7 @@ func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *acc
 }
 
 // usableTOTP reports whether u holds a TOTP record that reads as present.
-func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+func usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	if !totpOn(r) {
 		return false, nil
 	}
@@ -242,7 +242,7 @@ func settable(r Rules, u *access.User, canEnrol, passkeys bool) []access.Method 
 // enrolment it leads to is not empty.
 func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) {
 	var set []access.Method
-	held, err := s.usableTOTP(ctx, tx, r, u)
+	held, err := usableTOTP(ctx, tx, r, u)
 	if err != nil {
 		return nil, err
 	}
