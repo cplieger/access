@@ -3,6 +3,7 @@ package accesswire_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -20,10 +21,20 @@ import (
 // TestAKeyInClearChangesNoSecret: the standard's rule 5.1. A key that the app takes over
 // plain HTTP at home writes there, but on no row whose request can hold a secret, a public
 // one included: httpwire finds that in the types of the row. Nor does it on a row that asks
-// people for a recent sign-in. Over HTTPS it writes all of them.
+// people for a recent sign-in. Over HTTPS it writes all of them. Where the app takes no key
+// in clear the public row is as it was.
 func TestAKeyInClearChangesNoSecret(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, setup{plainKeys: true})
+	for _, takes := range []bool{true, false} {
+		t.Run(fmt.Sprintf("taken_%t", takes), func(t *testing.T) {
+			t.Parallel()
+			testKeyInClear(t, takes)
+		})
+	}
+}
+
+func testKeyInClear(t *testing.T, takes bool) {
+	f := newFixture(t, setup{plainKeys: takes})
 	f.addKey(t, "key write", rightWrite)
 	type mark struct {
 		Seen bool `json:"seen"`
@@ -79,6 +90,15 @@ func TestAKeyInClearChangesNoSecret(t *testing.T) {
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, r)
 		return rec
+	}
+	if !takes {
+		if rec := ask("http://example.com/api/share/open", `{"token":"0123456789abcdef"}`); rec.Code != http.StatusNoContent {
+			t.Errorf("POST in clear to the public row = %d %s, want it served", rec.Code, rec.Body)
+		}
+		if rec := ask("http://example.com/api/mark/set", `{"seen":true}`); rec.Code != http.StatusForbidden {
+			t.Errorf("POST in clear with a key = %d %s, want it refused", rec.Code, rec.Body)
+		}
+		return
 	}
 	for _, tc := range []struct {
 		url, body string

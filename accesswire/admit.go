@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -32,7 +33,7 @@ func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds boo
 		return g.admitSetup(r, name, holds)
 	}
 	row, ok := policy.RowOf(a)
-	if !ok && a.TakesSecret && r.Header.Get("Authorization") != "" && !g.authn.ClientAddr(r).Secure {
+	if !ok && a.TakesSecret && plainkey.Taken(g.authn, r) {
 		// The HTTP port hands on what looks like an API key at home, to this row too.
 		e, _ := access.ErrorFor(access.ErrSecretNeedsHTTPS)
 		return httpwire.Refuse(httpwire.Anonymous(), wireError(&e), "")

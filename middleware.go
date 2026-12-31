@@ -70,7 +70,8 @@ func init() {
 func init() {
 	plainkey.Taken = func(authn any, r *http.Request) bool {
 		a := authenticatorOf("plainkey.Taken", authn)
-		return a.takesPlainKey(r, a.ClientAddr(r))
+		ca := a.ClientAddr(r)
+		return !ca.Secure && a.takesPlainKey(r, ca)
 	}
 }
 

@@ -90,6 +90,14 @@ func TestKeySelf(t *testing.T) {
 			}
 		}
 	})
+	t.Run("over_https_nobody_asks_where_from", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) {
+			c.PlainKeys = func(access.ClientAddr) bool { t.Error("PlainKeys was asked about a request over HTTPS"); return false }
+		}})
+		e.createUser(t, "root@home", adminRights)
+		ask(t, e, e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}}).Plaintext)
+	})
 	t.Run("in_clear_at_home", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.PlainKeys = func(access.ClientAddr) bool { return true } }})

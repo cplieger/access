@@ -391,6 +391,22 @@ func TestAKeyInClearEveryClass(t *testing.T) {
 	}
 }
 
+// TestAKeyInClearIsAskedAboutOnce: an app may change its mind about a client between two
+// questions. A no is the answer then, and no way around the check of where a write comes from.
+func TestAKeyInClearIsAskedAboutOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	asked := 0
+	authn, err := access.New(f.store, access.Config{Logger: f.logger(), Cookie: access.CookieConfig{Name: "gate_session"}, PlainKeys: func(access.ClientAddr) bool { asked++; return asked > 1 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := mustGate(t, gate.Config{Authenticator: authn}, classRoutes, &served{})
+	if a := doPlain(t, f, g, http.MethodPost, "/scoped", keyReadCred, crossSite); a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {
+		t.Errorf("a write from another website = %d %q, want 403 auth_https_required", a.status, a.code)
+	}
+}
+
 // TestPlainDecidedBeforeOrigin pins standard rule 5.1's order on a gate
 // write: the transport is decided before rule 11.3's origin check, so a
 // plain request on an unsafe Session or Scoped row gets 403
