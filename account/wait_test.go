@@ -244,4 +244,9 @@ func TestWhoSeesTheWait(t *testing.T) {
 	seen(account.FailedTries{Method: access.MethodPassword, Count: 10, WaitUntil: a.now().Add(30 * time.Second)}, "after ten")
 	a.pass(30 * time.Second)
 	seen(account.FailedTries{Method: access.MethodPassword, Count: 10}, "after the wait")
+	a.fail(t, "alice@home", 1)
+	rec, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword)
+	rec.Count, rec.Locked, rec.LockedAt = account.FailureCap, true, a.now()
+	storeFailure(t, a.mem, a.svc, rec, "alice@home")
+	seen(account.FailedTries{Method: access.MethodPassword, Count: account.FailureCap, Locked: true}, "once it is locked, which waits for nothing")
 }

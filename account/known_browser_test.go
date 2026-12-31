@@ -301,11 +301,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("UserByUsername = %v, %v", found, err)
 		}
-		res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.StepKey(alice.ID)})
-		if err != nil {
-			t.Fatalf("the window's one failure of a second step from a new browser = %v", err)
-		}
-		res.Fail()
+		failStep(t, f.limiter, alice.ID)
 	}
 	// enrolTOTP is a TOTP enrolment's begin and finish on ticket from c; a
 	// finish from step 1's known browser is admitted beside the full account
@@ -464,6 +460,16 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 	})
 }
 
+// failStep is one failed second step of the user whose ID is id, from a new browser.
+func failStep(t *testing.T, l *ratelimit.Limiter, id int64) {
+	t.Helper()
+	res, err := l.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.StepKey(id)})
+	if err != nil {
+		t.Fatalf("a second step from a new browser = %v", err)
+	}
+	res.Fail()
+}
+
 // TestPasskeySecondStepKeepsStepOnesBrowser: a passkey second step is a known
 // browser's only on step 1's, as every later step is. With the new browsers'
 // account window full, step 1's browser finishes with its next cookie and
@@ -485,9 +491,7 @@ func TestPasskeySecondStepKeepsStepOnesBrowser(t *testing.T) {
 			step1.Device = x
 			out, err := p.step1(t.Context(), step1, "alice@home", goodPassword)
 			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-			if _, err := p.login(t.Context(), clientAt(9), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Fatalf("the window's one failure from a new browser = %v, want ErrInvalidCredentials", err)
-			}
+			failStep(t, p.limiter, u.ID)
 			finish := clientAt(1)
 			if same {
 				finish.Device = nextCookie(t, p.mem, x)
