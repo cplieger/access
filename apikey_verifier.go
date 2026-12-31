@@ -78,7 +78,7 @@ func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error {
 	case endsOverlap:
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.Log(ctx, v.cfg.log(), slog.LevelWarn, "touch", "access.api_key.touch_failed", "api_key_id", p.KeyID, "error_type", errclass.Of(err))
+		a.keys.warn.Log(ctx, v.cfg.log(), slog.LevelWarn, "touch", "access.api_key.touch_failed", "api_key_id", p.KeyID, "error_type", errclass.Of(err))
 		return nil
 	}
 }

@@ -23,7 +23,7 @@ A reverse proxy must therefore pass the browser's Host unchanged, its port inclu
 
 `urlform.ParseOrigin` folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `urlform.OriginReason`.
 
-It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is rewritten as a browser serializes it, so `[::ffff:1.2.3.4]` becomes `[::ffff:102:304]`. No passkey works at an IP address in any spelling. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is a `*urlform.OriginError`.
+It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, each of at most 63 characters and 253 in all, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is rewritten as a browser serializes it, so `[::ffff:1.2.3.4]` becomes `[::ffff:102:304]`. No passkey works at an IP address in any spelling. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is a `*urlform.OriginError`.
 
 ## The origin policy
 
