@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,13 +19,14 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/sqlitestore"
 )
 
-// front is an IdP that can be down.
+// front is an IdP that can be down, or gone from its address.
 type front struct {
 	*httptest.Server
 	idp   *accesstest.IdP
-	down  atomic.Bool
+	fault atomic.Int64 // the status it answers with, 0 while it works
 	asked atomic.Int64
 }
 
@@ -35,8 +37,8 @@ func newFront(t *testing.T, o accesstest.IdPOptions) *front {
 		if strings.HasSuffix(r.URL.Path, "/openid-configuration") {
 			f.asked.Add(1)
 		}
-		if f.down.Load() {
-			w.WriteHeader(http.StatusServiceUnavailable)
+		if status := f.fault.Load(); status != 0 {
+			w.WriteHeader(int(status))
 			return
 		}
 		out := must(http.NewRequestWithContext(r.Context(), r.Method, f.idp.Issuer()+r.URL.Path, r.Body))
@@ -133,8 +135,8 @@ func TestTheLoginService(t *testing.T) {
 // A login service that is down takes nobody's other ways in, is named on the page and
 // asked again, and a test that works ends the wait.
 func TestALoginServiceThatIsDown(t *testing.T) {
-	w, f := setUp(t, at(home)), newFront(t, accesstest.IdPOptions{})
-	f.down.Store(true)
+	w, f := setUp(t, at(home), func(s *signin.Set) { s.RetryAfter(time.Hour) }), newFront(t, accesstest.IdPOptions{})
+	f.fault.Store(http.StatusServiceUnavailable)
 	if got := w.saveProvider(t, authentik(f.URL), accesstest.DefaultIdPClientSecret); got.code != http.StatusOK {
 		t.Fatalf("a save while it is down = %d %s, want it saved", got.code, got.raw)
 	}
@@ -145,7 +147,7 @@ func TestALoginServiceThatIsDown(t *testing.T) {
 	if c := w.set.Conditions(); len(c) != 0 {
 		t.Errorf("after a moment the status says %+v, want nothing yet", c)
 	}
-	w.set.FailingFor(6 * time.Minute)
+	w.set.FailingFor(t, 6*time.Minute)
 	c := w.set.Conditions()
 	if len(c) != 1 || c[0].Code != "login_service_unreachable" {
 		t.Fatalf("after six minutes the status says %+v", c)
@@ -153,13 +155,110 @@ func TestALoginServiceThatIsDown(t *testing.T) {
 	if why, _ := c[0].Facts.Text("reason"); why != "unreachable" {
 		t.Errorf("its reason is %q", why)
 	}
-	f.down.Store(false)
+	f.fault.Store(0)
 	if got := w.testProvider(t, "owner", authentik(f.URL), ""); got.code != http.StatusOK {
 		t.Fatalf("the test = %d %s", got.code, got.raw)
 	}
 	w.shows(t, "Authentik", "")
 	if c := w.set.Conditions(); len(c) != 0 {
 		t.Errorf("once it is back the status says %+v", c)
+	}
+}
+
+// The app asks by itself again until it is there, and goes on counting from the first
+// failure when the reason changes.
+func TestALoginServiceIsAskedAgain(t *testing.T) {
+	w, f := setUp(t, at(home), func(s *signin.Set) { s.RetryAfter(time.Millisecond) }), newFront(t, accesstest.IdPOptions{})
+	f.fault.Store(http.StatusServiceUnavailable)
+	if got := w.saveProvider(t, authentik(f.URL), ""); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %s", got.code, got.raw)
+	}
+	w.shows(t, "", "Authentik")
+	w.set.FailingFor(t, 6*time.Minute)
+	f.fault.Store(http.StatusNotFound)
+	for deadline, why := time.Now().Add(20*time.Second), ""; why != "wrong_address"; time.Sleep(time.Millisecond) {
+		c := w.set.Conditions()
+		if len(c) != 1 || time.Now().After(deadline) {
+			t.Fatalf("with another reason the status says %+v, want one line, since six minutes ago", c)
+		}
+		why, _ = c[0].Facts.Text("reason")
+	}
+	f.fault.Store(0)
+	w.shows(t, "Authentik", "")
+}
+
+// through is a whole sign-in through idp: the app sends the browser there, it comes back,
+// and during runs in between.
+func (w *world) through(t *testing.T, idp *accesstest.IdP, during func()) (account.OIDCOutcome, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	to, err := w.accounts.OIDCStart(w.client(at(home)), rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, home+"/api/auth/oidc/start", http.NoBody), "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	during()
+	browser := &http.Client{Transport: idp.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	got := must(browser.Do(must(http.NewRequestWithContext(t.Context(), http.MethodGet, to, http.NoBody))))
+	_ = got.Body.Close()
+	back := must(got.Location())
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, back.String(), http.NoBody)
+	for _, c := range rec.Result().Cookies() {
+		r.AddCookie(c)
+	}
+	q := back.Query()
+	out, _, err := w.accounts.OIDCFinish(t.Context(), w.client(at(home)), access.Principal{}, httptest.NewRecorder(), r, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
+	return out, err
+}
+
+// lastingKeys is how many keys the app keeps to ask the login service again.
+func (w *world) lastingKeys(t *testing.T) (n int) {
+	t.Helper()
+	if err := w.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		return tx.QueryRowContext(ctx, "select count(*) from access_provider_checks where sealed <> ''").Scan(&n)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Somebody comes in through the login service as the page says it: with an account of
+// their own, the rights of their groups, and a key for asking again where the page asks
+// for one. A save in between ends no sign-in.
+func TestASignInThroughTheLoginService(t *testing.T) {
+	w, idp := setUp(t, at(home)), accesstest.NewIdP(t, accesstest.IdPOptions{LastingKeys: true, Groups: []string{"family", "admins"}})
+	value := with(authentik(idp.Issuer()), map[string]any{
+		"admit": []string{"family"}, "new_accounts": true, "sync_rights": true, "rights": []string{"settings"}, "check_hourly": false,
+		"group_rights": []any{map[string]any{"group": "admins", "rights": []string{"users"}}},
+	})
+	save := func(value map[string]any, secret string) {
+		t.Helper()
+		if got := w.saveProvider(t, value, secret); got.code != http.StatusOK {
+			t.Fatalf("the save = %d %s", got.code, got.raw)
+		}
+		w.shows(t, value["name"].(string), "")
+	}
+	save(value, "another secret")
+	if out, err := w.through(t, idp, func() {}); err == nil {
+		t.Errorf("a sign-in with another secret = %+v", out)
+	}
+	save(value, accesstest.DefaultIdPClientSecret)
+	out, err := w.through(t, idp, func() { save(with(value, map[string]any{"name": "Home"}), "") })
+	if err != nil || out.Kind != account.OutcomeSignedIn {
+		t.Fatalf("the sign-in = %+v, %v", out, err)
+	}
+	if u := out.SignedIn.User; strings.Join(u.Rights, " ") != "settings users" || u.OIDC.Issuer != idp.Issuer() || u.Owner {
+		t.Errorf("who comes in is %+v, want the rights of everybody and of admins", u)
+	}
+	if n := w.lastingKeys(t); n != 0 {
+		t.Errorf("the app keeps %d keys, want none while it does not ask each hour", n)
+	}
+	save(with(value, map[string]any{"check_hourly": true}), "")
+	if _, err := w.through(t, idp, func() {}); err != nil || w.lastingKeys(t) != 1 {
+		t.Errorf("with the hourly look the sign-in = %v, and the app keeps %d keys, want one", err, w.lastingKeys(t))
+	}
+	save(with(value, map[string]any{"admit": []string{"friends"}}), "")
+	if out, err := w.through(t, idp, func() {}); !errors.Is(err, account.ErrNotAdmitted) {
+		t.Errorf("somebody of no such group = %+v, %v, want ErrNotAdmitted", out, err)
 	}
 }
 
@@ -184,6 +283,7 @@ func TestWhatALoginServiceNeeds(t *testing.T) {
 		"a_group_twice":               {map[string]any{"group_rights": []any{map[string]any{"group": "a", "rights": []string{}}, map[string]any{"group": "a", "rights": []string{}}}}, "value.group_rights[1].group=duplicate"},
 		"a_group_twice_in_who_enters": {map[string]any{"admit": []string{"a", "a"}}, "value.admit[1]=duplicate"},
 		"accounts_that_can_nothing":   {map[string]any{"new_accounts": true}, "value.rights=required"},
+		"rights_anew_without_a_group": {map[string]any{"sync_rights": true, "rights": []string{"settings"}}, ""},
 		"users_for_everybody":         {map[string]any{"sync_rights": true, "rights": []string{"users"}}, "value.rights=provider_users_for_everybody"},
 		"groups_from_nowhere":         {map[string]any{"groups_claim": "", "admit": []string{"a"}}, "value.groups_claim=required"},
 	} {
@@ -283,6 +383,38 @@ func TestATestOfTheLoginService(t *testing.T) {
 	if got := w.testProvider(t, "owner", authentik(gone), "x"); got.code != http.StatusTooManyRequests {
 		t.Errorf("the eleventh test of the hour = %d %s, want 429", got.code, got.raw)
 	}
+}
+
+// An owner who is none any more when the values arrive tests nothing.
+func TestATestOfSomebodyWhoWasTheOwner(t *testing.T) {
+	w := setUp(t, at(home))
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	w.send(t, "owner", at(home), http.MethodGet, "/provider", "", nil)
+	demote := func() {
+		w.update(t, func(ctx context.Context, tx account.Tx) error {
+			u := *w.owner
+			u.Owner = false
+			return tx.UpdateUser(ctx, &u)
+		})
+	}
+	got := w.sendFrom(t, "owner", at(home), http.MethodPost, "/provider/test", "", &late{text: strings.NewReader(asJSON(t, map[string]any{"value": authentik(idp.Issuer())})), before: demote})
+	if got.code != http.StatusForbidden || got.says() != "auth_right_required" {
+		t.Errorf("the test = %d %s, want it refused", got.code, got.raw)
+	}
+}
+
+// late is a body before which something happens.
+type late struct {
+	text   io.Reader
+	before func()
+}
+
+func (l *late) Read(p []byte) (int, error) {
+	if l.before != nil {
+		l.before()
+		l.before = nil
+	}
+	return l.text.Read(p)
 }
 
 // Its secret is sealed in the file, no answer has it, and the app gives it to what

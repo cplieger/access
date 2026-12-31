@@ -41,6 +41,7 @@ type loginService struct {
 	wake     chan struct{}
 	callback string
 	tests    turnstile
+	first    time.Duration // the wait after the first try
 }
 
 // providerKey is the values a provider stands for.
@@ -68,7 +69,7 @@ type providerFailure struct {
 }
 
 func newLoginService(cfg *Config) *loginService {
-	l := &loginService{callback: cfg.Callback, keys: cfg.Sealer, flows: sealed.NewEphemeral(), wake: make(chan struct{}, 1)}
+	l := &loginService{callback: cfg.Callback, keys: cfg.Sealer, flows: sealed.NewEphemeral(), wake: make(chan struct{}, 1), first: firstRetry}
 	if l.keys.KeyIDs().Current == "" { // the app's key is away: ask with nothing that is stored, and keep nothing
 		l.keys = sealed.NewEphemeral()
 	}
@@ -216,7 +217,7 @@ func (l *loginService) standing(w *wantedProvider) *oidc.Provider {
 // five seconds at first and a quarter of an hour in the end, for as long as they ask
 // for the same.
 func (l *loginService) run(ctx context.Context, s *Set) {
-	for wait := firstRetry; ; {
+	for wait := l.first; ; {
 		var next <-chan time.Time
 		switch w := l.wanted.Load(); {
 		case w == nil, l.standing(w) != nil:
@@ -230,7 +231,7 @@ func (l *loginService) run(ctx context.Context, s *Set) {
 		case <-ctx.Done():
 			return
 		case <-l.wake:
-			wait = firstRetry
+			wait = l.first
 		case <-next:
 		}
 	}

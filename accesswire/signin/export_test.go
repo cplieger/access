@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	"github.com/cplieger/go/sqlitestore"
@@ -23,9 +24,19 @@ func (s *Set) Lag(stop func(), db *sqlitestore.DB, do func()) {
 	s.now.Store(was)
 }
 
-// FailingFor makes the login service one that has been away for d.
-func (s *Set) FailingFor(d time.Duration) {
-	f := *s.login.failing.Load()
-	f.since = time.Now().Add(-d)
-	s.login.failing.Store(&f)
+// RetryAfter is the wait after a first try that failed, for a Set that is not open yet.
+func (s *Set) RetryAfter(d time.Duration) { s.login.first = d }
+
+// FailingFor makes the login service one that has been away for d, once a try has
+// failed.
+func (s *Set) FailingFor(t *testing.T, d time.Duration) {
+	t.Helper()
+	was := s.login.failing.Load()
+	for deadline := time.Now().Add(20 * time.Second); was == nil; was = s.login.failing.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("no try has failed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	s.login.failing.Store(&providerFailure{since: time.Now().Add(-d), reason: was.reason})
 }

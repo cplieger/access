@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -87,11 +88,14 @@ func newWorld(t *testing.T) *world { return buildWorld(t, &signin.Factors{}) }
 
 func newApp(t *testing.T) *world { return buildWorld(t, nil) }
 
-func buildWorld(t *testing.T, saved *signin.Factors) *world {
+func buildWorld(t *testing.T, saved *signin.Factors, prepare ...func(*signin.Set)) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
 	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Callback: "/api/auth/oidc/callback", Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }}))
+	for _, do := range prepare {
+		do(w.set)
+	}
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
@@ -132,9 +136,9 @@ func (w *world) table(adapter *httpwire.Adapter) (*httpwire.API, error) {
 }
 
 // setUp is newWorld after a first setup from the page at.
-func setUp(t *testing.T, from opened) *world {
+func setUp(t *testing.T, from opened, prepare ...func(*signin.Set)) *world {
 	t.Helper()
-	w := newWorld(t)
+	w := buildWorld(t, &signin.Factors{}, prepare...)
 	w.setUpFrom(t, from)
 	w.enter(t, "owner elsewhere", w.owner, time.Now())
 	w.enter(t, "owner, old sign-in", w.owner, time.Now().Add(-time.Hour))
@@ -333,9 +337,15 @@ func (w *world) send(t *testing.T, who string, from opened, method, path, tag st
 
 func (w *world) sendBody(t *testing.T, who string, from opened, method, path, tag, body string) reply {
 	t.Helper()
+	return w.sendFrom(t, who, from, method, path, tag, strings.NewReader(body))
+}
+
+// sendFrom reads the body when the app does.
+func (w *world) sendFrom(t *testing.T, who string, from opened, method, path, tag string, body io.Reader) reply {
+	t.Helper()
 	ctx := httpserver.WithTestAuthorityCovering(context.Background(), from.host, httpserver.CredentialNames{EveryWrite: true})
-	r := httptest.NewRequestWithContext(ctx, method, "https://"+from.host+"/api/signin"+path, strings.NewReader(body))
-	if body != "" {
+	r := httptest.NewRequestWithContext(ctx, method, "https://"+from.host+"/api/signin"+path, body)
+	if text, is := body.(*strings.Reader); !is || text.Len() > 0 {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", from.browser)
 	}
