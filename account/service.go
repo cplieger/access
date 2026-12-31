@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
+	"github.com/cplieger/access/internal/signinproof"
 	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
@@ -52,6 +53,8 @@ type Service struct {
 	// through its success Update.
 	names  *keylock.Set[string]
 	guests guests
+	puzzle bool // Config.Puzzle
+	proofs *signinproof.Maker
 	// steps orders the steps of one pending sign-in: a step holds its
 	// ticket's lock from its read of the ticket until its answer is settled
 	// in the cache.
@@ -182,7 +185,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
 		firstOwner:    cfg.FirstOwner,
+		puzzle:        cfg.Puzzle,
 	}
+	s.proofs = signinproof.New(s.now)
 	if s.totpUnwired = s.totp == (TOTPConfig{}); s.totpUnwired {
 		s.totp.Away = true
 	}

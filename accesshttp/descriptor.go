@@ -314,6 +314,7 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 var specs = []routeSpec{
 	{name: "authState", method: http.MethodGet, path: "/state", doc: "Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[StateResponse](), op: "State", serve: serveState, plainOK: true},
 	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, setsSession: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword, resend: ResendSingleUse, firstOwner: true, trusts: true},
+	{name: "authLoginTask", method: http.MethodPost, path: "/login/task", doc: "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody, counts once, and is there only in an app that asks for such proofs.", success: http.StatusOK, class: ClassPublic, response: typeOf[LoginTaskResponse](), op: "SignInTask", serve: serveLoginTask, resend: ResendConverging},
 	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), setsSession: true, op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword, resend: ResendCreatesRevocable, trusts: true},
 	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code or, after a temporary password or a link by mail, answers the step that sets a new credential.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), setsSession: true, op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode, resend: ResendSingleUse, trusts: true},
 	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin, resend: ResendReplacesSecret},
@@ -456,7 +457,8 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable).
+	"SignInTask": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound),
+	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeTaskRequired, access.CodeBusy, access.CodeAccountsUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, account.ReasonEmpty, account.ReasonDisallowedCharacter, account.ReasonTooLong).
 		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),

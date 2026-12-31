@@ -112,8 +112,12 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 			if (set.RecoveryCode != "") != tc.code {
 				t.Errorf("recovery_code %q, want one: %t", set.RecoveryCode, tc.code)
 			}
-			if c := w.Result().Cookies(); len(c) != 0 {
-				t.Errorf("the replacement set cookies %v, want none", c)
+			_, device := e.names()
+			if c := w.Result().Cookies(); len(c) != 1 || c[0].Name != device {
+				t.Errorf("the replacement set cookies %v, want that of a known browser alone", c)
+			}
+			if list, err := accesstest.Direct(e.mem).BrowsersByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(list) != 1 {
+				t.Errorf("alice's browsers = %+v, %v; want the one she set it on", list, err)
 			}
 			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(ss) != 0 {
 				t.Errorf("alice holds %d sessions (%v), want none", len(ss), err)

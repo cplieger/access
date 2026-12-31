@@ -201,6 +201,19 @@ func (AuthenticatorAssertionResponseJSON) ForeignNames() string {
 type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password" wire:"nonempty"`
+	// SolvedTask is what solving authLoginTask's task gave, for this one try; absent while the
+	// sign-in is not asked for one.
+	SolvedTask string `json:"solved_task,omitempty"`
+}
+
+// LoginTaskResponse is authLoginTask's answer: 58 bytes in base64url without padding. They
+// are a ticket of 42 bytes and the target of 16. The ticket holds two bytes, the cost and
+// the number of steps, both of 4 bytes and big-endian, and what the server reads itself.
+// The proof is the ticket and the counter of 4 bytes, below the number of steps, for which
+// PBKDF2-HMAC-SHA-256 gives the target: the ticket is the password, the counter and 12
+// zero bytes are the salt, and the cost is the number of iterations.
+type LoginTaskResponse struct {
+	Task string `json:"task"`
 }
 
 // RegisterPasswordRequest is authRegisterPassword's body.
@@ -426,10 +439,14 @@ type StateResponse struct {
 	Restored bool `json:"restored"`
 	// OwnerPasswordsOnly is account.State's: keep the password form for the owner.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
+	// SingleUser is account.State's: nobody else is there to ask for help.
+	SingleUser bool `json:"single_user"`
 	// PasswordLink is account.State's: the page offers a link by mail for a new
 	// password.
 	PasswordLink bool `json:"password_link"`
-	Passkeys     bool `json:"passkeys"`
+	// LoginTask is account.State's: fetch a task and solve it while the person types.
+	LoginTask bool `json:"login_task"`
+	Passkeys  bool `json:"passkeys"`
 	// PasskeyLogin is account.State's: the page shows the passkey button.
 	PasskeyLogin bool `json:"passkey_login"`
 	Secure       bool `json:"secure"`
@@ -542,6 +559,9 @@ type UserMethodsView struct {
 	// mail with their link is doing; absent when none went since the app was started.
 	NoWayIn  bool               `json:"no_way_in"`
 	LinkMail account.InviteMail `json:"link_mail,omitempty"`
+	// PasswordTries is how many passwords in a row were wrong on browsers the account does
+	// not know, and until when none is looked at there; absent when none was.
+	PasswordTries *FailedTriesView `json:"password_tries,omitempty"`
 }
 
 // TemporaryPasswordView is a listed user's live temporary password.
@@ -1056,6 +1076,11 @@ type ActivityView struct {
 
 // FailedTriesView is one method's failed tries.
 type FailedTriesView struct {
+	// WaitUntil is until when a password is not looked at on a browser the account does
+	// not know, since too many were wrong; absent for no wait.
+	WaitUntil time.Time `json:"wait_until,omitzero"`
+	// LastAt is the time of the last one; absent for a count of 0.
+	LastAt time.Time     `json:"last_at,omitzero"`
 	Method access.Method `json:"method"`
 	Count  Count         `json:"count"`
 	Locked bool          `json:"locked"`
@@ -1170,7 +1195,15 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}
 	}
+	if l.PasswordTries != (account.FailedTries{}) {
+		tries := failedTriesView(l.PasswordTries)
+		v.Methods.PasswordTries = &tries
+	}
 	return v
+}
+
+func failedTriesView(f account.FailedTries) FailedTriesView {
+	return FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked, WaitUntil: f.WaitUntil, LastAt: f.LastAt}
 }
 
 func passkeyView(pk *account.Passkey) PasskeyView {
@@ -1188,7 +1221,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, SingleUser: st.SingleUser, PasswordLink: st.PasswordLink, LoginTask: st.LoginTask, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, OIDCUnreachable: st.OIDCUnreachable, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
@@ -1273,7 +1306,7 @@ func activityView(p *account.ActivityPage) ActivityView {
 		v.Entries[i] = activityEntryView(&p.Entries[i])
 	}
 	for i, f := range p.FailedTries {
-		v.FailedTries[i] = FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked}
+		v.FailedTries[i] = failedTriesView(f)
 	}
 	return v
 }

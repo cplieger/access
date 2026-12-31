@@ -74,6 +74,18 @@ func (s *Sender) message(l *account.Letter) Message {
 			"If that was you, you have nothing to do.",
 			"If you do not know about it, sign in"+where+", change your password and end the other sign-ins. The list of what happened stands in your account. If you cannot sign in, ask whoever runs "+app+".",
 		)
+	case account.LetterChange:
+		if l.Change == account.EventPasswordAttacked {
+			m.Subject = "Somebody tries passwords on your account: " + app
+			m.Text = lines(
+				"Somebody has tried ten wrong passwords in a row on your account at "+at+", from browsers that the account does not know.",
+				"Look at the sign-ins in your account. If there is one you do not know, change your password and end the other sign-ins.",
+				"From the tenth on each wrong password there makes the next one wait longer, up to 12 hours. If your own right password is refused on a new device, use a browser you have signed in with before, or a passkey, or ask for a new password on the sign-in page, if it offers that. Whoever runs "+app+" can also make a temporary password for you, by a command on the server if need be.",
+				"If all that was you, you have nothing to do.",
+			)
+			break
+		}
+		fallthrough
 	default:
 		m.Subject = changed(l.Change) + ": " + app
 		m.Text = lines(
@@ -130,6 +142,7 @@ var changes = map[account.EventKind]string{
 	account.EventRightsChanged:              "What the account may do was changed",
 	account.EventUserRenamed:                "The address of the account was changed",
 	account.EventPasswordLinkUsed:           "A link from a mail gave a new password or passkey",
+	account.EventPasswordAttacked:           "Somebody tries passwords on the account",
 }
 
 func changed(k account.EventKind) string {

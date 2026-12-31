@@ -55,6 +55,10 @@ func (s stubAccount) SetupWithPassword(ctx context.Context, c account.Client, in
 	return stubbed(s, "SetupWithPassword", func() (account.LoginResult, error) { return s.accountAPI.SetupWithPassword(ctx, c, in) })
 }
 
+func (s stubAccount) SignInTask(ctx context.Context, c account.Client) (string, error) {
+	return stubbed(s, "SignInTask", func() (string, error) { return s.accountAPI.SignInTask(ctx, c) })
+}
+
 func (s stubAccount) PasswordLogin(ctx context.Context, c account.Client, in account.Credentials) (account.LoginResult, error) {
 	return stubbed(s, "PasswordLogin", func() (account.LoginResult, error) { return s.accountAPI.PasswordLogin(ctx, c, in) })
 }

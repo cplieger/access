@@ -246,6 +246,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 // stay as the mode keeps them, dormant.
 func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, v *adminLinkVerify) error {
 	s.setLink(u, link.identity(), link.UsernameHint)
+	endRecoveries(u)
 	if err := cmp.Or(tx.UpdateUser(ctx, u), s.seenIn(ctx, tx, u, wiring.OIDCKey{})); err != nil {
 		return err
 	}

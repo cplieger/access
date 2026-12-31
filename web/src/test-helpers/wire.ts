@@ -25,6 +25,7 @@ import {
   parseRecoveryCodeIssuedResponse,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
+  parseLoginTaskResponse,
   parseTokenResponse,
   parsePasskeyEndpointsResponse,
   parseTokenView,
@@ -105,6 +106,7 @@ const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
 const parseLoginRequest: Validator<LoginRequest> = object({
   username: req(str),
   password: req(str),
+  solved_task: opt(str),
 });
 
 const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
@@ -385,6 +387,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PasskeyRegisteredResponse: parsePasskeyRegisteredResponse,
   TicketRequest: parseTicketRequest,
   TokenRequest: parseTokenRequest,
+  LoginTaskResponse: parseLoginTaskResponse,
   TokenResponse: parseTokenResponse,
   PasskeyEndpointsResponse: parsePasskeyEndpointsResponse,
   TokenView: parseTokenView,

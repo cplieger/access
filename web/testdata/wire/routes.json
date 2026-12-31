@@ -220,6 +220,89 @@
     "well_known": false
   },
   {
+    "request": null,
+    "response": "LoginTaskResponse",
+    "query": null,
+    "name": "authLoginTask",
+    "method": "POST",
+    "path": "{prefix}/login/task",
+    "kind": "json",
+    "class": "public",
+    "right": "",
+    "resend": "converging",
+    "doc": "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody, counts once, and is there only in an app that asks for such proofs.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": "LoginRequest",
     "response": "SignInOutcome",
     "query": null,
@@ -257,6 +340,13 @@
       },
       {
         "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_task_required",
         "reasons": [
           ""
         ],

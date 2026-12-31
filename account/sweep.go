@@ -230,7 +230,7 @@ func (s *Service) sweepFailuresLogged(ctx context.Context) bool {
 }
 
 // sweepFailures runs the failure-record leg in one Update: it names every
-// user's records, reports each unreported lock of a user (clearing its
+// user's records, reports each unreported lock and attack of a user (clearing its
 // Unreported), and prunes every record whose name is no user's. Reading the users and pruning in one transaction
 // keeps a user created meanwhile from losing a count. Each reported lock's
 // EventMethodLocked is appended in the same Update that clears its mark, so
@@ -253,7 +253,7 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 			keep = append(keep, name)
 			userOf[name] = users[i].ID
 		}
-		if reportErr := reportLocks(ctx, tx, j, userOf); reportErr != nil {
+		if reportErr := s.reportFailures(ctx, tx, j, userOf); reportErr != nil {
 			return reportErr
 		}
 		_, err = tx.PruneAuthFailures(ctx, keep)
@@ -266,27 +266,38 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 	return nil
 }
 
-// reportLocks clears Unreported on every unreported lock of a user's name
-// and adds one EventMethodLocked, at the lock time, per lock it cleared.
-func reportLocks(ctx context.Context, tx Tx, j *journal, userOf map[string]int64) error {
-	locks, err := tx.UnreportedLocks(ctx)
+// heard takes the mark off rec, and rec with it where it stood for the mark alone.
+func heard(ctx context.Context, tx Tx, rec FailureCount) error { //nolint:gocritic // hugeParam: PutAuthFailure's own form
+	if rec.Count == 0 && !rec.Locked {
+		return tx.DeleteAuthFailure(ctx, rec.FailureRef)
+	}
+	rec.Unreported = false
+	return tx.PutAuthFailure(ctx, rec)
+}
+
+// reportFailures clears Unreported on every such record of a user's name and adds one
+// entry for each: EventMethodLocked at the time of the lock, or EventPasswordAttacked at
+// that of the last failure. A tenth try from the last minute may still be compared, and
+// be right, so it is for the next sweep.
+func (s *Service) reportFailures(ctx context.Context, tx Tx, j *journal, userOf map[string]int64) error {
+	unreported, err := tx.UnreportedFailures(ctx)
 	if err != nil {
 		return err
 	}
-	for i := range locks {
-		lock := locks[i]
-		userID, ok := userOf[lock.Name]
-		if !ok {
+	for i := range unreported {
+		rec := unreported[i]
+		userID, ok := userOf[rec.Name]
+		if ago := s.now().Sub(rec.LastAt); !ok || !rec.Locked && rec.Count == attackFrom && ago >= 0 && ago < time.Minute {
 			continue
 		}
-		lock.Unreported = false
-		if err := tx.PutAuthFailure(ctx, lock); err != nil {
+		if err := heard(ctx, tx, rec); err != nil {
 			return err
 		}
-		j.add(Event{
-			Kind: EventMethodLocked, At: lock.LockedAt, UserID: userID,
-			Method: lock.Method,
-		})
+		e := Event{Kind: EventMethodLocked, At: rec.LockedAt, UserID: userID, Method: rec.Method}
+		if !rec.Locked {
+			e.Kind, e.At = EventPasswordAttacked, rec.LastAt
+		}
+		j.add(e)
 	}
 	return nil
 }

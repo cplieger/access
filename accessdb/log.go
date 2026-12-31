@@ -14,26 +14,26 @@ import (
 
 func scanFailure(r *sql.Rows) (f account.FailureCount, err error) {
 	var revision int64
-	err = r.Scan(&f.Name, &f.Method, &f.Count, &revision, &f.Locked, &f.Unreported, timeOf{&f.LockedAt})
+	err = r.Scan(&f.Name, &f.Method, &f.Count, &revision, &f.Locked, &f.Unreported, timeOf{&f.LockedAt}, timeOf{&f.LastAt})
 	f.Revision = uint64(revision) //nolint:gosec // G115: the same 64 bits both ways
 	return f, err
 }
 
 func (t *tx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
-	return sqlitestore.One(ctx, t, scanFailure, `select name, method, count, revision, locked, unreported, locked_at
+	return sqlitestore.One(ctx, t, scanFailure, `select name, method, count, revision, locked, unreported, locked_at, last_at
 		from access_failures where name = ? and method = ?`, ref.Name, ref.Method)
 }
 
 func (t *tx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
-	_, err := t.write(ctx, `insert into access_failures(name, method, count, revision, locked, unreported, locked_at)
-		values(?, ?, ?, ?, ?, ?, ?) on conflict do update set count = excluded.count, revision = excluded.revision,
-		locked = excluded.locked, unreported = excluded.unreported, locked_at = excluded.locked_at`,
-		f.Name, f.Method, f.Count, int64(f.Revision), f.Locked, f.Unreported, ms(f.LockedAt)) //nolint:gosec // G115: the same 64 bits both ways
+	_, err := t.write(ctx, `insert into access_failures(name, method, count, revision, locked, unreported, locked_at, last_at)
+		values(?, ?, ?, ?, ?, ?, ?, ?) on conflict do update set count = excluded.count, revision = excluded.revision,
+		locked = excluded.locked, unreported = excluded.unreported, locked_at = excluded.locked_at, last_at = excluded.last_at`,
+		f.Name, f.Method, f.Count, int64(f.Revision), f.Locked, f.Unreported, ms(f.LockedAt), ms(f.LastAt)) //nolint:gosec // G115: the same 64 bits both ways
 	return err
 }
 
-func (t *tx) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	return list(ctx, t, scanFailure, `select name, method, count, revision, locked, unreported, locked_at
+func (t *tx) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
+	return list(ctx, t, scanFailure, `select name, method, count, revision, locked, unreported, locked_at, last_at
 		from access_failures where unreported order by name, method`)
 }
 

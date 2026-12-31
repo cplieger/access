@@ -123,7 +123,8 @@ type remembered struct {
 }
 
 // rememberIn makes c's browser one that u's account knows, inside the write
-// that completes a sign-in or a step-up there. A known one keeps its row, gets
+// that completes a sign-in or a step-up there, or sets a new credential in place of a
+// temporary password. A known one keeps its row, gets
 // another token, so a copy of its cookie ends here, and has no failed try any
 // more. The cookie keeps the tokens of the others who signed in there, so a
 // computer that people share knows each of them. It never runs after that write:
@@ -157,6 +158,17 @@ func (s *Service) rememberIn(ctx context.Context, tx Tx, c Client, u *access.Use
 		return remembered{}, err
 	}
 	return out, tx.CreateBrowser(ctx, b)
+}
+
+// on names b in the run's entries that say how the user whose ID is userID set a new
+// credential there: the sign-in that follows finds a browser that is known already.
+func (j *journal) on(userID int64, b remembered) {
+	for i := range j.entries {
+		e := &j.entries[i].Event
+		if e.UserID == userID && (e.Kind == EventPasswordSet || e.Kind == EventPasskeyAdded) {
+			e.BrowserID, e.NewBrowser = b.id, b.first
+		}
+	}
 }
 
 // makeRoomIn deletes browsers of userID until one more fits: first those with a
@@ -199,6 +211,9 @@ func newID() string {
 type tally struct {
 	ref     FailureRef
 	browser access.BrowserRef
+	// began is whether this try's own count put Unreported on the record: a tenth one,
+	// which was no attack should it be right.
+	began bool
 }
 
 // tallyOf is m's tally for res's attempt on the user whose ID is userID, or for

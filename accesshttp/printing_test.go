@@ -146,6 +146,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the app's rights as a form shows them.
+			// Which tasks were solved, by their numbers.
+			"signinproof.Maker.used",
 			"account.Service.store", "account.Service.policy", "account.Service.mailer", "account.hashShares.h", "account.Service.firstOwner",
 			"account.Right.Name", "account.Right.Label", "account.Right.Allows",
 			// A ceremony ID names a pending entry; finishing it still needs
@@ -278,7 +280,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.OIDCOutcome", &outcome, issued.Token.Reveal(), signed.Token.Reveal(), signed.DeviceCookie.Reveal()),
 		row("account.CreatedKey", &created, created.Plaintext.Reveal(), created.Key.KeyHash.Reveal()),
 		row("account.Client", &client, signed.DeviceCookie.Reveal()),
-		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home"}, printingPassword),
+		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home", SolvedTask: tok}, printingPassword, printingToken),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice@home"}, printingPassword, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
 		row("account.Service", e.svc, printingFailureKey),

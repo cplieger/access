@@ -235,7 +235,7 @@ func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, r *Rules, t *tick
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the browser it comes from under the ticket's
+// ticket's user (stepKey) and the browser it comes from under the ticket's
 // binding, so only step 1's own counts as a known one.
 func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) func() (*ratelimit.Reservation, error) {
 	return func() (*ratelimit.Reservation, error) {
@@ -243,7 +243,7 @@ func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) fun
 		if err != nil {
 			return nil, err
 		}
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Browser: browser, Binding: entry.ticket.binding})
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: stepKey(&entry.user), Browser: browser, Binding: entry.ticket.binding})
 	}
 }
 

@@ -42,7 +42,7 @@ func TestEachEventHasItsLine(t *testing.T) {
 		}
 		seen[name] = k
 		want := slog.LevelInfo
-		if k == account.EventMethodLocked {
+		if k == account.EventMethodLocked || k == account.EventPasswordAttacked {
 			want = slog.LevelWarn
 		}
 		if recs[0].Level != want {

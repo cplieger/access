@@ -97,6 +97,14 @@
       "name": "failed_tries",
       "fields": [
         {
+          "name": "wait_until",
+          "optional": true
+        },
+        {
+          "name": "last_at",
+          "optional": true
+        },
+        {
           "name": "method",
           "values": [
             "password",
@@ -520,6 +528,15 @@
     },
     {
       "name": "password"
+    },
+    {
+      "name": "solved_task",
+      "optional": true
+    }
+  ],
+  "LoginTaskResponse": [
+    {
+      "name": "task"
     }
   ],
   "LostRequest": [
@@ -1153,6 +1170,7 @@
             "auth_https_required",
             "auth_forbidden",
             "rate_limited",
+            "auth_task_required",
             "held_limit",
             "auth_busy",
             "mail_busy",
@@ -1930,7 +1948,13 @@
       "name": "owner_passwords_only"
     },
     {
+      "name": "single_user"
+    },
+    {
       "name": "password_link"
+    },
+    {
+      "name": "login_task"
     },
     {
       "name": "passkeys"
@@ -2125,6 +2149,39 @@
             "sent",
             "failed",
             "unknown"
+          ],
+          "optional": true
+        },
+        {
+          "name": "password_tries",
+          "fields": [
+            {
+              "name": "wait_until",
+              "optional": true
+            },
+            {
+              "name": "last_at",
+              "optional": true
+            },
+            {
+              "name": "method",
+              "values": [
+                "password",
+                "passkey",
+                "oidc",
+                "totp",
+                "recovery_code",
+                "api_key",
+                "bypass"
+              ],
+              "open": true
+            },
+            {
+              "name": "count"
+            },
+            {
+              "name": "locked"
+            }
           ],
           "optional": true
         }

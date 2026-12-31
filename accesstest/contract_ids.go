@@ -482,7 +482,7 @@ func recordCalls(tx account.Tx, sd *seeded) []namedCall {
 			return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1})
 		}, "PutAuthFailure"},
 		{func(ctx context.Context) error { _, _, err := tx.AuthFailure(ctx, ref); return err }, "AuthFailure"},
-		{func(ctx context.Context) error { _, err := tx.UnreportedLocks(ctx); return err }, "UnreportedLocks"},
+		{func(ctx context.Context) error { _, err := tx.UnreportedFailures(ctx); return err }, "UnreportedFailures"},
 	}
 }
 

@@ -66,6 +66,7 @@ type linkWorld struct {
 	*sfFixture
 	post  *post
 	alice *access.User
+	had   string // the browser owned gave her
 	n     int
 }
 
@@ -163,6 +164,11 @@ func (w *linkWorld) owned(t *testing.T) {
 	t.Helper()
 	w.sessionPrincipal(t, w.alice, w.now())
 	knownCookie(t, w.mem, w.alice)
+	list, err := w.mem.BrowsersByUserID(t.Context(), w.alice.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("her browsers = %+v, %v; want one", list, err)
+	}
+	w.had = list[0].ID
 	w.keyPrincipal(t, w.alice, access.RightView)
 	for name, issuer := range map[string]int64{"newcomer@home": w.alice.ID, "somebody@home": w.giver(t).User.ID} {
 		_, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, w.now())
@@ -194,6 +200,13 @@ func (w *linkWorld) requireLeft(t *testing.T, when string, sessions, browsers, k
 		if got[k] != want[k] {
 			t.Errorf("%s alice has %d %s, want %d", when, got[k], k, want[k])
 		}
+	}
+	list, err := w.mem.BrowsersByUserID(t.Context(), w.alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessions == 0 && slices.ContainsFunc(list, func(b access.Browser) bool { return b.ID == w.had }) {
+		t.Errorf("%s her account knows the browser from before still, want only the one she set it on", when)
 	}
 }
 
@@ -245,9 +258,9 @@ func TestALinkGivesOneNewPassword(t *testing.T) {
 				t.Fatalf("SetCredentialPassword = %+v, %v; want alice's new password and no session", out, err)
 			}
 			if keep {
-				w.requireLeft(t, "afterwards", 0, 0, 1, 1)
+				w.requireLeft(t, "afterwards", 0, 1, 1, 1)
 			} else {
-				w.requireLeft(t, "afterwards", 0, 0, 0, 0)
+				w.requireLeft(t, "afterwards", 0, 1, 0, 0)
 			}
 			if evs := eventsOf(w.events, account.EventPasswordLinkUsed); len(evs) != 1 || evs[0].UserID != w.alice.ID {
 				t.Errorf("password_link_used = %+v, want one for alice", evs)
@@ -296,7 +309,7 @@ func TestALinkAsksTheSecondFactorFirst(t *testing.T) {
 		if err != nil || out.CredentialSet == nil || !out.SignedIn.Token.IsZero() {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set with no session", out, err)
 		}
-		w.requireLeft(t, "afterwards", 0, 0, 0, 0)
+		w.requireLeft(t, "afterwards", 0, 1, 0, 0)
 		if _, found := totpRecord(t, w.mem, w.alice.ID); !found {
 			t.Error("the link took the authenticator app, want it kept")
 		}
@@ -345,7 +358,7 @@ func TestALinkUnderTheRuleSetsUpTheSecondFactor(t *testing.T) {
 					t.Fatalf("PendingTOTPFinish = %+v, %v; want no session and a recovery code", done, err)
 				}
 				kept := map[bool]int{false: 0, true: 1}[keep]
-				w.requireLeft(t, "afterwards", 0, 0, kept, kept)
+				w.requireLeft(t, "afterwards", 0, 1, kept, kept)
 				if _, err := w.step1(t.Context(), clientAt(100), "alice@home", chosenPassword); err != nil {
 					t.Errorf("the new password = %v, want a step", err)
 				}
@@ -373,7 +386,7 @@ func TestAPasskeyInPlaceOfThePassword(t *testing.T) {
 			t.Error("the old password is still there beside the passkey")
 		}
 		kept := map[bool]int{false: 0, true: 1}[keep]
-		w.requireLeft(t, "afterwards", 0, 0, kept, kept)
+		w.requireLeft(t, "afterwards", 0, 1, kept, kept)
 		if evs := eventsOf(w.events, account.EventPasswordRemoved); len(evs) != 1 || evs[0].UserID != w.alice.ID {
 			t.Errorf("password_removed = %+v, want one for alice", evs)
 		}

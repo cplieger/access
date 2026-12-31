@@ -122,8 +122,8 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, 
 	return listed, nil
 }
 
-// secondFactorRow reads row.User's passkey count, TOTP record and live
-// temporary password into row.
+// secondFactorRow reads row.User's passkey count, TOTP record, live
+// temporary password and failed passwords into row.
 func (s *Service) secondFactorRow(ctx context.Context, tx Tx, r Rules, row *ListedUser) error {
 	id := row.User.ID
 	passkeys, err := passkeyRows(ctx, tx, r, id)
@@ -140,6 +140,13 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, r Rules, row *List
 	}
 	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
+	}
+	rec, err := failureIn(ctx, tx, FailureRef{Name: failureName(s.failureMAC(), id, row.User.Username), Method: access.MethodPassword})
+	if err != nil {
+		return err
+	}
+	if rec.Count > 0 || rec.Locked {
+		row.PasswordTries = s.triesOf(&rec, access.MethodPassword)
 	}
 	if u := &row.User; u.PasswordHash.IsZero() && u.OIDC.IsZero() && row.PasskeyCount == 0 && !found {
 		row.NoWayIn = true

@@ -16,6 +16,40 @@ An app on [`accesswire/signin`](signin-settings.md#the-login-service) no longer 
 
 `authState` has the new field `oidc_unreachable`: the name of a login service that is set up and cannot be reached now. An app that builds its provider itself puts `oidc.Unreached(&cfg)` into `Rules.OIDC` in place of `oidc.Method(nil)` for it.
 
+## A person hears when somebody tries passwords on their account
+
+1. **Tell them, if your app has a way of its own to do so,** such as a push message: `account.Config.OnEvent` gets the new kind `password_attacked` once, when ten wrong passwords in a row have come from browsers the account does not know, with one of the next two sweeps. Ask the person to look at their sign-ins. Do not say that nobody got in: a later try may have been right. An app with [mail](mail.md) sends the note by itself.
+2. **Word the kind** on your page of the security log and on a person's own.
+3. **Show how many there were** when somebody signs in, if you like: `failed_tries` of `authActivity` has `count` and, new, `last_at`. A right password on a browser the account does not know ends the count.
+4. **Your sentence under a refused password** can go by `single_user` of `authState`, which is new.
+5. **A store of your own** has `UnreportedFailures` in place of `UnreportedLocks`. It returns every record whose `Unreported` is set, also one that is not `Locked`: the two marks no longer go together.
+
+## A name under attack waits longer after each wrong password
+
+It works by itself ([The wait on a name under attack](configuration.md#the-wait-on-a-name-under-attack)). From the tenth wrong password in a row by browsers an account does not know, no further one is looked at for 30 seconds, then a minute, and so on up to 12 hours.
+
+1. **Show it to your admin:** `password_tries` in the list of people says how many were wrong and until when it waits. Whoever is kept out gets in with a temporary password, and the browser on which they set their new one is known from then on.
+2. **A store of your own** keeps one more field of `account.FailureCount`, `LastAt`. `accessdb` adds its column at the next start, and the accounts stay.
+3. **Your own look at the audit** meets the new reason `account_waiting` at a refused password sign-in.
+
+A temporary password now works while others try passwords on the name. So does the second step of a sign-in, which counts in a window of its own (`ratelimit.StepKey`, and `StepNameKey` for somebody who is setting up an account). The limit of failures per address stays for both.
+
+`credential_set` now comes with the cookie of a known browser (`account.CredentialSet.DeviceCookie`), but for a session still not. `accesshttp` sets it. An app that calls `account` itself sets it as it does after a sign-in.
+
+`wait_until` is new in `failed_tries` of `authActivity`.
+
+## A password sign-in may ask for a task first
+
+No sign-in changes until your app sets `account.Config.Puzzle` ([A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords)).
+
+1. **Set it together with a sign-in page that solves the task,** such as the one of `@cplieger/ui`. Without one, three wrong tries on a name, by anybody, keep its person from signing in with a password on a new browser for an hour, and thirty in the app keep everybody from it for ten minutes.
+2. **A page of your own** calls `loginPassword(login, { solve })`, and may solve a task ahead while `state().login_task` is true. Allow `worker-src 'self'`.
+3. **A script that signs in with a password** gets 403 `auth_task_required` after a few wrong tries. Give it an API key.
+
+Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
+
+`authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
+
 ## Where a request comes from, read by one function
 
 An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.

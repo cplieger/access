@@ -87,9 +87,9 @@ func (c *contract) absence(t *testing.T) {
 			v, err := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, epoch)
 			return len(v), err
 		},
-		"UnreportedLocks": func() (int, error) { v, err := s.UnreportedLocks(ctx); return len(v), err },
-		"ListTOTP":        func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
-		"UsersWaiting":    func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
+		"UnreportedFailures": func() (int, error) { v, err := s.UnreportedFailures(ctx); return len(v), err },
+		"ListTOTP":           func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
+		"UsersWaiting":       func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
 	}
 	for name, list := range lists {
 		if n, err := list(); n != 0 || err != nil {
@@ -565,9 +565,11 @@ func timeRoundTripRest(t *testing.T, s DirectStore, userID int64, at time.Time, 
 	same("OneTimeToken.CreatedAt", gotTok.CreatedAt)
 	same("OneTimeToken.ExpiresAt", gotTok.ExpiresAt)
 	ref := account.FailureRef{Name: "time", Method: access.MethodPassword}
-	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1, Locked: true, LockedAt: at}))
+	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1, Locked: true, LockedAt: at, LastAt: at}))
 	failure, found, err := s.AuthFailure(ctx, ref)
-	same("FailureCount.LockedAt", mustFind(t, "AuthFailure", failure, found, err).LockedAt)
+	failure = mustFind(t, "AuthFailure", failure, found, err)
+	same("FailureCount.LockedAt", failure.LockedAt)
+	same("FailureCount.LastAt", failure.LastAt)
 	recordTimeRoundTrip(t, s, userID, at, same)
 	logTimeRoundTrip(t, s, at, same)
 }

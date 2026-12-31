@@ -1,5 +1,5 @@
 import { createFetch } from "@cplieger/reactive/fetch";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { createAuthClient } from "./client.js";
 import type { AuthCode, AuthReason } from "./wire.js";
 import { authCode, authReason, parseTokenView } from "./wire.js";
@@ -194,8 +194,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(93);
-    expect(jsonRoutes).toHaveLength(93);
+    expect(methods).toHaveLength(94);
+    expect(jsonRoutes).toHaveLength(94);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -939,6 +939,103 @@ describe.each([
     const both = { ...(fixture(type) as object), credential_set: {} };
     expect((await call(stub(200, both).client)).ok).toBe(false);
     expect((await call(stub(200, { credential_set: true }).client)).ok).toBe(false);
+  });
+});
+
+// Three wrong tries are free, then the server asks for the proof of a task.
+describe("loginPassword() with solve", () => {
+  const refusal = { code: "auth_task_required", detail: "Solve a task first." };
+  const login = { username: "u", password: "p" };
+  const answers = (...of: readonly (readonly [number, unknown])[]) => {
+    const sent: { path: string; body: unknown }[] = [];
+    const left = [...of];
+    const client = createAuthClient({
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      fetch: createFetch({
+        fetchFn: ((input: RequestInfo | URL, init?: RequestInit) => {
+          const raw = init?.body;
+          sent.push({
+            path: new URL(String(input), "https://app.example").pathname.slice(PREFIX.length),
+            body: typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw,
+          });
+          const [status, body] = left.shift() ?? [500, {}];
+          return Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }) as typeof fetch,
+      }),
+    });
+    return { client, sent };
+  };
+  const { task } = fixture("LoginTaskResponse") as { task: string };
+
+  it("solves one task and sends the same try again with its proof", async () => {
+    const { client, sent } = answers(
+      [403, refusal],
+      [200, { task }],
+      [200, fixture("SignInOutcome")],
+    );
+    const solve = vi.fn((t: string) => Promise.resolve(`solved-${t}`));
+    expect((await client.loginPassword(login, { solve })).ok).toBe(true);
+    expect(solve.mock.calls).toEqual([[task]]);
+    expect(sent).toEqual([
+      { path: "/login/password", body: login },
+      { path: "/login/task", body: undefined },
+      { path: "/login/password", body: { ...login, solved_task: `solved-${task}` } },
+    ]);
+  });
+
+  it("sends what was sent first, whatever the page writes meanwhile", async () => {
+    const { client, sent } = answers(
+      [403, refusal],
+      [200, { task }],
+      [200, fixture("SignInOutcome")],
+    );
+    const typed = { ...login };
+    const solve = (): Promise<string> => {
+      typed.username = "somebody-else";
+      return Promise.resolve("proof");
+    };
+    await client.loginPassword(typed, { solve });
+    expect(sent[2]?.body).toEqual({ ...login, solved_task: "proof" });
+  });
+
+  it("asks once, whatever the second answer is", async () => {
+    const { client, sent } = answers([403, refusal], [200, { task }], [403, refusal]);
+    const res = await client.loginPassword(login, { solve: () => Promise.resolve("proof") });
+    expect(res.ok ? undefined : authCode(res)).toBe("auth_task_required");
+    expect(sent).toHaveLength(3);
+  });
+
+  it("answers the refusal when nobody solves it, or the person has left", async () => {
+    for (const options of [undefined, {}, { solve: () => Promise.resolve(undefined) }]) {
+      const { client, sent } = answers([403, refusal], [200, { task }]);
+      const res = await client.loginPassword(login, options);
+      expect(res.ok ? undefined : authCode(res)).toBe("auth_task_required");
+      expect(sent.filter((s) => s.path === "/login/password")).toHaveLength(1);
+    }
+  });
+
+  it("answers why there is no task", async () => {
+    const busy = { code: "auth_busy", detail: "Busy." };
+    const { client, sent } = answers([403, refusal], [503, busy]);
+    const solve = vi.fn(() => Promise.resolve("proof"));
+    const res = await client.loginPassword(login, { solve });
+    expect(res.ok ? undefined : authCode(res)).toBe("auth_busy");
+    expect(solve).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("solves nothing for another refusal", async () => {
+    const { client, sent } = answers([401, { code: "auth_invalid_credentials", detail: "Wrong." }]);
+    const solve = vi.fn(() => Promise.resolve("proof"));
+    expect((await client.loginPassword(login, { solve })).ok).toBe(false);
+    expect(solve).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
   });
 });
 

@@ -153,6 +153,9 @@ type passwordAttempt struct {
 	// signIn marks a password sign-in's step 1, which compares a live
 	// temporary password before PasswordHash; no other check reads the record.
 	signIn, liveTemp, viaTemporary bool
+	// waiting is a sign-in on a name whose wait is not over: it counts nothing, and only a
+	// live temporary password lets it in.
+	waiting bool
 	// stood marks a password whose own effects are committed already (resetVerified).
 	stood bool
 }
@@ -187,7 +190,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	lockedBefore, unconfirmed, err := s.count(ctx, a, &permit.counted)
 	switch {
 	case unconfirmed:
-		a.res.Fail()
+		a.fail()
 		return err
 	case err != nil:
 		permit.refund()
@@ -201,14 +204,14 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	ok, needsRehash, err := permit.Verify(text, hash)
 	switch {
 	case errors.Is(err, access.ErrHashBusy):
-		a.res.Fail()
+		a.fail()
 		return err
 	case err != nil:
 		s.reportUnverifiable("access.password.hash_unknown", a.user.ID, err)
-		a.res.Fail()
+		a.fail()
 		return ErrInvalidCredentials
 	case !ok:
-		a.res.Fail()
+		a.fail()
 		return a.wrongPassword(lockedBefore)
 	}
 	a.verified, a.viaTemporary = hash, viaTemporary
@@ -222,11 +225,24 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, passwor
 	return nil
 }
 
+// fail settles a's reservation as a failure, in the account's window too unless its name
+// waits.
+func (a *passwordAttempt) fail() {
+	if a.waiting {
+		a.res.FailUncounted()
+		return
+	}
+	a.res.Fail()
+}
+
 // wrongPassword is a's answer for a password that did not verify:
 // ErrInvalidCredentials, carrying for the audit why no password could
-// verify when the account's window refused or the record was locked before.
+// verify when the account's window refused, the record was locked before or its name
+// waits.
 func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 	switch {
+	case a.waiting:
+		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountWaiting)
 	case a.res.Masked():
 		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountLimited)
 	case lockedBefore:
@@ -238,18 +254,20 @@ func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 // compared is the one hash a's compare verifies, with the text it
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash, password as typed; else the
-// zero hash, which fails after the same derivations. A masked attempt
-// compares the zero hash, so it never signs in, and so does a sign-in with a
-// dormant password, or a right one would take longer to be refused than a wrong one.
+// zero hash, which fails after the same derivations. A masked or waiting attempt
+// compares no other password, and neither does a sign-in with a
+// dormant one, or a right one would take longer to be refused than a wrong one. The
+// temporary password works all the same: it is drawn at random, so nobody guesses it, and
+// an admin gives it to somebody whom an attack keeps out.
 func (a *passwordAttempt) compared(lockedBefore bool, password masked.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
 	switch {
-	case u == nil || !u.Enabled || lockedBefore || a.res.Masked():
+	case u == nil || !u.Enabled || lockedBefore:
 		return access.Hash{}, text, false
 	case a.liveTemp:
 		return a.temporary.Hash, crockford.Normalize(text), true
-	case a.signIn && a.dormant:
+	case a.res.Masked() || a.waiting || a.signIn && a.dormant:
 		return access.Hash{}, text, false
 	}
 	return u.PasswordHash, text, false
@@ -384,14 +402,14 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // a sign-in the user's temporary password, and a's record, then writing the
 // record with its Revision advanced, so every arm makes the same calls and
 // a write no store can skip as unchanged. Only an unmasked attempt
-// on the user a was keyed on adds one, locking at FailureCap; a sign-in
+// on the user a was keyed on, whose name waits for nothing, adds one, locking at FailureCap; a sign-in
 // whose name now resolves to another user, a rename meanwhile, keeps no user and
 // so compares as none. A known browser's adds one on the browser instead. It
 // reports whether the record was already locked, or the browser ended;
 // *counted is countUpdate's.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) (lockedBefore, unconfirmed bool, err error) {
 	unconfirmed, err = s.countUpdate(ctx, counted, func(tx Tx) error {
-		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
+		a.user, a.lockedAt, a.dormant, a.waiting, a.began, lockedBefore = nil, time.Time{}, false, false, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := a.userIn(ctx, tx)
 		if readErr != nil {
@@ -411,7 +429,8 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 			return tx.PutAuthFailure(ctx, rec)
 		}
 		lockedBefore = rec.Locked
-		if !a.res.Masked() {
+		a.waiting = a.signIn && !rec.waitUntil(s.now()).IsZero()
+		if !a.res.Masked() && !a.waiting {
 			s.addTo(a, &rec)
 		}
 		if found {
@@ -422,9 +441,14 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 	return lockedBefore, unconfirmed, err
 }
 
-// addTo adds a's one failure to rec, locking it at FailureCap.
+// addTo adds a's one failure to rec, locking it at FailureCap. The first one that begins a
+// wait is for the sweep to report.
 func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
 	rec.Count++
+	rec.LastAt = s.stamp()
+	if rec.Count == attackFrom && !rec.Locked && !rec.Unreported {
+		rec.Unreported, a.began = true, true
+	}
 	if rec.Count >= FailureCap && !rec.Locked {
 		rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
 		a.lockedAt = rec.LockedAt
@@ -532,6 +556,12 @@ func resetFailures(ctx context.Context, tx Tx, t *tally, lockedAt time.Time) (re
 	case err != nil || !found:
 		return false, err
 	case rec.Locked && (lockedAt.IsZero() || !rec.LockedAt.Equal(lockedAt)):
+		rec.FailureRef, rec.Count, rec.LastAt = ref, 0, time.Time{}
+		return false, tx.PutAuthFailure(ctx, rec)
+	}
+	if rec.Unreported && !rec.Locked && !t.began {
+		// Its person has not heard of the attack yet, and the right password may be from
+		// whoever tried them all.
 		rec.FailureRef, rec.Count = ref, 0
 		return false, tx.PutAuthFailure(ctx, rec)
 	}

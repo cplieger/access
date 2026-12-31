@@ -80,7 +80,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	provider, unreachable := providerNames(&r)
-	st := State{OIDCProvider: provider, OIDCUnreachable: unreachable, SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpNew(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly, PasswordLink: offersLink(&r.Rules, mode, open)}
+	st := State{OIDCProvider: provider, OIDCUnreachable: unreachable, SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpNew(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly, SingleUser: s.singleUser, PasswordLink: offersLink(&r.Rules, mode, open), LoginTask: s.taskAhead(c)}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}

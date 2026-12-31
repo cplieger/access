@@ -1069,7 +1069,7 @@ func (t *memTx) PutAuthFailure(_ context.Context, f account.FailureCount) error 
 	return nil
 }
 
-func (t *memTx) UnreportedLocks(context.Context) ([]account.FailureCount, error) {
+func (t *memTx) UnreportedFailures(context.Context) ([]account.FailureCount, error) {
 	out := []account.FailureCount{}
 	for _, f := range t.s.failures {
 		if f.Unreported {

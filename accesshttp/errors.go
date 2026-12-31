@@ -55,6 +55,7 @@ var sentinelCodes = []struct {
 	{errNoDocument, access.CodeNotFound, ""},
 	{account.ErrSessionRequired, access.CodePersonRequired, ""},
 	{access.ErrHashBusy, access.CodeBusy, ""},
+	{access.ErrTaskRequired, access.CodeTaskRequired, ""},
 	{account.ErrMailBusy, access.CodeMailBusy, ""},
 	{account.ErrMailOff, access.CodeMailOff, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},

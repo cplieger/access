@@ -116,6 +116,10 @@
     "kind": "method_locked"
   },
   {
+    "audience": "own",
+    "kind": "password_attacked"
+  },
+  {
     "audience": "accounts",
     "kind": "method_reenabled"
   },

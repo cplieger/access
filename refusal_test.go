@@ -35,6 +35,7 @@ var specCodes = []struct {
 	{"auth_https_required", "This needs HTTPS.", 403},
 	{"auth_forbidden", "This action is not allowed.", 403},
 	{"rate_limited", "Too many attempts. Try again later.", 429},
+	{"auth_task_required", "Solve a task first, then send the same sign-in again with its proof.", 403},
 	{"held_limit", "Wait for an open request or stream to end, then retry.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"mail_busy", "Too many mails wait to be sent. Try again in a few minutes.", 503},

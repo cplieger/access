@@ -25,6 +25,7 @@ var wantClasses = map[string]struct {
 }{
 	"authState":                     {class: ClassPublic},
 	"authSetupPassword":             {class: ClassPublic},
+	"authLoginTask":                 {class: ClassPublic},
 	"authLoginPassword":             {class: ClassPublic},
 	"authLoginPasskeyBegin":         {class: ClassPublic},
 	"authLoginPasskeyFinish":        {class: ClassPublic},

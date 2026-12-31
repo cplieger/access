@@ -58,19 +58,21 @@ func (e *env) sessionIDOf(t testing.TB, cookie *http.Cookie) string {
 	return e.principal(t, cookie).SessionID
 }
 
-// spendAccount fails one new browser's attempt on name's user, the whole
-// budget under trustLimits.
+// spendAccount fails one new browser's attempt on name's user and one of a second step,
+// the whole budget of either under trustLimits.
 func (e *env) spendAccount(t testing.TB, name string) {
 	t.Helper()
 	u, found, err := e.mem.UserByUsername(t.Context(), name)
 	if err != nil || !found {
 		t.Fatalf("UserByUsername(%q) = %v, %v", name, found, err)
 	}
-	res, err := e.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
-	if err != nil {
-		t.Fatalf("Attempt: %v", err)
+	for _, key := range []ratelimit.Account{ratelimit.UserKey(u.ID), ratelimit.StepKey(u.ID)} {
+		res, err := e.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: key})
+		if err != nil {
+			t.Fatalf("Attempt: %v", err)
+		}
+		res.Fail()
 	}
-	res.Fail()
 }
 
 // stepUpFinish begins a passkey step-up for cookie's session through the

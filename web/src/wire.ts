@@ -174,7 +174,24 @@ export interface SetupPasswordRequest {
 export interface LoginRequest {
   readonly username: string;
   readonly password: string;
+  /** What solving loginTask's task gave, for this one try. */
+  readonly solved_task?: string;
 }
+
+/**
+ * A task that a password sign-in may have to bring the proof of. It is base64url without padding
+ * of a ticket of 42 bytes and a target of 16. In the ticket, the cost stands at byte 2 and the
+ * number of steps at byte 6, each of 4 bytes and big-endian. The proof is base64url of the ticket
+ * and the counter of 4 bytes, below the number of steps, for which PBKDF2 with SHA-256 gives the
+ * target: the ticket is the password, the counter and 12 zero bytes are the salt, and the cost is
+ * the number of iterations.
+ */
+export interface LoginTaskResponse {
+  readonly task: string;
+}
+export const parseLoginTaskResponse: Validator<LoginTaskResponse> = object({
+  task: req(base64url),
+});
 
 /** registerPassword's body: the password is checked against the username too. */
 export interface RegisterPasswordRequest {
@@ -527,6 +544,10 @@ export interface StateResponse {
   readonly owner_passwords_only: boolean;
   /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
   readonly password_link: boolean;
+  /** An app for one person: whoever cannot sign in has no admin to ask. */
+  readonly single_user: boolean;
+  /** Fetch a task (loginTask) and solve it while the person types: a password needs its proof. */
+  readonly login_task: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -559,6 +580,8 @@ export const parseStateResponse: Validator<StateResponse> = object({
   restored: req(bool),
   owner_passwords_only: req(bool),
   password_link: req(bool),
+  single_user: req(bool),
+  login_task: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -606,6 +629,27 @@ export const parseTemporaryPasswordView: Validator<TemporaryPasswordView> = obje
   expires_at: req(time),
 });
 
+/** Tries with one method that failed in a row, from browsers the account does not know. */
+export interface FailedTriesView {
+  readonly method: Method;
+  readonly count: number;
+  readonly locked: boolean;
+  /**
+   * Until when a password is not looked at on a browser the account does not know, since too many
+   * were wrong. A right one is answered there like a wrong one.
+   */
+  readonly wait_until?: string;
+  /** When the last one was; absent for a count of 0. */
+  readonly last_at?: string;
+}
+export const parseFailedTriesView: Validator<FailedTriesView> = object({
+  method: req(method),
+  count: req(count),
+  locked: req(bool),
+  wait_until: opt(time),
+  last_at: opt(time),
+});
+
 export interface UserMethodsView {
   readonly password: boolean;
   readonly passkey_count: number;
@@ -621,6 +665,8 @@ export interface UserMethodsView {
    */
   readonly no_way_in: boolean;
   readonly link_mail?: InviteMail;
+  /** Wrong passwords in a row on browsers the account does not know; absent for none. */
+  readonly password_tries?: FailedTriesView;
   /** The rights come from the identity provider: an in-app change lasts until the next sign-in. */
   readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
@@ -643,6 +689,7 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   local_methods_dormant: req(bool),
   no_way_in: req(bool),
   link_mail: opt(oneOf(...INVITE_MAILS)),
+  password_tries: opt(parseFailedTriesView),
   rights_from_provider: req(bool),
   waiting_approval: req(bool),
   away: opt(oneOf(...AWAY)),
@@ -1473,6 +1520,7 @@ export const EVENT_KINDS = [
   { kind: "invite_issued", audience: "accounts" },
   { kind: "invite_revoked", audience: "accounts" },
   { kind: "method_locked", audience: "accounts" },
+  { kind: "password_attacked", audience: "own" },
   { kind: "method_reenabled", audience: "accounts" },
   { kind: "browser_forgotten", audience: "own" },
   { kind: "provider_withdrew", audience: "own" },
@@ -1510,6 +1558,8 @@ export const AUDIT_KINDS = [
   "setup.rate_limited",
   "setup.success",
   "setup.pending",
+  "authLoginTask.failure",
+  "authLoginTask.rate_limited",
   "login.failure",
   "login.rate_limited",
   "login.success",
@@ -1794,18 +1844,6 @@ export const parseActivityEntryView: Validator<ActivityEntryView> = object({
   passkey_id: opt(id),
 });
 
-/** Tries with one method that failed in a row, from browsers the account does not know. */
-export interface FailedTriesView {
-  readonly method: Method;
-  readonly count: number;
-  readonly locked: boolean;
-}
-export const parseFailedTriesView: Validator<FailedTriesView> = object({
-  method: req(method),
-  count: req(count),
-  locked: req(bool),
-});
-
 /** A page of what happened on the account. No entry holds a wrong password: failed_tries counts. */
 export interface ActivityView {
   readonly entries: readonly ActivityEntryView[];
@@ -1858,6 +1896,7 @@ export const CODES = [
   "auth_https_required",
   "auth_forbidden",
   "rate_limited",
+  "auth_task_required",
   "held_limit",
   "auth_busy",
   "mail_busy",

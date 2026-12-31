@@ -34,6 +34,9 @@ type Waiting struct {
 // session: the person signs in with the new credential next.
 type CredentialSet struct {
 	User *access.User
+	// DeviceCookie makes the browser one the account knows, so the sign-in that
+	// follows is not held back by others who try passwords on the name.
+	DeviceCookie masked.Secret
 	// RecoveryCode is the recovery code the replacement's binding issued,
 	// shown only here; zero when it issued none.
 	RecoveryCode masked.Secret
@@ -94,9 +97,15 @@ type State struct {
 	// Passkeys is whether they are offered and admitted over the request's
 	// transport, from a page the relying party accepts.
 	Passkeys bool
+	// LoginTask is whether a password sign-in from this address needs the proof of a
+	// task now, whatever the name (SignInTask): the page solves one while the person types.
+	LoginTask bool
 	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
 	// and single sign-on first and keeps the password form for the owner.
 	OwnerPasswordsOnly bool
+	// SingleUser is an app whose Policy admits one account: whoever cannot sign in has no
+	// admin to ask, and helps themselves by a command on the server.
+	SingleUser bool
 	// PasswordLink is whether ForgotPassword sends a link now: the sign-in page
 	// offers "Forgot your password?".
 	PasswordLink bool
@@ -325,6 +334,9 @@ type ListedUser struct {
 	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+	// PasswordTries is how many passwords in a row were wrong on browsers the user is not
+	// known on, and until when none is looked at there; the zero value for none.
+	PasswordTries FailedTries
 	// NoWayIn is whether the user has nothing to sign in with: no password, no passkey,
 	// no link to a provider and no live temporary password.
 	NoWayIn bool

@@ -4,6 +4,8 @@
   "setup.rate_limited",
   "setup.success",
   "setup.pending",
+  "authLoginTask.failure",
+  "authLoginTask.rate_limited",
   "login.failure",
   "login.rate_limited",
   "login.success",

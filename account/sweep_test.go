@@ -224,9 +224,9 @@ func (t ctxTx) ListUsers(ctx context.Context) ([]access.User, error) {
 	return t.Tx.ListUsers(ctx)
 }
 
-func (t ctxTx) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	t.s.note(ctx, "UnreportedLocks")
-	return t.Tx.UnreportedLocks(ctx)
+func (t ctxTx) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
+	t.s.note(ctx, "UnreportedFailures")
+	return t.Tx.UnreportedFailures(ctx)
 }
 
 func (t ctxTx) PutAuthFailure(ctx context.Context, fc account.FailureCount) error {
@@ -262,7 +262,7 @@ func TestSweepContext(t *testing.T) {
 		mem.mu.Lock()
 		calls := slices.Clone(mem.calls)
 		mem.mu.Unlock()
-		for _, name := range []string{"CleanupExpiredSessions", "CleanupExpiredOneTimeTokens", "Update", "ListUsers", "UnreportedLocks", "PutAuthFailure", "PruneAuthFailures"} {
+		for _, name := range []string{"CleanupExpiredSessions", "CleanupExpiredOneTimeTokens", "Update", "ListUsers", "UnreportedFailures", "PutAuthFailure", "PruneAuthFailures"} {
 			want := name + " value=tag live=true"
 			if !slices.Contains(calls, want) {
 				t.Errorf("the sweep after New's context ended made no call %q; calls: %q", want, calls)

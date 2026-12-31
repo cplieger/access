@@ -159,6 +159,7 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, t *tally) (lockedAt tim
 	}
 	f.FailureRef = ref
 	f.Count++
+	f.LastAt = s.stamp()
 	f.Revision++
 	if f.Count >= FailureCap {
 		f.Locked, f.LockedAt, f.Unreported = true, s.stamp(), true

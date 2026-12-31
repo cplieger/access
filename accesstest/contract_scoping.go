@@ -303,7 +303,7 @@ func failureRef(name string, m access.Method) account.FailureRef {
 func (c *contract) failurePutGetDelete(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	records := []account.FailureCount{
-		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1},
+		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1, LastAt: epoch.Add(time.Hour)},
 		{FailureRef: failureRef("n1", access.MethodRecoveryCode), Count: 2},
 		{FailureRef: failureRef("n1", access.MethodPasskey), Count: 3},
 		{FailureRef: failureRef("n2", access.MethodPassword), Count: 4, Locked: true, LockedAt: epoch},
@@ -330,6 +330,12 @@ func (c *contract) failurePutGetDelete(t *testing.T) {
 	}
 	if got := present(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Errorf("a rolled-back DeleteAuthFailures left %v, want all four", got)
+	}
+	again := records[0]
+	again.Count, again.LastAt, again.Locked, again.LockedAt = 5, epoch.Add(2*time.Hour), true, epoch.Add(2*time.Hour)
+	check(t, "PutAuthFailure over a record", s.PutAuthFailure(ctx, again))
+	if got := presentFailures(t, s, []account.FailureCount{again}); !slices.Equal(got, []int{5}) {
+		t.Errorf("a record written again reads %v, want its new count and times", got)
 	}
 	if err := s.DeleteAuthFailures(ctx, "n1", []access.Method{access.MethodPassword, access.MethodRecoveryCode, access.MethodOIDC}); err != nil {
 		t.Fatalf("DeleteAuthFailures: %v", err)
@@ -406,7 +412,7 @@ func presentFailures(t *testing.T, s DirectStore, records []account.FailureCount
 		if !found {
 			continue
 		}
-		if got.Count != f.Count || got.Locked != f.Locked || !got.LockedAt.Equal(f.LockedAt) {
+		if got.Count != f.Count || got.Locked != f.Locked || !got.LockedAt.Equal(f.LockedAt) || !got.LastAt.Equal(f.LastAt) {
 			t.Errorf("AuthFailure(%v) = %+v, want %+v", f.FailureRef, got, *f)
 		}
 		out = append(out, f.Count)
@@ -448,19 +454,20 @@ func (c *contract) failureUnreported(t *testing.T) {
 	locked := []account.FailureCount{
 		{FailureRef: failureRef("l1", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
 		{FailureRef: failureRef("l2", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
+		{FailureRef: failureRef("tried", access.MethodPassword), Unreported: true}, // no lock and a count of 0: an attack that a right password ended
 	}
 	for _, f := range append(slices.Clone(locked), account.FailureCount{FailureRef: failureRef("quiet", access.MethodPassword), Count: 1}) {
 		if err := s.PutAuthFailure(ctx, f); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	got, err := s.UnreportedLocks(ctx)
+	got, err := s.UnreportedFailures(ctx)
 	names := map[string]bool{}
 	for _, f := range got {
 		names[f.Name] = true
 	}
-	if err != nil || len(got) != 2 || !names["l1"] || !names["l2"] {
-		t.Errorf("UnreportedLocks = (%v, %v), want exactly l1 and l2", slices.Sorted(maps.Keys(names)), err)
+	if err != nil || len(got) != 3 || !names["l1"] || !names["l2"] || !names["tried"] {
+		t.Errorf("UnreportedFailures = (%v, %v), want exactly l1, l2 and tried", slices.Sorted(maps.Keys(names)), err)
 	}
 	for _, f := range locked {
 		f.Unreported = false
@@ -468,7 +475,7 @@ func (c *contract) failureUnreported(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	if got, err := s.UnreportedLocks(ctx); err != nil || len(got) != 0 {
-		t.Errorf("UnreportedLocks after clearing = (%d, %v), want (0, nil)", len(got), err)
+	if got, err := s.UnreportedFailures(ctx); err != nil || len(got) != 0 {
+		t.Errorf("UnreportedFailures after clearing = (%d, %v), want (0, nil)", len(got), err)
 	}
 }

@@ -47,6 +47,7 @@
   {"name":"authLoginSetPasskeyBegin","class":"public","right":"","resend":"replaces_secret","person_only":false},
   {"name":"authLoginSetPasskeyFinish","class":"public","right":"","resend":"single_use","person_only":false},
   {"name":"authLoginSetPassword","class":"public","right":"","resend":"single_use","person_only":false},
+  {"name":"authLoginTask","class":"public","right":"","resend":"converging","person_only":false},
   {"name":"authLogout","class":"public","right":"","resend":"converging","person_only":false},
   {"name":"authMe","class":"session","right":"","resend":"","person_only":true},
   {"name":"authOIDCCallback","class":"public","right":"","resend":"","person_only":false},
