@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"log/slog"
 	"net/netip"
 )
@@ -17,8 +18,8 @@ func warned(name string) eventLine {
 	return func(l *slog.Logger, attrs []any) { l.Warn(name, attrs...) }
 }
 
-// logEvent writes e's line. It names people and API keys by their IDs alone: what
-// they are called stands in the security log, under log_seq.
+// logEvent writes e's line. What an API key is called stands in the security log alone,
+// under log_seq.
 func (s *Service) logEvent(e *LogEntry) {
 	ev := &e.Event
 	line := lineOf(ev.Kind)
@@ -32,7 +33,10 @@ func (s *Service) logEvent(e *LogEntry) {
 		}
 	}
 	add("user_id", ev.UserID, ev.UserID != 0)
-	add("by_user_id", ev.Actor.UserID, ev.Actor.UserID != 0 && ev.Actor.UserID != ev.UserID)
+	add("username", e.Username, e.Username != "")
+	other := ev.Actor.UserID != 0 && ev.Actor.UserID != ev.UserID
+	add("by_user_id", ev.Actor.UserID, other)
+	add("by_username", e.ActorUsername, other && e.ActorUsername != "")
 	add("by_api_key_id", ev.Actor.KeyID, ev.Actor.KeyID != 0)
 	add("channel", ev.Actor.OutOfBand, ev.Actor.OutOfBand != "")
 	add("client_ip", e.IP.String(), e.IP.IsValid())
@@ -46,12 +50,28 @@ func (s *Service) logEvent(e *LogEntry) {
 	line(s.logger(), attrs)
 }
 
-// unloggedEntries are events the security log does not hold, as committed takes them.
-func unloggedEntries(events []Event, ip netip.Addr) []LogEntry {
+// unloggedEntries are events the security log does not hold, as committed takes them, with
+// the names their people have now. Where those cannot be read a line goes without.
+func (s *Service) unloggedEntries(ctx context.Context, events []Event, ip netip.Addr) []LogEntry {
+	if len(events) == 0 {
+		return nil
+	}
 	out := make([]LogEntry, len(events))
 	for i := range events {
 		out[i] = LogEntry{IP: ip, Event: events[i]}
 	}
+	_ = s.store.View(ctx, func(tx Tx) error {
+		for i := range out {
+			u, found, err := tx.UserByID(ctx, out[i].Event.UserID)
+			if err != nil {
+				return err
+			}
+			if found {
+				out[i].Username = u.Username
+			}
+		}
+		return nil
+	})
 	return out
 }
 
