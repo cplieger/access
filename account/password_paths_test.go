@@ -49,7 +49,7 @@ var passwordPaths = []passwordPath{
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		return func(pw string) error {
-			_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(pw))
+			_, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword(goodPassword, pw))
 			return err
 		}
 	}},

@@ -458,7 +458,9 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 	if unchanged {
 		pw = norm.NFD.String(u.password)
 	}
-	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
+	change := toPassword(current, pw)
+	change.KeepKeys = rapid.Bool().Draw(rt, "keepKeys")
+	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), change)
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
 		return
@@ -475,6 +477,9 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 	u.password = pw
 	next := m.rotate(s, set.Issued.Token)
 	m.endSessions(u.id, &next)
+	if !change.KeepKeys {
+		m.revokeKeys(u.id)
+	}
 }
 
 func (m *accountModel) stepUp(rt *rapid.T) {

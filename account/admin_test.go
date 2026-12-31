@@ -320,7 +320,6 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 type inviteCase struct {
 	run       func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error)
 	rights    []string
-	endKeys   bool // Rules.RevokeKeysOnCredentialChange
 	withdrawn bool
 }
 
@@ -335,10 +334,14 @@ func inviteCases() map[string]inviteCase {
 			return account.EventActor{OutOfBand: "socket"}, change(t, w, account.OutOfBand("socket"), target)
 		}
 	}
-	setPassword := func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
-		p := w.f.sessionPrincipal(t, target, time.Now())
-		_, err := w.f.svc.SetPassword(t.Context(), localClient, p, access.Secret{}, access.NewSecret(newPassword))
-		return actorOf(p), err
+	setPassword := func(keepKeys bool) func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		return func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+			p := w.f.sessionPrincipal(t, target, time.Now())
+			ch := toPassword("", newPassword)
+			ch.KeepKeys = keepKeys
+			_, err := w.f.svc.SetPassword(t.Context(), localClient, p, ch)
+			return actorOf(p), err
+		}
 	}
 	issue := func(in account.TemporaryPasswordOptions) func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
 		return func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
@@ -387,8 +390,8 @@ func inviteCases() map[string]inviteCase {
 			}
 			return w.f.svc.ResetSecondFactor(t.Context(), host, target.ID)
 		})},
-		"password_change_ending_keys":  {rights: adminRights, endKeys: true, withdrawn: true, run: setPassword},
-		"password_change_keeping_keys": {rights: adminRights, run: setPassword},
+		"password_change_ending_keys":  {rights: adminRights, withdrawn: true, run: setPassword(false)},
+		"password_change_keeping_keys": {rights: adminRights, run: setPassword(true)},
 	}
 }
 
@@ -397,11 +400,7 @@ func inviteCases() map[string]inviteCase {
 // issued, and one root's key issued.
 func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own []access.Secret, other, keyed access.Secret) {
 	t.Helper()
-	w = newAdminWorld(t, options{rules: func() account.Rules {
-		r := keyRules()
-		r.RevokeKeysOnCredentialChange = c.endKeys
-		return r
-	}}, nil)
+	w = newAdminWorld(t, options{rules: keyRules}, nil)
 	target = mustUser(t, w.f.mem, "target", c.rights)
 	issuer := w.pr
 	if slices.Equal(c.rights, adminRights) {

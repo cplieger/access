@@ -109,7 +109,7 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 	var setErr error
 	wg.Go(func() {
 		<-start
-		_, setErr = p.svc.SetPassword(ctx, trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+		_, setErr = p.svc.SetPassword(ctx, trusted, pr, toPassword(goodPassword, newPassword))
 	})
 	close(start)
 	wg.Wait()

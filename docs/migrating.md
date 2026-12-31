@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Whoever changes their password decides about their API keys
+
+`Rules.RevokeKeysOnCredentialChange` is gone. The person decides each time they set or change it, and without a word from them the keys end, and the open invitations they gave. A password is often changed because somebody else may know it, and whoever did could have made a key.
+
+1. **Take `RevokeKeysOnCredentialChange` out of your `Rules`.** With it off until now, a set or changed password ends the person's API keys and the open invitations they gave from this version on, unless the call keeps them.
+2. **Add a tick to the form for the password, "End my API keys and open invitations too",** ticked at first. Show it to whoever has API keys or may invite people, also when they set their first password. Leave the invitations out of its words where they may not invite. Send `keep_keys: true` with `authPasswordSet` only when the person took the tick out, and leave it out otherwise, also where the page shows no tick. The pages of `@cplieger/ui` have it.
+3. **What is held open ends all the same,** a stream or a WebSocket of an API key that was kept too, and connects again. A program that cannot do that has to be started again.
+4. **A password in place of a temporary one asks nothing.** Whoever gave the temporary password has decided about the keys (`KeepKeys`).
+5. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
+
 ## Every line in the log has a name
 
 access writes the lines about sign-ins, changes of accounts and refusals itself now, the same in every app ([The lines in your app's log](log-lines.md)).

@@ -214,6 +214,9 @@ type PasswordRequest struct {
 type PasswordChangeRequest struct {
 	CurrentPassword string `json:"current_password,omitempty"`
 	Password        string `json:"password" wire:"nonempty"`
+	// KeepKeys keeps the user's API keys and the invites they gave, which end
+	// otherwise.
+	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
 // PasswordRemoveRequest is authPasswordRemove's body: the password being

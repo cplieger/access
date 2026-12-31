@@ -149,7 +149,7 @@ func fixtures() []fixture {
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
 		{name: "ProfileRequest", request: true, value: ProfileRequest{DisplayName: "Alice"}},
 		{name: "PasswordRequest", request: true, value: PasswordRequest{Password: "fixture-password"}},
-		{name: "PasswordChangeRequest", request: true, value: PasswordChangeRequest{CurrentPassword: "fixture-old-password", Password: "fixture-password"}},
+		{name: "PasswordChangeRequest", request: true, value: PasswordChangeRequest{CurrentPassword: "fixture-old-password", Password: "fixture-password", KeepKeys: true}},
 		{name: "PasswordChangeRequest.noCurrent", absent: "current_password", request: true, value: PasswordChangeRequest{Password: "fixture-password"}},
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},

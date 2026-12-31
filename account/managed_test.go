@@ -27,7 +27,7 @@ func managedWorld(t *testing.T) (f *oidcFixture, root access.Principal, kim *acc
 func adds(t *testing.T, f *oidcFixture, u *access.User) (password, passkey error, ssoOnly bool) {
 	t.Helper()
 	pr := f.sessionPrincipal(t, u, time.Now())
-	_, password = f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret(goodPassword))
+	_, password = f.svc.SetPassword(t.Context(), localClient, pr, toPassword("", goodPassword))
 	pr = f.sessionPrincipal(t, u, time.Now())
 	_, passkey = f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 	me, err := f.svc.Me(t.Context(), localClient, pr)
@@ -164,7 +164,7 @@ func TestManagedStaysManagedWithoutTheProvider(t *testing.T) {
 	mustOwner(t, f.mem, "root@home")
 	kim := passwordUser(t, f.mem, nil, "kim@home", "")
 	linkIdentity(t, f.mem, kim, access.OIDCIdentity{Issuer: "https://gone.example", Subject: "kim"})
-	if _, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, kim, time.Now()), access.Secret{}, access.NewSecret(goodPassword)); !errors.Is(err, account.ErrSSOOnly) {
+	if _, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, kim, time.Now()), toPassword("", goodPassword)); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("kim's first password in an app without a provider = %v, want ErrSSOOnly", err)
 	}
 	if impact, err := f.svc.UsableMethods(t.Context(), f.mem, kim.ID, f.next(account.Rules{})); err != nil || access.CanDisableMethod("", impact) {

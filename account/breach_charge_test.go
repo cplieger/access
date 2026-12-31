@@ -179,7 +179,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		for i, c := range []account.Client{clientAt(1), clientAt(2)} {
-			_, err := f.svc.SetPassword(t.Context(), c, pr, access.NewSecret(goodPassword), access.NewSecret(breachedPassword))
+			_, err := f.svc.SetPassword(t.Context(), c, pr, toPassword(goodPassword, breachedPassword))
 			if i == 0 {
 				requirePasswordError(t, err, access.PasswordBreached)
 				continue
@@ -205,14 +205,14 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		for range 3 {
-			if _, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(wrongPassword), access.NewSecret(breachedPassword)); !errors.Is(err, account.ErrInvalidCredentials) {
+			if _, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword(wrongPassword, breachedPassword)); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("SetPassword with a wrong current password = %v, want ErrInvalidCredentials", err)
 			}
 		}
 		if n := h.requests.Load(); n != 0 {
 			t.Errorf("breach lookups = %d, want none before current verifies", n)
 		}
-		_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(breachedPassword))
+		_, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword(goodPassword, breachedPassword))
 		requirePasswordError(t, err, access.PasswordBreached)
 	})
 	t.Run("a_refusal_after_the_proof_clears_the_record_alone", func(t *testing.T) {
@@ -238,7 +238,7 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 					}
 				}
 				before := aliceHash(t, f)
-				_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(tc.pw))
+				_, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword(goodPassword, tc.pw))
 				tc.check(t, err)
 				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword); found {
 					t.Errorf("the password's record after its current password verified = %+v, want it cleared", rec)
@@ -254,12 +254,12 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		fresh := passwordUser(t, f.mem, nil, "fresh", "")
 		pr := f.sessionPrincipal(t, fresh, time.Now())
-		if _, err := f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret("short")); err == nil {
+		if _, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword("", "short")); err == nil {
 			t.Fatal("a short first password was accepted")
 		}
-		_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret(breachedPassword))
+		_, err := f.svc.SetPassword(t.Context(), localClient, pr, toPassword("", breachedPassword))
 		requirePasswordError(t, err, access.PasswordBreached)
-		_, err = f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret(breachedPassword))
+		_, err = f.svc.SetPassword(t.Context(), localClient, pr, toPassword("", breachedPassword))
 		requireRefusedOn(t, err, "lookup")
 		if n := h.requests.Load(); n != 1 {
 			t.Errorf("breach lookups = %d, want 1", n)

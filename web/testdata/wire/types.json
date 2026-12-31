@@ -947,6 +947,10 @@
     },
     {
       "name": "password"
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
     }
   ],
   "PasswordRemoveRequest": [

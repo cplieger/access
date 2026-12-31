@@ -390,7 +390,7 @@ func TestPasswordChangeKeepsTheBrowserKnown(t *testing.T) {
 			c := clientAt(1)
 			c.Device = f.knownDevice("alice@home")
 			pr := f.sessionPrincipal(t, alice, time.Now())
-			set, err := f.svc.SetPassword(t.Context(), c, pr, secretOrZero(held), access.NewSecret(newPassword))
+			set, err := f.svc.SetPassword(t.Context(), c, pr, toPassword(held, newPassword))
 			if err != nil {
 				t.Fatalf("SetPassword = %v", err)
 			}

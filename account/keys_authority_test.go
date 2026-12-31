@@ -145,7 +145,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 		ctx := t.Context()
 		for name, op := range map[string]func() error{
 			"SetPassword": func() error {
-				_, err := w.f.svc.SetPassword(ctx, localClient, p, access.NewSecret(goodPassword), access.NewSecret("another-horse-battery-9"))
+				_, err := w.f.svc.SetPassword(ctx, localClient, p, toPassword(goodPassword, "another-horse-battery-9"))
 				return err
 			},
 			"RemovePassword": func() error {
