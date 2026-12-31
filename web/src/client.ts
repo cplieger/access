@@ -472,6 +472,12 @@ export interface AuthClient {
   }): Promise<Settled<SecurityLogView>>;
 }
 
+// signedIn reports whether a step's answer has signed somebody in: a pending or waiting one, the
+// address of a login service and a new password have not.
+function signedIn(out: unknown): boolean {
+  return typeof out === "object" && out !== null && ("signed_in" in out || "session_id" in out);
+}
+
 // The fetch instance's decoder contract is to throw on a mismatch, which it turns into a
 // "decode" failure; a wire.ts validator answers undefined instead.
 function decoder<T>(validate: Validator<T>): (v: unknown) => T {
@@ -623,13 +629,17 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   root.username = "";
   root.password = "";
 
-  // The account this page shows, as the server named it in Account-Hint with the last me() or
-  // sign-in: undefined until then, and from a server that names none. Any other answer leaves it,
-  // since another tab may have signed somebody else in, and a write of this page is refused then.
+  // The account this page shows, as the server named it in Account-Hint with the last me(),
+  // sign-in or sign-out: undefined until then, and from a server that names none. Any other answer
+  // leaves it, a sign-in's that has signed nobody in yet too: it names whom another tab may have
+  // signed in, and a write of this page is refused then.
   let account: string | undefined;
-  async function shows<T>(call: Promise<Settled<T>>): Promise<Settled<T>> {
+  async function shows<T>(
+    call: Promise<Settled<T>>,
+    changed: (data: unknown) => boolean = () => true,
+  ): Promise<Settled<T>> {
     const res = await call;
-    if (res.ok) {
+    if (res.ok && changed(res.data)) {
       account = res.headers.get("Account-Hint") ?? undefined;
     }
     return res;
@@ -708,7 +718,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     } = {},
   ): Promise<Settled<T>> {
     const trust = opts.trustedDevice?.() === true ? { "X-Auth-Trusted-Device": "true" } : {};
-    return shows(json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } }));
+    return shows(
+      json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } }),
+      signedIn,
+    );
   }
   function empty(
     method: AuthMethod,
@@ -788,15 +801,13 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     passwordForgot: (r) => empty("POST", p("/password/forgot"), r),
     loginLink: (r) => json("POST", p("/login/link"), parseSignInOutcome, { body: r }),
     loginSetPassword: (ticket, password, choice) =>
-      shows(
-        json("POST", p("/login/set-password"), parseSignInOutcome, {
-          body: { ticket, password, ...(choice?.keepKeys === true ? { keep_keys: true } : {}) },
-        }),
-      ),
+      json("POST", p("/login/set-password"), parseSignInOutcome, {
+        body: { ticket, password, ...(choice?.keepKeys === true ? { keep_keys: true } : {}) },
+      }),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
-      shows(json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred))),
+      json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     pendingTOTPBegin: (r) =>
       json("POST", p("/pending/totp/begin"), parsePendingTOTPBeginResponse, { body: r }),
     pendingTOTPFinish: (ticket, code) =>
