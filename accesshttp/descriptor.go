@@ -367,6 +367,7 @@ var specs = []routeSpec{
 	{name: "authSessionRename", method: http.MethodPost, path: "/sessions/{id}/rename", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename, resend: ResendConverging},
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, setsSession: true, op: "RevokeSession", serve: serveSessionRevoke, resend: ResendConverging},
 	{name: "authSessionRenew", method: http.MethodPost, path: "/session/renew", doc: "Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionRenewedResponse](), setsSession: true, op: "RenewSession", serve: serveSessionRenew, resend: ResendRotatesSession},
+	{name: "authSessionPresent", method: http.MethodPost, path: "/session/present", doc: "Reports that a page of the current session is open in front of its person, which counts as a use of it.", success: http.StatusNoContent, class: ClassSession, op: "PagePresent", serve: serveSessionPresent, resend: ResendConverging},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
 	{name: "authBrowsers", method: http.MethodGet, path: "/browsers", doc: "Lists the browsers the account knows, since the person has signed in on them.", success: http.StatusOK, class: ClassSession, response: typeOf[BrowserView](), array: true, op: "Browsers", serve: serveBrowsers},
 	{name: "authBrowserForget", method: http.MethodDelete, path: "/browsers/{id}", doc: "Forgets one of the account's browsers and ends its sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathBrowser, setsSession: true, op: "ForgetBrowser", serve: serveBrowserForget, resend: ResendConverging},
@@ -609,6 +610,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"RenewSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
+	"PagePresent": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeSessionExpired, ""),
 	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Browsers": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),

@@ -79,6 +79,7 @@ var wantClasses = map[string]struct {
 	"authSessions":                  {class: ClassSession},
 	"authSessionRename":             {class: ClassSession},
 	"authSessionRevoke":             {class: ClassSession},
+	"authSessionPresent":            {class: ClassSession},
 	"authSessionRenew":              {class: ClassSession},
 	"authSessionsRevokeOthers":      {class: ClassRecentAuth},
 	"authBrowsers":                  {class: ClassSession},

@@ -1409,6 +1409,7 @@ export const AUDIT_KINDS = [
   "authSessionRename.failure",
   "authSessionRevoke.failure",
   "authSessionRenew.failure",
+  "authSessionPresent.failure",
   "authSessionsRevokeOthers.failure",
   "authBrowsers.failure",
   "authBrowserForget.failure",

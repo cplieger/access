@@ -356,6 +356,11 @@ func (v vanishing) RevokeSession(ctx context.Context, p access.Principal, id str
 	return v.accountAPI.RevokeSession(ctx, p, id)
 }
 
+func (v vanishing) PagePresent(ctx context.Context, p access.Principal) error {
+	v.drop(ctx, p)
+	return v.accountAPI.PagePresent(ctx, p)
+}
+
 func (v vanishing) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.RenewSession(ctx, p, cookie)
