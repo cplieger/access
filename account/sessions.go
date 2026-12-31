@@ -117,7 +117,7 @@ func (s *Service) endOthers(ctx context.Context, p access.Principal, forget bool
 	if authErr := s.recentAuth(r, p); authErr != nil {
 		return authErr
 	}
-	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
 			return err
 		}
@@ -128,6 +128,10 @@ func (s *Service) endOthers(ctx context.Context, p access.Principal, forget bool
 		}
 		return endOwnGrantsIn(ctx, tx, p.User.ID)
 	})
+	if err == nil { // whoever waits at the second step elsewhere is one of the others
+		s.pending.dropUser(p.User.ID)
+	}
+	return err
 }
 
 // endOtherSessionsIn deletes every session of p's user but p's own inside

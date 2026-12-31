@@ -450,8 +450,9 @@ export interface AuthClient {
   adminUserBrowsers(id: number): Promise<Settled<readonly BrowserView[]>>;
   /**
    * Ends somebody's sign-ins on one browser, or on all of them with `{}`, and forgets it: for a
-   * stolen laptop. Their password, passkeys and API keys stay. It needs a recent sign-in, and of
-   * somebody who manages users only an owner does it.
+   * stolen laptop. Their password, passkeys and API keys stay, and the temporary passwords they
+   * gave to others end. It needs a recent sign-in, and of somebody who manages users only an owner
+   * does it.
    */
   adminForgetBrowsers(id: number, r: BrowserForgetRequest): Promise<Settled<void>>;
   /** What somebody has beside a password: ask them which of it is lost. */
