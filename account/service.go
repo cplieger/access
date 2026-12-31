@@ -49,6 +49,9 @@ type Service struct {
 	// (the user's ID, or a typed name no user holds), from admission
 	// through its success Update.
 	names *keylock.Set[string]
+	// guests orders the tries of new browsers on one typed name, before any of them
+	// holds a permit of the anonymous share.
+	guests *keylock.Set[string]
 	// steps orders the steps of one pending sign-in: a step holds its
 	// ticket's lock from its read of the ticket until its answer is settled
 	// in the cache.
@@ -160,6 +163,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		asks:          newAskers(),
 		allowance:     newAllowance(),
 		names:         keylock.New(strings.Compare),
+		guests:        keylock.New(strings.Compare),
 		steps:         keylock.New(strings.Compare),
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
