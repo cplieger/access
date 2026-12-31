@@ -160,7 +160,11 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	old := defaultAddress()
 	if was != nil {
 		old = was.usable()
+		if now.Address == was.Address {
+			now.Address = old.Address // left as it is, so it counts as it did
+		}
 	}
+	now.Aliases = now.usable().Aliases // the section's own check refuses a new one that is none
 	c.opened(ctx, f, old, now)
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name

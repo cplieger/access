@@ -117,7 +117,7 @@ func (v Address) usable() Address {
 	if o, ok := v.Address.parse(); !ok || !isName(o) {
 		v.Address = ""
 	}
-	var names Origins
+	names := Origins{} // a page reads a list
 	for _, a := range v.Aliases {
 		if _, ok := a.parse(); ok && a != v.Address && !slices.Contains(names, a) {
 			names = append(names, a)

@@ -56,6 +56,9 @@ func TestFirstSetupSavesItsName(t *testing.T) {
 			if last := w.named[len(w.named)-1]; string(last.Address) != tc.want {
 				t.Errorf("the app was told %q", last.Address)
 			}
+			if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); !strings.Contains(got.raw, `"aliases":[]`) {
+				t.Errorf("the page hears %s, want a list of further names", got.raw)
+			}
 		})
 	}
 }
@@ -539,6 +542,18 @@ func TestAnAddressInPlaceOfNone(t *testing.T) {
 	w.put(t, "address", broken)
 	if got, _ := w.save(t, at(moved), "/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
 		t.Errorf("from the page = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	// What is none and stays as it is hinders no save of the rest.
+	w.put(t, "address", `{"address":"notes","aliases":[]}`)
+	if got, _ := w.save(t, at("https://192.0.2.7"), "/address", names("notes", home)); got.code != http.StatusOK || w.stored(t) != "" {
+		t.Errorf("a further name beside it = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	w.put(t, "address", `{"address":"","aliases":["http://a.example.org"]}`)
+	if got, _ := w.save(t, at(moved), "/address", names(moved, "http://a.example.org")); got.code != http.StatusOK || w.stored(t) != moved {
+		t.Errorf("a new address beside one = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	if got, _ := w.save(t, at(moved), "/address", names(moved, "http://b.example.org")); got.code == http.StatusOK || !strings.HasPrefix(got.says(), "value.aliases[0]=") {
+		t.Errorf("a new name that is none = %d %s, want it refused at its field", got.code, got.says())
 	}
 	w.put(t, "address", broken)
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
