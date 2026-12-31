@@ -79,18 +79,23 @@ func defaultStay() Stay {
 
 func defaultFactors() Factors { return Factors{SecondFactor: true} }
 
+// timeouts is v as access takes it, with the default for a number out of its
+// range: the largest ones would come out as any other time.
 func (v Stay) timeouts() access.SessionTimeouts {
+	def := defaultStay()
+	if lo, hi := v.TrustedDays.Range(); int64(v.TrustedDays) < lo || int64(v.TrustedDays) > hi {
+		v.TrustedDays = def.TrustedDays
+	}
+	if lo, hi := v.OtherMinutes.Range(); int64(v.OtherMinutes) < lo || int64(v.OtherMinutes) > hi {
+		v.OtherMinutes = def.OtherMinutes
+	}
 	return access.SessionTimeouts{Idle: time.Duration(v.OtherMinutes) * time.Minute, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}
 }
 
 // checkAddress is the section's own check.
 func checkAddress(f settings.Findings, v Address) {
-	if o, ok := v.Address.parse(); v.Address != "" && (!ok || !isName(o)) {
+	if v.Address != "" && !v.Address.isAddress() {
 		f.Refuse("address", errcode.FieldPattern, "address")
-	}
-	// Count binds the calls alone, and the command on the server adds one too.
-	if len(v.Aliases) > maxAliases {
-		f.RefuseRange("aliases", errcode.Range{Max: new(int64(maxAliases)), Of: errcode.RangeItems}, "aliases")
 	}
 	for i, a := range v.Aliases {
 		at := entry("aliases", i)
@@ -103,11 +108,32 @@ func checkAddress(f settings.Findings, v Address) {
 	}
 }
 
+// usable is v without what is no name or stands there twice, a value of its own.
+func (v Address) usable() Address {
+	if !v.Address.isAddress() {
+		v.Address = ""
+	}
+	names := Origins{} // a page reads a list
+	for _, a := range v.Aliases {
+		if _, ok := a.parse(); ok && a != v.Address && !slices.Contains(names, a) {
+			names = append(names, a)
+		}
+	}
+	v.Aliases = names
+	return v
+}
+
 // parse is v as an origin; false unless v is https and written as a browser
 // writes it.
 func (v Origin) parse() (access.Origin, bool) {
 	o, err := access.ParseOrigin(string(v))
 	return o, err == nil && o.Scheme() == "https" && o.String() == string(v)
+}
+
+// isAddress reports whether v can be an app's address.
+func (v Origin) isAddress() bool {
+	o, ok := v.parse()
+	return ok && isName(o)
 }
 
 // isName reports whether o can be an app's address: a name that a browser makes

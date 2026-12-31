@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -19,6 +20,7 @@ import (
 
 // setupApp is an app nobody has set up, with one call for its first setup.
 type setupApp struct {
+	logs     syncBuffer
 	store    accesstest.DirectStore
 	accounts *account.Service
 	guard    *accesswire.Guard
@@ -50,7 +52,7 @@ func newSetupApp(t *testing.T, rules account.Rules, edits ...func(*httpwire.Endp
 		t.Fatal(err)
 	}
 	a.code = code.Reveal()
-	if a.guard, err = accesswire.New(accesswire.Config{Accounts: a.accounts, Logger: slog.New(slog.DiscardHandler), Audit: func(_ *http.Request, e access.AuditEvent) { a.heard = append(a.heard, e) }}); err != nil {
+	if a.guard, err = accesswire.New(accesswire.Config{Accounts: a.accounts, Logger: slog.New(slog.NewTextHandler(&a.logs, nil)), Audit: func(_ *http.Request, e access.AuditEvent) { a.heard = append(a.heard, e) }}); err != nil {
 		t.Fatal(err)
 	}
 	catalog, err := httpwire.NewCatalog(accesswire.Specs())
@@ -126,6 +128,9 @@ func TestSetupRow(t *testing.T) {
 				if status, code, reason := a.ask(t, tc.scheme, tc.code); status != tc.status || code != tc.want || reason != tc.reason {
 					t.Errorf("call %d = %d %s %s, want %d %s %s", i, status, code, reason, tc.status, tc.want, tc.reason)
 				}
+			}
+			if n := strings.Count(a.logs.String(), "msg=auth.setup.refused reason=setup_refused client_ip=192.0.2.1 route=backups.runs"); n != 3 {
+				t.Errorf("%d lines for three refused calls:\n%s", n, a.logs.String())
 			}
 			if a.ran != 2 {
 				t.Errorf("the call ran %d times, want 2", a.ran)

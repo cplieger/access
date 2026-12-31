@@ -15,7 +15,10 @@ import (
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -26,10 +29,10 @@ const name = "signin"
 
 // Config configures a [Set].
 type Config struct {
-	// App is the app's name, "notes", which a file of its settings has.
-	App string
-	// Title is the name a person sees in the window for a passkey, "Notes".
-	Title string
+	// App is the app's name, "notes", which a file of its settings has, and Title
+	// the name a person sees in the window for a passkey, "Notes". No password
+	// may be made of either.
+	App, Title string
 	// ReadRight is the app's right for reading its settings. An owner alone saves.
 	ReadRight string
 	// Rules is what the app decides by itself, such as KeyPrefix. What follows
@@ -49,7 +52,7 @@ type Config struct {
 	// time, such as a certificate, is ordered in the background.
 	Named func(Address)
 	// Landed makes the app go by what Sections and Rows hold. It runs after each
-	// save and each file, once the address and the times are in force and before
+	// save, each file and [Set.SetAddress], once the address and the times are in force and before
 	// the answer goes out, as storewire's settingsapi.Set.Landed says. Nil where
 	// they may take effect a moment later, by the store's OnSaved.
 	Landed func(context.Context) error
@@ -100,7 +103,7 @@ func New(cfg Config) (*Set, error) {
 		factors: &settings.Section[Factors]{Name: "factors", Local: true, Default: defaultFactors},
 	}
 	var err error
-	if s.all, err = settings.New(cfg.App, cfg.Sealer, append([]settings.Definition{s.address, s.stay, s.factors}, cfg.Sections...)...); err != nil {
+	if s.all, err = settings.New(cfg.App, cfg.Sealer, httpwire.FieldsRefused, append([]settings.Definition{s.address, s.stay, s.factors}, cfg.Sections...)...); err != nil {
 		return nil, fmt.Errorf("signin: %w", err)
 	}
 	return s, nil
@@ -165,7 +168,7 @@ func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
 			}
 			kept.err = err
 			s.now.CompareAndSwap(was, &kept) // unless another load could, meanwhile
-			s.log().Error("signin: the settings cannot be read; nobody can sign in until they are", "err_class", fmt.Sprintf("%T", err))
+			s.log().Error("access.settings.unreadable", "error_type", fmt.Sprintf("%T", err), "detail", "nobody can sign in until the settings of the sign-in can be read")
 		}
 		select {
 		case <-ctx.Done():
@@ -231,15 +234,15 @@ func (s *Set) catchUp(ctx context.Context, tx *sqlitestore.Tx) error {
 
 // read is the state that q has: the one of now while nothing has changed.
 func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
-	address, err := s.address.Get(ctx, q)
+	address, err := s.addressIn(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	stay, err := s.stay.Get(ctx, q)
+	stay, err := s.stay.Stored(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	factors, err := s.factors.Get(ctx, q)
+	factors, err := s.factorsIn(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -254,11 +257,32 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 	return &state{address: address.Value, stay: stay.Value, rules: rules, tags: tags}, nil
 }
 
+// addressIn is the stored address with the names that are none left out: account
+// refuses all rules that have one of them, and then nobody could sign in.
+func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Address], error) {
+	st, err := s.address.Stored(ctx, q)
+	st.Value = st.Value.usable()
+	return st, err
+}
+
+// factorsIn is what is stored of the factors. What this version cannot read
+// counts as on, the stricter side of both, and the page names the field.
+func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Factors], error) {
+	st, err := s.factors.Stored(ctx, q)
+	lost := func(field string) bool {
+		return slices.ContainsFunc(st.Invalid, func(f errcode.Field) bool { return f.Path == field || f.Path == "body" })
+	}
+	st.Value.SecondFactor = st.Value.SecondFactor || lost("second_factor")
+	st.Value.OwnerPasswordsOnly = st.Value.OwnerPasswordsOnly || lost("owner_passwords_only")
+	return st, err
+}
+
 // rulesOf is the app's rules with what follows from v and w.
 func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 	r := s.cfg.Rules
 	r.RequireSecondFactor, r.OwnerPasswordsOnly = w.SecondFactor, w.OwnerPasswordsOnly
 	r.HTTPSOrigin = string(v.Address)
+	r.ForbiddenWords = slices.Concat(r.ForbiddenWords, []string{s.cfg.App, s.cfg.Title})
 	for _, a := range v.Aliases {
 		r.Origins = append(r.Origins, string(a))
 	}
@@ -276,7 +300,7 @@ func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 // Address is the address and the further names that q has, inside a save of
 // another section too, for what goes by both.
 func (s *Set) Address(ctx context.Context, q sqlitestore.Queryer) (Address, error) {
-	v, err := s.address.Get(ctx, q)
+	v, err := s.addressIn(ctx, q)
 	return v.Value, err
 }
 
@@ -307,6 +331,21 @@ func (s *Set) Timeouts() access.SessionTimeouts {
 		return now.stay.timeouts()
 	}
 	return access.SessionTimeouts{}
+}
+
+// Conditions are the sections of the settings, the app's own included, with a stored value
+// that this version does not take, to be read each time the app builds its status, beside
+// [accesswire.Conditions]. Their code is in settings.ConditionCodes.
+func (s *Set) Conditions(ctx context.Context) (all []health.Condition, err error) {
+	db, err := s.file()
+	if err != nil {
+		return nil, err
+	}
+	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		all, err = s.all.Conditions(ctx, tx)
+		return err
+	})
+	return all, err
 }
 
 func (s *Set) file() (*sqlitestore.DB, error) {

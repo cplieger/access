@@ -19,9 +19,10 @@ const (
 
 // fullSignInActions are the person-only actions that need a recent full
 // sign-in: the security standard's rule 4.2 (how anyone signs in, who the
-// app believes a client is, where a secret goes) and rule 3.4 (rotating a
-// key), as account.Service.RotateAPIKey requires.
-var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate"}
+// app believes a client is, where a secret goes), rule 3.4 (rotating a key, as
+// account.Service.RotateAPIKey requires) and rule 8.4 (a save that deletes
+// backups, as storewire's backupapi names it).
+var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate", "keep_fewer_backups"}
 
 // FullSignIn reports whether the person-only action needs a recent full
 // sign-in, which a step-up by a code alone does not give.

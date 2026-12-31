@@ -472,7 +472,7 @@ func (b *syncBuffer) String() string {
 // refusals are the lines the guard wrote on a call that holds its connection.
 func (b *syncBuffer) refusals() []string {
 	return slices.DeleteFunc(strings.Split(b.String(), "\n"), func(l string) bool {
-		return !strings.Contains(l, "holds its connection was refused")
+		return !strings.Contains(l, "access.hold.unavailable")
 	})
 }
 

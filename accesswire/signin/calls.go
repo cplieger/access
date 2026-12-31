@@ -144,23 +144,30 @@ func (c calls) owner(ctx context.Context, tx *sqlitestore.Tx) error {
 func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Address, now Address) error {
 	old := defaultAddress()
 	if was != nil {
-		old = *was
+		old = was.usable()
+		if now.Address == was.Address {
+			now.Address = old.Address // left as it is, so it counts as it did
+		}
 	}
+	now.Aliases = now.usable().Aliases // the section's own check refuses a new one that is none
 	c.opened(ctx, f, old, now)
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name
+	}
+	if now.Address != "" && !now.Address.isAddress() {
+		return nil // the section's own check refuses it at its field
 	}
 	tx, ok := q.(*sqlitestore.Tx)
 	if !ok {
 		return errStore
 	}
-	factors, err := c.set.factors.Get(ctx, tx)
+	factors, err := c.set.factorsIn(ctx, tx)
 	if err != nil {
 		return err
 	}
 	rules, err := c.set.rulesOf(now, factors.Value)
 	if err != nil {
-		return nil //nolint:nilerr // the section's own check has refused it at the field
+		return err
 	}
 	in := accessdb.In(tx)
 	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {

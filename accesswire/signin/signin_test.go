@@ -56,6 +56,9 @@ func TestFirstSetupSavesItsName(t *testing.T) {
 			if last := w.named[len(w.named)-1]; string(last.Address) != tc.want {
 				t.Errorf("the app was told %q", last.Address)
 			}
+			if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); !strings.Contains(got.raw, `"aliases":[]`) {
+				t.Errorf("the page hears %s, want a list of further names", got.raw)
+			}
 		})
 	}
 }
@@ -121,6 +124,9 @@ func TestAddress(t *testing.T) {
 		"a_name_left_out_from_another":   {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(home), to: names(home)},
 		"no_https":                       {from: at(home), to: names(home, "http://notes.example.org"), want: "value.aliases[0]=pattern"},
 		"not_as_a_browser_writes_it":     {from: at(home), to: names(home, "https://Pages.example.net/"), want: "value.aliases[0]=pattern"},
+		"a_slash_behind_the_address":     {from: at(home), to: names(moved+"/", home), want: "value.address=pattern"},
+		"an_address_without_https":       {from: at(home), to: names("http://notes.example.org", home), want: "value.address=pattern"},
+		"a_word_as_the_address":          {from: at(home), to: names("notes", home), want: "value.address=pattern"},
 		"a_number_as_the_address":        {from: at(number), to: names(number, home), want: "value.address=pattern"},
 		"the_machine_as_the_address":     {from: at("https://localhost"), to: names("https://localhost", home), want: "value.address=pattern"},
 		"twice":                          {from: at(home), to: names(home, moved, moved), want: "value.aliases[1]=duplicate"},
@@ -255,7 +261,7 @@ func TestALostAnswer(t *testing.T) {
 	}
 	// The cookie changes at a new sign-in from the same session, and it is still
 	// the same session.
-	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), access.NewSecret(pass))
+	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), access.NewSecret(pass), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,6 +333,11 @@ func TestFactors(t *testing.T) {
 		t.Errorf("the app goes by %+v, want passwords for the owner alone", r)
 	}
 
+	named := account.PasswordChange{Current: access.NewSecret(pass), Password: access.NewSecret("Notes-notes-Notes")}
+	_, err := w.accounts.SetPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), named)
+	if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordContainsForbiddenWord {
+		t.Errorf("a password of nothing but the app's name = %v, want it refused as a forbidden word", err)
+	}
 	both := map[string]any{"second_factor": true, "owner_passwords_only": true}
 	refused := func(why, code string) {
 		t.Helper()
@@ -347,8 +358,12 @@ func TestFactors(t *testing.T) {
 	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_sign_in_again <nil>"}) {
 		t.Errorf("a second factor for everybody = %d %v, warned %v; want it saved, and said that people sign in again", got.code, got.body, warned(check))
 	}
-	if r := must(w.set.Rules(t.Context(), nil)); !r.RequireSecondFactor {
+	r := must(w.set.Rules(t.Context(), nil))
+	if !r.RequireSecondFactor {
 		t.Errorf("the app goes by %+v, want a second factor for everybody", r)
+	}
+	if !slices.Contains(r.ForbiddenWords, "notes") || !slices.Contains(r.ForbiddenWords, "Notes") {
+		t.Errorf("a password is held against %q, want the app's name and title among them", r.ForbiddenWords)
 	}
 }
 
@@ -471,6 +486,138 @@ func TestSettingsThatCannotBeRead(t *testing.T) {
 	wait(false)
 }
 
+// What a hand or a later version has put into the file, and this one cannot read,
+// counts as the stricter side. An address that is none keeps nobody out.
+func TestValuesThatCannotBeRead(t *testing.T) {
+	stayed := access.SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 7 * 24 * time.Hour}
+	for name, c := range map[string]struct {
+		section, body, invalid string
+		second, ownersOnly     bool
+		address                string
+		aliases                []string
+		stay                   access.SessionTimeouts
+	}{
+		"who may use a password":  {"factors", `{"second_factor":false,"owner_passwords_only":"yes"}`, "value.owner_passwords_only", false, true, home, nil, stayed},
+		"the second factor":       {"factors", `{"second_factor":1,"owner_passwords_only":false}`, "value.second_factor", true, false, home, nil, stayed},
+		"all of the factors":      {"factors", `[false,false]`, "value", true, true, home, nil, stayed},
+		"an address of a number":  {"address", `{"address":7,"aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
+		"an address that is none": {"address", `{"address":"notes","aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
+		"a number as the address": {"address", `{"address":"https://192.0.2.7","aliases":[]}`, "value.address", false, false, "", nil, stayed},
+		"a further name":          {"address", `{"address":"` + home + `","aliases":["` + moved + `","http://a.example.org"]}`, "value.aliases[1]", false, false, home, []string{moved}, stayed},
+		"no time":                 {"stay", `{"trusted_days":0,"other_minutes":-5}`, "value.other_minutes", false, false, home, nil, stayed},
+		"too long a time":         {"stay", `{"trusted_days":213504,"other_minutes":307445735}`, "value.other_minutes", false, false, home, nil, stayed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t, at(home))
+			w.put(t, c.section, c.body)
+			r, err := w.set.Rules(t.Context(), nil)
+			if err != nil || r.RequireSecondFactor != c.second || r.OwnerPasswordsOnly != c.ownersOnly || r.HTTPSOrigin != c.address || !slices.Equal(r.Origins, c.aliases) {
+				t.Errorf("the rules are second factor %t, owners only %t, %q, %q, %v", r.RequireSecondFactor, r.OwnerPasswordsOnly, r.HTTPSOrigin, r.Origins, err)
+			}
+			if err := w.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+				a, err := w.set.Address(ctx, tx)
+				if string(a.Address) != c.address || len(a.Aliases) != len(c.aliases) {
+					t.Errorf("the address inside a save is %+v", a)
+				}
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
+			if got := w.set.Timeouts(); got != c.stay {
+				t.Errorf("the times are %+v, want %+v", got, c.stay)
+			}
+			if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: access.NewSecret(pass)}); (err != nil) != c.second { // they have none
+				t.Errorf("the owner's sign-in with a password alone = %v", err)
+			}
+			got := w.send(t, "admin", at(home), http.MethodGet, "/"+c.section, "", nil)
+			if !strings.Contains(fmt.Sprint(got.body["invalid"]), "path:"+c.invalid) {
+				t.Errorf("the page hears %v, want %s in it", got.body["invalid"], c.invalid)
+			}
+		})
+	}
+}
+
+// An address that is none stands in the way of no new one, from the page, from the
+// server and in the first setup.
+func TestAnAddressInPlaceOfNone(t *testing.T) {
+	const broken = `{"address":"notes","aliases":["also none","` + home + `","` + home + `"]}`
+	w := setUp(t, at(home))
+	w.put(t, "address", broken)
+	if got, _ := w.save(t, at(moved), "/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
+		t.Errorf("from the page = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	// What is none and stays as it is hinders no save of the rest.
+	w.put(t, "address", `{"address":"notes","aliases":[]}`)
+	if got, _ := w.save(t, at("https://192.0.2.7"), "/address", names("notes", home)); got.code != http.StatusOK || w.stored(t) != "" {
+		t.Errorf("a further name beside it = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	w.put(t, "address", `{"address":"","aliases":["http://a.example.org"]}`)
+	if got, _ := w.save(t, at(moved), "/address", names(moved, "http://a.example.org")); got.code != http.StatusOK || w.stored(t) != moved {
+		t.Errorf("a new address beside one = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	if got, _ := w.save(t, at(moved), "/address", names(moved, "http://b.example.org")); got.code == http.StatusOK || !strings.HasPrefix(got.says(), "value.aliases[0]=") {
+		t.Errorf("a new name that is none = %d %s, want it refused at its field", got.code, got.says())
+	}
+	w.put(t, "address", broken)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
+		t.Errorf("from the server = %v, stored %q", err, w.stored(t))
+	}
+	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
+		t.Errorf("the names are %+v, want the one that is a name kept", last)
+	}
+	if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); got.body["invalid"] != nil {
+		t.Errorf("the page still hears %v", got.body["invalid"])
+	}
+	const number = "https://192.0.2.7"
+	w.put(t, "address", `{"address":"`+number+`","aliases":[]}`)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, number); !isField(err) {
+		t.Errorf("a number that is stored already = %v, want it refused at its field", err)
+	}
+	w.put(t, "address", `{"address":7,"aliases":["`+home+`"]}`)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, ""); err != nil {
+		t.Errorf("none in place of what nobody can read = %v", err)
+	}
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 0 {
+		t.Errorf("after it Conditions = %+v, %v; want none", got, err)
+	}
+	for _, body := range []string{broken, `[]`, `null`, `{`} { // the last three are nothing that anybody can read
+		w.put(t, "address", body)
+		if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
+			t.Errorf("%s: from the server = %v, stored %q", body, err, w.stored(t))
+		}
+		fresh := newWorld(t)
+		fresh.put(t, "address", body)
+		fresh.setUpFrom(t, at(home))
+		if got := fresh.stored(t); got != home {
+			t.Errorf("%s: after the first setup %q, want the name it was opened by", body, got)
+		}
+	}
+}
+
+// What a new address takes from people is counted by the factors in force, also
+// where nobody can read them.
+func TestAMoveUnderFactorsThatCannotBeRead(t *testing.T) {
+	const broken = `{"second_factor":false,"owner_passwords_only":"yes"}`
+	w := setUp(t, at(home))
+	lou := &access.User{Username: "lou@example.org", Enabled: true, PasswordHash: w.owner.PasswordHash, CreatedAt: time.Now()}
+	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, lou) })
+	w.passkey(t, lou, "notes.example.org")
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 0 {
+		t.Errorf("Conditions = %+v, %v; want none", got, err)
+	}
+	w.put(t, "factors", broken)
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 1 || got[0].Code != settings.CondInvalid || got[0].ID != "factors" {
+		t.Errorf("Conditions = %+v, %v; want the factors as invalid", got, err)
+	}
+	w.tag(t, "/address")
+	if got := w.send(t, "owner", at(moved), http.MethodPost, "/address/check", "", names(moved, home)); !slices.Contains(warned(got), "address_people_locked_out 1") {
+		t.Errorf("the page warns of %v, want lou, whose password does not count", warned(got))
+	}
+	if takes, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || takes != (account.RulesImpact{Passkeys: 1, LockedOut: 1}) {
+		t.Errorf("from the server = %+v, %v; want lou locked out", takes, err)
+	}
+}
+
 // The way back from the server.
 func TestSetAddress(t *testing.T) {
 	w := setUp(t, at(home))
@@ -484,6 +631,9 @@ func TestSetAddress(t *testing.T) {
 	}
 	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
 		t.Errorf("the names are %+v, want the old one kept", last)
+	}
+	if !slices.Equal(w.landed, []signin.Origin{moved}) {
+		t.Errorf("Landed ran at %q, want it once, with the new address in force", w.landed)
 	}
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, home); err != nil {
 		t.Errorf("back again = %v", err)
@@ -549,7 +699,7 @@ func TestASectionForOthers(t *testing.T) {
 		type proxies struct {
 			Count signin.Days `json:"count"`
 		}
-		section := &settings.Section[proxies]{Name: "reach", Local: true}
+		section := &settings.Section[proxies]{Name: "reach", Local: true, Default: func() proxies { return proxies{Count: 1} }}
 		set := must(signin.New(signin.Config{
 			App: "notes", Title: "Notes", ReadRight: "settings", Sections: []settings.Definition{section},
 			Rows: []settingsapi.Row{&settingsapi.Section[proxies, settingsapi.NoSecrets]{Section: section, SaveRight: right}},
@@ -573,7 +723,7 @@ func TestBesideTheAppsOwnSettings(t *testing.T) {
 	}
 	look := &settings.Section[Look]{Name: "look", Default: func() Look { return Look{} }}
 	own := settingsapi.Set{
-		Name: "settings", Settings: must(settings.New("notes_look", nil, look)), File: func() (*sqlitestore.DB, error) { return w.db, nil }, Who: func(context.Context) string { return "" },
+		Name: "settings", Settings: must(settings.New("notes_look", nil, httpwire.FieldsRefused, look)), File: func() (*sqlitestore.DB, error) { return w.db, nil }, Who: func(context.Context) string { return "" },
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
 		Save: httpwire.Access{Class: httpwire.Scoped, Schemes: []string{accesswire.SchemeSession, accesswire.SchemeKey}, Scope: "settings"},
 		May:  func(context.Context, string) bool { return true },
