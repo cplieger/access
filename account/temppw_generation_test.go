@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // heldHasher holds the first Hash after arm until its gate is released, so
@@ -60,10 +61,10 @@ func heldFixture(t *testing.T, r account.Rules, edit func(*account.Config)) (*sf
 
 // copied runs SetCredentialPassword on ticket from a copy taken before its
 // hash and holds it there (heldAtHash).
-func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket access.Secret) (resume func() error) {
+func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket masked.Secret) (resume func() error) {
 	t.Helper()
 	return heldAtHash(t, h, func() error {
-		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword), false)
+		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, masked.NewSecret(chosenPassword), false)
 		return err
 	})
 }
@@ -90,7 +91,7 @@ func heldAtHash(t *testing.T, h *heldHasher, finish func() error) (resume func()
 
 // recoveryOf issues u a temporary password out of band and answers u's
 // NextSetCredential ticket over HTTPS, listing password and passkey.
-func recoveryOf(t *testing.T, f *sfFixture, u *access.User) access.Secret {
+func recoveryOf(t *testing.T, f *sfFixture, u *access.User) masked.Secret {
 	t.Helper()
 	out, err := f.step1(t.Context(), localClient, u.Username, issueTemp(t, f, account.OutOfBand("cli"), u))
 	return pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
@@ -129,7 +130,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
 		next := recoveryOf(t, f, alice)
 		requireEnded(t, f, resume(), alice, 0)
-		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword), false)
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, masked.NewSecret(chosenPassword), false)
 		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// SetPassword revokes the temporary password; removing that password
@@ -150,7 +151,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
-		if _, err := f.svc.RemovePassword(t.Context(), localClient, f.principal(t, set.Issued.Token), access.NewSecret(goodPassword)); err != nil {
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, f.principal(t, set.Issued.Token), masked.NewSecret(goodPassword)); err != nil {
 			t.Fatalf("RemovePassword = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 1)
@@ -237,16 +238,16 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
 			rules  account.Rules
-			finish func(t *testing.T, f *sfFixture, ticket access.Secret) error
+			finish func(t *testing.T, f *sfFixture, ticket masked.Secret) error
 		}{
-			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
+			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
+				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
 				return err
 			}},
-			{"staged_totp", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+			{"staged_totp", on, func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 				return pendingEnrolTOTPRaw(t, f, localClient, staged(t, f, ticket))
 			}},
-			{"staged_passkey", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+			{"staged_passkey", on, func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 				_, err := pendingEnrolPasskeyRaw(t, f, localClient, staged(t, f, ticket), accesstest.NewPasskeyDevice(t))
 				return err
 			}},
@@ -271,8 +272,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 
 // staged answers SetCredentialPassword's NextEnrol ticket for ticket under
 // Rules.RequireSecondFactor.
-func staged(t *testing.T, f *sfFixture, ticket access.Secret) access.Secret {
+func staged(t *testing.T, f *sfFixture, ticket masked.Secret) masked.Secret {
 	t.Helper()
-	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
+	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
 	return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 }

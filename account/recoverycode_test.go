@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // shownCode is the displayed form: 16 Crockford symbols in four
@@ -21,7 +22,7 @@ var shownCode = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4
 // requireIssued checks shown is a recovery code in its displayed form whose
 // salted hash, and only that, is u's stored record
 // (NIST SP 800-63B-4 §4.2.1.1: at least 64 bits, stored hashed).
-func requireIssued(t *testing.T, f *sfFixture, u *access.User, shown access.Secret) {
+func requireIssued(t *testing.T, f *sfFixture, u *access.User, shown masked.Secret) {
 	t.Helper()
 	code := shown.Reveal()
 	if !shownCode.MatchString(code) {
@@ -45,7 +46,7 @@ func requireIssued(t *testing.T, f *sfFixture, u *access.User, shown access.Secr
 
 // requireNoCode checks the answer carried no recovery code and none is
 // stored but the one before.
-func requireNoCode(t *testing.T, f *sfFixture, u *access.User, shown access.Secret, before bool) {
+func requireNoCode(t *testing.T, f *sfFixture, u *access.User, shown masked.Secret, before bool) {
 	t.Helper()
 	if !shown.IsZero() {
 		t.Errorf("the answer carries recovery code %q, want none", shown.Reveal())
@@ -357,7 +358,7 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 		}
 		out, err := f.step1(t.Context(), localClient, "root@home", issued.Password.Reveal())
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, access.NewSecret(chosenPassword), false)
+		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, masked.NewSecret(chosenPassword), false)
 		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if ids := lacking(t, f); !slices.Equal(ids, []int64{root.u.ID}) {
 			t.Errorf("BreakGlass before the enrolment = %v, want the owner", ids)

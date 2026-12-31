@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
@@ -258,7 +259,7 @@ func TestALostAnswer(t *testing.T) {
 	}
 	// The cookie changes at a new sign-in from the same session, and it is still
 	// the same session.
-	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), access.NewSecret(pass), "")
+	is, err := w.accounts.StepUpPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), masked.NewSecret(pass), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +331,7 @@ func TestFactors(t *testing.T) {
 		t.Errorf("the app goes by %+v, want passwords for the owner alone", r)
 	}
 
-	named := account.PasswordChange{Current: access.NewSecret(pass), Password: access.NewSecret("Notes-notes-Notes")}
+	named := account.PasswordChange{Current: masked.NewSecret(pass), Password: masked.NewSecret("Notes-notes-Notes")}
 	_, err := w.accounts.SetPassword(t.Context(), w.client(at(home)), w.principal(t, "owner"), named)
 	if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordContainsForbiddenWord {
 		t.Errorf("a password of nothing but the app's name = %v, want it refused as a forbidden word", err)
@@ -400,7 +401,7 @@ func TestTheFirstSetup(t *testing.T) {
 			w := newApp(t)
 			c := w.client(tc.from)
 			token := must(w.accounts.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0))
-			out := must(w.accounts.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@example.org", Password: access.NewSecret(pass), Token: token}))
+			out := must(w.accounts.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@example.org", Password: masked.NewSecret(pass), Token: token}))
 			if out.Pending == nil || out.Pending.Next != account.NextEnrol {
 				t.Fatalf("the setup = %+v, want it to ask for a second factor", out)
 			}
@@ -473,7 +474,7 @@ func TestSettingsThatCannotBeRead(t *testing.T) {
 	}
 	rename("settings_sections", "settings_away", true)
 	wait(true)
-	if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: access.NewSecret(pass)}); !errors.Is(err, access.ErrAuthBackend) {
+	if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: masked.NewSecret(pass)}); !errors.Is(err, access.ErrAuthBackend) {
 		t.Errorf("a sign-in = %v, want ErrAuthBackend", err)
 	}
 	if w.set.Timeouts() != stay {
@@ -523,7 +524,7 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 			if got := w.set.Timeouts(); got != c.stay {
 				t.Errorf("the times are %+v, want %+v", got, c.stay)
 			}
-			if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: access.NewSecret(pass)}); (err != nil) != c.second { // they have none
+			if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: masked.NewSecret(pass)}); (err != nil) != c.second { // they have none
 				t.Errorf("the owner's sign-in with a password alone = %v", err)
 			}
 			got := w.send(t, "admin", at(home), http.MethodGet, "/"+c.section, "", nil)

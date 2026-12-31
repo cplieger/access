@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // modeFixture is a Service with password, passkeys and OIDC wired, and an
@@ -272,7 +273,7 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOOnly)
-	in := account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}
+	in := account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)}
 	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("AcceptInvitePassword under only = %v, want ErrSSOOnly", err)
 	}
@@ -831,7 +832,7 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		}
 		out, err := f.step1(t.Context(), localClient, "boss@home", issued.Password.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword), false)
+		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, masked.NewSecret(newPassword), false)
 		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
 		}
@@ -850,7 +851,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 		f, root := modeFixture(t, pwOptions{})
 		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); !errors.Is(err, account.ErrLastMethod) {
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword)); !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("an owner removing its one local method = %v, want ErrLastMethod", err)
 		}
 	})

@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // maxUserAgentBytes caps a stored Session.UserAgent.
@@ -21,8 +22,8 @@ const maxUserAgentBytes = 256
 // draft is a session built before its Update, so Rules.SessionCaps runs
 // once and outside any transaction; store fills its user and writes it.
 type draft struct {
-	token     access.Secret
-	browser   access.Secret // the browser's cookie, once stored (rememberIn)
+	token     masked.Secret
+	browser   masked.Secret // the browser's cookie, once stored (rememberIn)
 	presented access.Hash   // Client.Presented, the session a full sign-in replaces
 	session   access.Session
 	caps      caps
@@ -222,7 +223,7 @@ type sessionOp struct {
 	reserve func() (*pendingSlot, error)
 	// replaces is the live pending sign-in pend's entry replaces, taking
 	// its place (replaceTicket); zero mints a new one.
-	replaces access.Secret
+	replaces masked.Secret
 	// bind, when set, runs after pend lets the sign-in complete and writes
 	// what the sign-in binds to its user, sess being the session the Update
 	// then writes, nil for a user who waits for approval and under

@@ -14,6 +14,8 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // heldAccount is an admin a break-glass test stored, with the TOTP secret
@@ -90,7 +92,7 @@ func TestOwnerKeepsBreakGlass(t *testing.T) {
 		refused   bool // refused with it off as well
 	}{
 		{name: "remove_password", holds: all, refused: true, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), access.NewSecret(goodPassword))
+			_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), masked.NewSecret(goodPassword))
 			return err
 		}},
 		{name: "remove_totp_with_no_code", holds: all, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
@@ -238,7 +240,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 			t.Fatalf("BreakGlass = %v, want the owner with a password and no second factor usable at an IP address", got)
 		}
 		pr := f.sessionPrincipal(t, h.u, time.Now())
-		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword)); err != nil {
 			t.Fatalf("RemovePassword of an owner already lacking the path = %v, want it removed", err)
 		}
 		pr = f.sessionPrincipal(t, h.u, time.Now())
@@ -266,7 +268,7 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 	unopenable := storeHolding(t, f, "unopenable", true, access.MethodPassword)
 	withCode := storeHolding(t, f, "withcode", true, access.MethodPassword, access.MethodRecoveryCode)
 	for _, h := range []heldAccount{unopenable, withCode} {
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), h.u)
+		sealTOTP(t, f.mem, sealed.NewEphemeral(), h.u)
 	}
 	lockedPW := storeHolding(t, f, "lockedpw", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode)
 	temp := storeHolding(t, f, "temp", true, access.MethodPasskey)
@@ -323,9 +325,9 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 func TestSSOOnlyNeedsAnAnswerableCode(t *testing.T) {
 	t.Parallel()
 	f, root := modeFixture(t, pwOptions{edit: func(c *account.Config) {
-		c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+		c.TOTP = account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: testIssuer}
 	}})
-	sealTOTP(t, f.mem, access.NewEphemeralSealer(), root)
+	sealTOTP(t, f.mem, sealed.NewEphemeral(), root)
 	apply := func() error {
 		return f.svc.ApplySSO(t.Context(), account.As(f.sessionPrincipal(t, root, time.Now())), account.SSOOnly)
 	}
@@ -391,7 +393,7 @@ func TestBreakGlassDecidedInTheCommit(t *testing.T) {
 		f := newSF(t, secondFactorRule(true), pwOptions{hooks: account.Hooks{AfterVerify: func(context.Context) { meanwhile() }}})
 		h := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodPasskey)
 		meanwhile = func() { sealTOTP(t, f.mem, f.sealer, h.u) }
-		_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), access.NewSecret(goodPassword))
+		_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), masked.NewSecret(goodPassword))
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Errorf("RemovePassword once a TOTP was enrolled during it = %v, want ErrOwnerNeedsBreakGlass", err)
 		}

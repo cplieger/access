@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 const googleIssuer = "https://accounts.google.com"
@@ -22,7 +23,7 @@ func googleRig(t *testing.T, iss string) *oidcRig {
 	}
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: googleIssuer, ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: googleIssuer, ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Google",
 	})
 	if err != nil {

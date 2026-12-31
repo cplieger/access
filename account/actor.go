@@ -2,6 +2,7 @@ package account
 
 import (
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Client is what the transport knows about the caller, as data.
@@ -20,10 +21,10 @@ type Client struct {
 	// Origin, a proxy hides the name or the port that the page was opened by.
 	OriginHeader access.Origin
 	UserAgent    string        // sanitised and capped before storage
-	Device       access.Secret // the device cookie as presented; zero when absent
+	Device       masked.Secret // the device cookie as presented; zero when absent
 	// TOTPSetup is the set-up cookie as presented, zero when absent: it names
 	// the authenticator app secret this browser was shown.
-	TOTPSetup access.Secret
+	TOTPSetup masked.Secret
 	// Presented is the hash of the session cookie the request carried
 	// (access.CookieConfig.ReadCookie), zero when none: the session a full
 	// sign-in replaces, whatever its user, and the browser session a

@@ -12,16 +12,17 @@ import (
 	"github.com/cplieger/access/internal/crockford"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // PendingTOTP is a TOTP enrolment begun inside a pending sign-in. URI and
 // Text carry the secret, which only a begin answers; the ticket keeps it
 // for PendingTOTPFinish.
 type PendingTOTP struct {
-	URI  access.Secret // the Key Uri Format's otpauth URI, for a QR code
-	Text access.Secret // the secret in base32, for typing in
+	URI  masked.Secret // the Key Uri Format's otpauth URI, for a QR code
+	Text masked.Secret // the secret in base32, for typing in
 	// Setup is TOTPEnrolment.Setup's.
-	Setup access.Secret
+	Setup masked.Secret
 }
 
 // recoveryMatch is what a matched recovery code replaces its ticket with:
@@ -40,7 +41,7 @@ type recoveryMatch struct {
 // password. The finish of that step spends the saved code.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) {
+func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket masked.Secret, code string) (LoginResult, error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -192,7 +193,7 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r *Rules, entry *p
 // totpEnrolTicket is stepTicket for a TOTP enrolment: ErrTOTPDisabled for
 // a TOTP that is not usable, keeping the ticket for its other methods, then
 // access.ErrTokenInvalid for no live NextEnrol ticket listing totp.
-func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) {
+func (s *Service) totpEnrolTicket(ctx context.Context, ticket masked.Secret, c Client) (opRules, pending, func(), error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
 	case err != nil:
@@ -207,7 +208,7 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 
 // beginUser is a pending step begin's user: a draft's would-be account, or
 // the ticket's user re-checked, dropping a ticket that ends.
-func (s *Service) beginUser(ctx context.Context, r *Rules, ticket access.Secret, entry *pending) (*access.User, error) {
+func (s *Service) beginUser(ctx context.Context, r *Rules, ticket masked.Secret, entry *pending) (*access.User, error) {
 	if entry.ticket.draft != nil { // held by the ticket, not by the store
 		return entry.user.Clone(), nil
 	}
@@ -215,7 +216,7 @@ func (s *Service) beginUser(ctx context.Context, r *Rules, ticket access.Secret,
 }
 
 // beginUserWith is beginUser, with more read of the user in the same View.
-func (s *Service) beginUserWith(ctx context.Context, r *Rules, ticket access.Secret, entry *pending, more func(tx Tx, u *access.User) error) (*access.User, error) {
+func (s *Service) beginUserWith(ctx context.Context, r *Rules, ticket masked.Secret, entry *pending, more func(tx Tx, u *access.User) error) (*access.User, error) {
 	u, err := read(ctx, s, func(tx Tx) (*access.User, error) {
 		u := entry.user.Clone()
 		if entry.ticket.draft == nil {
@@ -236,7 +237,7 @@ func (s *Service) beginUserWith(ctx context.Context, r *Rules, ticket access.Sec
 // the one c's browser was shown for this account, as BeginTOTP's, or a new one.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) {
+func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket masked.Secret) (PendingTOTP, error) {
 	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -250,10 +251,10 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 		return PendingTOTP{}, err
 	}
 	secret, setup := s.shown.begin(enrolleeOf(&entry), u.RecoveryGeneration, c.TOTPSetup, s.now())
-	if !s.pending.setEnrolment(ticket.Reveal(), enrolment{secret: access.NewSecret(string(secret))}, s.now()) {
+	if !s.pending.setEnrolment(ticket.Reveal(), enrolment{secret: masked.NewSecret(string(secret))}, s.now()) {
 		return PendingTOTP{}, access.ErrTokenInvalid
 	}
-	return PendingTOTP{URI: access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)), Text: access.NewSecret(totp.Text(secret)), Setup: setup}, nil
+	return PendingTOTP{URI: masked.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)), Text: masked.NewSecret(totp.Text(secret)), Setup: setup}, nil
 }
 
 // PendingTOTPFinish binds the secret PendingTOTPBegin drew once code matches
@@ -263,7 +264,7 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // code when one is issued.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) {
+func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket masked.Secret, code string) (EnrolmentResult, error) {
 	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -286,7 +287,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 	}
 	var (
 		drawn issuable
-		shown access.Secret
+		shown masked.Secret
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
@@ -425,7 +426,7 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 // access.ErrTokenInvalid, ErrSetupComplete, ErrUsernameTaken and
 // ErrRegistrationClosed drop the ticket, and every other refusal keeps it for a
 // retry, which checks again, an *OwnerError whatever it wraps.
-func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) {
+func (s *Service) enrolAnswered(ticket masked.Secret, out completion, shown masked.Secret, spent bool, err error) (EnrolmentResult, error) {
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
 	}
@@ -455,7 +456,7 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 // names, at c's page origin.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) {
+func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret) (PendingCeremony, error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -506,7 +507,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	var (
 		cred  access.PasskeyCredential
 		drawn issuable
-		shown access.Secret
+		shown masked.Secret
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{

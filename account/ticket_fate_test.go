@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // fate is what a step left of alice's ticket, of the ticket's passkey
@@ -27,18 +28,18 @@ type fateWorld struct {
 	f         *sfFixture
 	c         account.Client
 	alice     *access.User
-	ticket    access.Secret
+	ticket    masked.Secret
 	pc        account.PendingCeremony
 	purpose   account.PendingPurpose
 	dev       *accesstest.PasskeyDevice // the device respond answers with
 	respond   func(account.PendingCeremony) []byte
 	secret    []byte                        // the drawn TOTP secret; nil for none
 	stored    []byte                        // alice's stored TOTP secret on the second-factor route
-	control   access.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
+	control   masked.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
 	token     access.Hash                   // a draft's setup token or invite
-	plaintext access.Secret                 // an invite draft's invite
+	plaintext masked.Secret                 // an invite draft's invite
 	rp        atomicRP                      // Rules.Passkeys' relying party; nil turns passkeys off
-	newer     atomic.Pointer[access.Secret] // alice's ticket of signInMeanwhile
+	newer     atomic.Pointer[masked.Secret] // alice's ticket of signInMeanwhile
 	counted   atomic.Pointer[func()]        // runs once, after the next code's count
 }
 
@@ -47,7 +48,7 @@ type fateWorld struct {
 // says of a later step once the fate is read.
 type stepped struct {
 	err    error
-	ticket access.Secret
+	ticket masked.Secret
 	pc     account.PendingCeremony
 	secret []byte
 	after  func()
@@ -375,7 +376,7 @@ func TestTicketFate(t *testing.T) {
 		}, is(access.ErrAuthBackend), keep},
 		{"password_set_from_another_page", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
-			out, err := w.f.svc.SetCredentialPassword(t.Context(), elsewhere(w.c), w.ticket, access.NewSecret(chosenPassword), false)
+			out, err := w.f.svc.SetCredentialPassword(t.Context(), elsewhere(w.c), w.ticket, masked.NewSecret(chosenPassword), false)
 			return stepped{err: err, ticket: pending(t, out, err, account.NextEnrol, access.MethodPasskey).Ticket}
 		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
 		{"totp_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
@@ -416,12 +417,12 @@ func TestTicketFate(t *testing.T) {
 		}, is(nil), end},
 		{"user_changed_before_the_credential", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			w.disable(t)
-			_, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword), false)
+			_, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, masked.NewSecret(chosenPassword), false)
 			return stepped{err: err}
 		}, is(access.ErrTokenInvalid), fate{ticket: "ended", ceremony: "ended", totp: "none"}},
 		{"no_method_left_to_enrol", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})()
-			_, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword), false)
+			_, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, masked.NewSecret(chosenPassword), false)
 			return stepped{err: err}
 		}, is(account.ErrNoUsableMethod), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"passkey_already_registered_at_the_set_credential", settingCredential, func(t *testing.T, w *fateWorld) stepped {
@@ -431,7 +432,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, is(account.ErrDuplicateCredential), fate{ticket: "kept", ceremony: "spent", totp: "none"}},
 		{"password_held_for_the_enrolment", settingCredential, func(t *testing.T, w *fateWorld) stepped {
-			out, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword), false)
+			out, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, masked.NewSecret(chosenPassword), false)
 			return stepped{err: err, ticket: pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket}
 		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
 		{"credential_written", func(t *testing.T) *fateWorld {
@@ -439,7 +440,7 @@ func TestTicketFate(t *testing.T) {
 			w.f.set(account.Rules{})
 			return w
 		}, func(t *testing.T, w *fateWorld) stepped {
-			out, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword), false)
+			out, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, masked.NewSecret(chosenPassword), false)
 			if err == nil && out.CredentialSet == nil {
 				t.Errorf("SetCredentialPassword = %+v, want the credential set", out)
 			}
@@ -644,7 +645,7 @@ func (w *fateWorld) signInMeanwhile(t *testing.T) {
 }
 
 // bobTicket is bob's pending TOTP sign-in, the control.
-func (w *fateWorld) bobTicket(t *testing.T) access.Secret {
+func (w *fateWorld) bobTicket(t *testing.T) masked.Secret {
 	t.Helper()
 	sealTOTP(t, w.f.mem, w.f.sealer, passwordUser(t, w.f.mem, w.f.hasher, "bob@home", goodPassword))
 	out, err := w.f.step1(t.Context(), clientAt(2), "bob@home", goodPassword)
@@ -711,7 +712,7 @@ func settingCredential(t *testing.T) *fateWorld {
 	w.c = localClient
 	w.alice, _, w.ticket = setCredentialTicket(t, w.f, w.c, access.MethodPassword, access.MethodPasskey)
 	w.control = w.bobTicket(t)
-	w.beginPasskey(t, account.PurposeSetPasskey, func(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error) {
+	w.beginPasskey(t, account.PurposeSetPasskey, func(ctx context.Context, c account.Client, ticket masked.Secret) (account.PendingCeremony, error) {
 		return w.f.svc.SetCredentialPasskeyBegin(ctx, c, ticket, false)
 	}, (*accesstest.PasskeyDevice).Register)
 	return w
@@ -779,7 +780,7 @@ func (o *firstOnly) Save(ctx context.Context, tx account.Tx, first account.First
 
 // beginPasskey begins w's ticket's passkey ceremony of purpose, which a
 // new device answers with respond.
-func (w *fateWorld) beginPasskey(t *testing.T, purpose account.PendingPurpose, begin func(context.Context, account.Client, access.Secret) (account.PendingCeremony, error), respond func(*accesstest.PasskeyDevice, []byte) []byte) {
+func (w *fateWorld) beginPasskey(t *testing.T, purpose account.PendingPurpose, begin func(context.Context, account.Client, masked.Secret) (account.PendingCeremony, error), respond func(*accesstest.PasskeyDevice, []byte) []byte) {
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	w.pc = mustBegin(t, begin, w.c, w.ticket)
@@ -797,7 +798,7 @@ func (w *fateWorld) drawSecret(t *testing.T) {
 	w.secret = secretOf(t, account.TOTPEnrolment{Text: e.Text})
 }
 
-func mustBegin(t *testing.T, begin func(context.Context, account.Client, access.Secret) (account.PendingCeremony, error), c account.Client, ticket access.Secret) account.PendingCeremony {
+func mustBegin(t *testing.T, begin func(context.Context, account.Client, masked.Secret) (account.PendingCeremony, error), c account.Client, ticket masked.Secret) account.PendingCeremony {
 	t.Helper()
 	pc, err := begin(t.Context(), c, ticket)
 	if err != nil {

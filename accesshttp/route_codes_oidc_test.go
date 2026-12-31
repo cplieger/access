@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // otherIdentity is an identity of testIssuer no default IdP signs in.
@@ -325,7 +326,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 }
 
 // storedHash is the hash an invite's plaintext is stored under.
-func storedHash(token access.Secret) string { return access.HexSHA256(token.Reveal()) }
+func storedHash(token masked.Secret) string { return access.HexSHA256(token.Reveal()) }
 
 // revoke deletes the invite stored under hash.
 func (e *env) revoke(t *testing.T, hash string) {
@@ -337,7 +338,7 @@ func (e *env) revoke(t *testing.T, hash string) {
 
 // startInvite serves the SSO invite start for token and returns its
 // authorization URL.
-func (e *env) startInvite(t testing.TB, b *browser, token access.Secret) string {
+func (e *env) startInvite(t testing.TB, b *browser, token masked.Secret) string {
 	t.Helper()
 	rt := e.route(t, "authInviteAcceptOIDC")
 	w := b.send(rt, request(rt, jsonBody(t, TokenRequest{Token: token.Reveal()})))

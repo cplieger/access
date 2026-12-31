@@ -20,20 +20,22 @@ import (
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // giveTOTP stores a TOTP record for name, its secret sealed under sealer
-// with the at-rest purpose "totp:" + the user's ID, and returns the secret.
-func (e *env) giveTOTP(t testing.TB, name string, sealer *access.Sealer) []byte {
+// with the at-rest purpose "access/totp:" + the user's ID, and returns the secret.
+func (e *env) giveTOTP(t testing.TB, name string, sealer *sealed.Sealer) []byte {
 	t.Helper()
 	u := e.user(t, name)
 	secret := totp.NewSecret()
-	sealed, err := sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), secret)
+	value, err := sealer.SealAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), secret)
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
 	created := time.Now().Add(-time.Minute) // before any enrolment the test then begins
-	if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: created}); err != nil {
+	if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: value, CreatedAt: created}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 	return secret
@@ -46,7 +48,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 	t.Helper()
 	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
-	tokens := make([]access.Secret, 10000)
+	tokens := make([]masked.Secret, 10000)
 	err := e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
 			u := &access.User{Username: "filler@home" + strconv.Itoa(i), PasswordHash: hash, Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
@@ -106,7 +108,7 @@ func wrongCode(secret []byte) string {
 // a TOTP record or the rule makes pend.
 func (e *env) pendingTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)})
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: masked.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("PasswordLogin(%s) = %v, want a pending sign-in", name, err)
 	}
@@ -213,7 +215,7 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		e.createUser(t, "alice@home", userRights)
-		secret := e.giveTOTP(t, "alice@home", access.NewEphemeralSealer())
+		secret := e.giveTOTP(t, "alice@home", sealed.NewEphemeral())
 		return post(t, e, e.pendingTicket(t, "alice@home"), codeNow(secret))
 	}}
 	off := &atomic.Bool{}
@@ -264,7 +266,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	finishWith := func(edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			ticket, dev := ready(t, e)
-			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
+			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, masked.NewSecret(ticket))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -336,7 +338,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 // addStepUpBothScenarios are what the code beside a password adds to authStepUpPassword.
 func addStepUpBothScenarios(out map[scenarioKey]scenario) {
 	const route = "authStepUpPassword"
-	send := func(sealer *access.Sealer, code func(secret []byte) string) func(t *testing.T, e *env) *http.Request {
+	send := func(sealer *sealed.Sealer, code func(secret []byte) string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
 			with := sealer
@@ -349,7 +351,7 @@ func addStepUpBothScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{route, access.CodeCodeInvalid}] = scenario{opts: totpOn, arrange: send(nil, wrongCode)}
 	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: send(nil, func([]byte) string { return "1234567" })}
-	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: send(access.NewEphemeralSealer(), codeNow)}
+	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: send(sealed.NewEphemeral(), codeNow)}
 	out[scenarioKey{route, access.CodeTOTPDisabled}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, jsonBody(t, PasswordRequest{Password: testPassword, Code: "123456"}), e.aliceSession(t))
 	}}
@@ -358,7 +360,7 @@ func addStepUpBothScenarios(out map[scenarioKey]scenario) {
 func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 	const route = "authStepUpCode"
 	// ready is alice's session with a TOTP record sealed under sealer.
-	ready := func(t *testing.T, e *env, sealer *access.Sealer) (*http.Cookie, []byte) {
+	ready := func(t *testing.T, e *env, sealer *sealed.Sealer) (*http.Cookie, []byte) {
 		cookie := e.aliceSession(t)
 		if sealer == nil {
 			sealer = e.sealer
@@ -388,7 +390,7 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 		return post(t, e, cookie, wrongCode(secret))
 	}}
 	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
-		cookie, secret := ready(t, e, access.NewEphemeralSealer())
+		cookie, secret := ready(t, e, sealed.NewEphemeral())
 		return post(t, e, cookie, codeNow(secret))
 	}}
 	out[scenarioKey{route, access.CodeTOTPDisabled}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -433,7 +435,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		ticket       string
 		secret, prev []byte
 	}
-	enrolOf := func(t *testing.T, e *env, old *access.Sealer) enrolment {
+	enrolOf := func(t *testing.T, e *env, old *sealed.Sealer) enrolment {
 		cookie := e.aliceSession(t)
 		var prev []byte
 		if old != nil {
@@ -489,7 +491,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		return post(t, e, en, TOTPFinishRequest{Code: wrongCode(en.secret)})
 	}}
 	out[scenarioKey{finishRoute, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
-		en := enrolOf(t, e, access.NewEphemeralSealer())
+		en := enrolOf(t, e, sealed.NewEphemeral())
 		return post(t, e, en, TOTPFinishRequest{Code: codeNow(en.secret), CurrentCode: codeNow(en.prev)})
 	}}
 	off := &atomic.Bool{}
@@ -574,7 +576,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 	}
 	// hold is alice's recent session holding a passkey on dev, a spare
 	// passkey, and a TOTP record sealed under sealer (e.sealer when nil).
-	hold := func(t *testing.T, e *env, sealer *access.Sealer) held {
+	hold := func(t *testing.T, e *env, sealer *sealed.Sealer) held {
 		dev := e.enrolFrom(t, e.recentSession(t, "alice@home"))
 		cookie := e.storedSession(t, "alice@home", 0, 0) // the registration rotated the first
 		devID := e.passkeyID(t, "alice@home")
@@ -614,7 +616,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		build  func(t *testing.T, e *env, h held) string // the proof body
 		after  func(t *testing.T, e *env)                // runs once the body is built
 		opts   envOptions
-		sealer func() *access.Sealer
+		sealer func() *sealed.Sealer
 		code   errcode.Code
 	}{
 		{
@@ -629,7 +631,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			return proofBody(t, SecondFactorProof{Code: wrongCode(h.secret)})
 		}},
 		{
-			code: access.CodeSecondFactorUnavailable, sealer: access.NewEphemeralSealer,
+			code: access.CodeSecondFactorUnavailable, sealer: sealed.NewEphemeral,
 			build: func(t *testing.T, _ *env, h held) string {
 				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
 			},
@@ -677,7 +679,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 				continue
 			}
 			out[key] = scenario{opts: with(base, tc.opts), arrange: func(t *testing.T, e *env) *http.Request {
-				var sealer *access.Sealer
+				var sealer *sealed.Sealer
 				if tc.sealer != nil {
 					sealer = tc.sealer()
 				}

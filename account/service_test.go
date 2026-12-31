@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // RFC 6265bis §5.2: a SameSite=Strict cookie is not sent on a cross-site
@@ -117,20 +118,20 @@ func TestNewRefuses(t *testing.T) {
 		}},
 		// Config.TOTP is optional, and a half-set value is refused.
 		{name: "totp_sealer_without_issuer", field: "TOTP.Issuer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer()}
+			c.TOTP = account.TOTPConfig{Sealer: sealed.NewEphemeral()}
 		}},
 		{name: "totp_issuer_without_sealer", field: "TOTP.Sealer", edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Issuer: "Example"} }},
 		{name: "totp_zero_sealer", field: "TOTP.Sealer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: &access.Sealer{}, Issuer: "Example"}
+			c.TOTP = account.TOTPConfig{Sealer: &sealed.Sealer{}, Issuer: "Example"}
 		}},
 		{name: "totp_sealer_beside_away", field: "TOTP.Away", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Away: true, Sealer: access.NewEphemeralSealer(), Issuer: "Example"}
+			c.TOTP = account.TOTPConfig{Away: true, Sealer: sealed.NewEphemeral(), Issuer: "Example"}
 		}},
 		// Config.PendingSealer is optional, and a Sealer holding no key is refused.
-		{name: "pending_zero_sealer", field: "PendingSealer", edit: func(c *account.Config) { c.PendingSealer = &access.Sealer{} }},
+		{name: "pending_zero_sealer", field: "PendingSealer", edit: func(c *account.Config) { c.PendingSealer = &sealed.Sealer{} }},
 		// Key Uri Format: the issuer prefixes the label, where a colon is the separator.
 		{name: "totp_issuer_colon", field: "TOTP.Issuer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Ex:ample"}
+			c.TOTP = account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Ex:ample"}
 		}},
 		// RequireSecondFactor with no wired second factor.
 		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
@@ -174,7 +175,7 @@ func TestNewRefuses(t *testing.T) {
 		t.Parallel()
 		for name, edit := range map[string]func(*account.Config){
 			"totp": func(c *account.Config) {
-				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}
+				c.TOTP = account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Example"}
 			},
 			"passkeys": func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return nil }) },
 		} {

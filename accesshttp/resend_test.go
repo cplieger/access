@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // sendTwice serves name twice with the request req builds, as a client
@@ -19,18 +20,18 @@ func sendTwice(t *testing.T, e *env, name string, req func() *http.Request) (fir
 	return do(rt, req()), do(rt, req())
 }
 
-func keySecret(t *testing.T, w *httptest.ResponseRecorder) access.Secret {
+func keySecret(t *testing.T, w *httptest.ResponseRecorder) masked.Secret {
 	t.Helper()
 	var out KeyCreatedResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Key == "" {
 		t.Fatalf("status %d body %s: no key", w.Code, w.Body)
 	}
-	return access.NewSecret(out.Key)
+	return masked.NewSecret(out.Key)
 }
 
 // keyAuthenticates reports whether key is a credential the Authenticator
 // grants now.
-func (e *env) keyAuthenticates(t *testing.T, key access.Secret) bool {
+func (e *env) keyAuthenticates(t *testing.T, key masked.Secret) bool {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testOrigin+"/", http.NoBody)
 	_, err := e.authn.Authenticate(withBearer(r, key))

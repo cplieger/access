@@ -24,6 +24,8 @@ import (
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const (
@@ -67,7 +69,7 @@ type world struct {
 	h       *accesshttp.Handler
 	srv     *httptest.Server
 	client  *http.Client
-	sealer  *access.Sealer
+	sealer  *sealed.Sealer
 	hasher  *access.Hasher
 	letters letters
 	// provider is what Rules.OIDC resolves to; nil is single sign-on off.
@@ -99,7 +101,7 @@ func (p letters) Hold(account.LetterKind) (func(*account.Letter), error) {
 
 func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Helper()
-	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer(), letters: make(letters, 16)}
+	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: sealed.NewEphemeral(), letters: make(letters, 16)}
 	authn, err := access.New(w.mem, access.Config{Bypass: func() bool { return o.bypass }, Logger: quiet})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
@@ -244,7 +246,7 @@ func (w *world) user(t testing.TB, name string) *access.User {
 
 // session writes a password session for name signed in authAge ago and
 // returns its token.
-func (w *world) session(t testing.TB, name string, authAge time.Duration) access.Secret {
+func (w *world) session(t testing.TB, name string, authAge time.Duration) masked.Secret {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	now := time.Now()
@@ -271,12 +273,12 @@ func (w *world) key(t testing.TB, name string, in account.NewKey) account.Create
 // cred is what one request presents: a session cookie, a Bearer key or
 // nothing.
 type cred struct {
-	session access.Secret
-	key     access.Secret
+	session masked.Secret
+	key     masked.Secret
 }
 
-func sessionCred(token access.Secret) cred { return cred{session: token} }
-func keyCred(key access.Secret) cred       { return cred{key: key} }
+func sessionCred(token masked.Secret) cred { return cred{session: token} }
+func keyCred(key masked.Secret) cred       { return cred{key: key} }
 
 // principal is what the Authenticator grants c.
 func (w *world) principal(t testing.TB, c cred) access.Principal {
@@ -411,16 +413,16 @@ func (a *answer) read(resp *http.Response) error {
 }
 
 // sessionFrom is the session cookie a's response set.
-func (w *world) sessionFrom(t testing.TB, a answer) access.Secret {
+func (w *world) sessionFrom(t testing.TB, a answer) masked.Secret {
 	t.Helper()
 	resp := http.Response{Header: a.header}
 	for _, c := range resp.Cookies() {
 		if c.Name == w.cookieName() && c.Value != "" {
-			return access.NewSecret(c.Value)
+			return masked.NewSecret(c.Value)
 		}
 	}
 	t.Fatalf("status %d body %s: no session cookie", a.status, a.body)
-	return access.Secret{}
+	return masked.Secret{}
 }
 
 // authenticates reports whether c is a credential the Authenticator grants.

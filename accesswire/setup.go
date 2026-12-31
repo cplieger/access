@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -63,7 +64,7 @@ func (g *Guard) admitSetup(r *http.Request, row string, holds bool) httpwire.Adm
 	}
 	ctx := r.Context()
 	c := account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: g.authn.ClientAddr(r)}
-	err := g.cfg.Accounts.AdmitSetup(ctx, c, access.NewSecret(r.Header.Get(SetupTokenHeader)))
+	err := g.cfg.Accounts.AdmitSetup(ctx, c, masked.NewSecret(r.Header.Get(SetupTokenHeader)))
 	if err == nil {
 		return httpwire.Admitted(ctx, httpwire.KeyPrincipal(policy.SchemeSetup, nil), policy.SchemeSetup)
 	}

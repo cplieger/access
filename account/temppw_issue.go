@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // defaultTemporaryPasswordTTL is a temporary password's lifetime when
@@ -34,7 +35,7 @@ type TemporaryPasswordOptions struct {
 type IssuedTemporaryPassword struct {
 	ExpiresAt time.Time
 	// Password is the secret in its displayed form, XXXX-XXXX-XXXX-XXXX.
-	Password access.Secret
+	Password masked.Secret
 	// HTTPSOrigin is Rules.HTTPSOrigin as the issue read it.
 	HTTPSOrigin string
 	// Dormant is the record's Dormant: the stored mode keeps the user's
@@ -109,7 +110,7 @@ func (s *Service) issuedTo(r *Rules, userID int64, iss *tempIssue) IssuedTempora
 // hashed before the Update, and what the committed Update decided.
 type tempIssue struct {
 	hash  access.Hash
-	shown access.Secret
+	shown masked.Secret
 	out   IssuedTemporaryPassword
 	opts  TemporaryPasswordOptions
 	ttl   time.Duration

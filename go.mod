@@ -3,7 +3,7 @@ module github.com/cplieger/access
 go 1.27.5
 
 require (
-	github.com/cplieger/go/core v1.0.0-dev.4
+	github.com/cplieger/go/core v1.0.0-dev.14
 	github.com/cplieger/go/ownersock v1.1.0-dev.22
 	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0

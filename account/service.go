@@ -22,6 +22,8 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/keylock"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // Service runs the account operations over one Store. Build it with New and
@@ -34,7 +36,7 @@ type Service struct {
 	limiter *ratelimit.Limiter
 	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
 	// made for a nil one.
-	pendingSealer *access.Sealer
+	pendingSealer *sealed.Sealer
 	rulesFn       func(context.Context, Tx) (Rules, error)
 	onEvent       func(Event)
 	breach        *http.Client
@@ -66,7 +68,7 @@ type Service struct {
 	hooks        testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey access.Secret
+	failureKey masked.Secret
 	rights     []Right
 	totp       TOTPConfig
 	// totpUnwired is a zero Config.TOTP: totp is Away then, and no rule counts on it.
@@ -167,7 +169,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		clock:         cfg.Now,
 		hooks:         hooks,
 		rights:        rights,
-		failureKey:    access.NewSecret(string(cfg.FailureKey)),
+		failureKey:    masked.NewSecret(string(cfg.FailureKey)),
 		interval:      cfg.CleanupInterval,
 		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
 		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
@@ -185,7 +187,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		s.totp.Away = true
 	}
 	if s.totp.Away {
-		s.totp.Sealer = access.NewEphemeralSealer() // it opens none of the records
+		s.totp.Sealer = sealed.NewEphemeral() // it opens none of the records
 	}
 	if hooks.wrapHasher != nil {
 		s.hashes.h = hooks.wrapHasher(s.hashes.h)
@@ -194,7 +196,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		s.interval = defaultCleanupInterval
 	}
 	if s.pendingSealer == nil {
-		s.pendingSealer = access.NewEphemeralSealer()
+		s.pendingSealer = sealed.NewEphemeral()
 	}
 	maxPending := cfg.MaxPending
 	if maxPending == 0 {
@@ -266,7 +268,7 @@ func validateConfig(cfg Config) error {
 	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err
 	}
-	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
+	if cfg.PendingSealer != nil && keyless(cfg.PendingSealer) {
 		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")
 	}
 	if cfg.CleanupInterval < 0 {

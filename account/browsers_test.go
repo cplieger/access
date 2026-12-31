@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // manyTries lets a test make more tries on known browsers than their window
@@ -222,7 +223,7 @@ func TestTheOldestBrowserMakesRoom(t *testing.T) {
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	theirs := knownCookie(t, p.mem, bob)
-	cookies := make([]access.Secret, 50)
+	cookies := make([]masked.Secret, 50)
 	set := func(i int, first, last time.Duration) {
 		b := browserOf(t, p.mem, cookies[i])
 		b.FirstUsed, b.LastUsed = b.FirstUsed.Add(-first), b.LastUsed.Add(-last)

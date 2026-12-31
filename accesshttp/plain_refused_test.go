@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // plainOrigin is a plain-HTTP LAN origin, an app's own port reached
@@ -51,7 +52,7 @@ func (e *env) useCountingIdP(t testing.TB) (*accesstest.IdP, *atomic.Int64) {
 		return base.Transport.RoundTrip(r)
 	})}
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: testCallback, HTTPClient: client, Name: "Authelia",
 	})
 	if err != nil {

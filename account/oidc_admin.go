@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // LinkPendingOIDCByAdmin links attempt, the identity in r's pending
@@ -21,7 +22,7 @@ import (
 // or mode that cannot link is one ErrInvalidCredentials after one hash,
 // counted on c's IP and the identity; a verified secret then meets
 // adminLinkPend's refusals. The name's lock spans all.
-func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string, secret access.Secret) (SignedIn, error) {
+func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string, secret masked.Secret) (SignedIn, error) {
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
@@ -104,7 +105,7 @@ type adminLinkVerify struct {
 // since the lock, a rename meanwhile, is a wrong secret after the same
 // compare, as at a password sign-in. It takes no allowance slot: an admin
 // link writes no failure record.
-func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, link *pendingLink, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
+func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, link *pendingLink, v *adminLinkVerify, canonical string, locked int64, secret masked.Secret) error {
 	held, err := s.protectedFor(ctx, res, link)
 	if err != nil {
 		return err

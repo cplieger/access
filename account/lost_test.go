@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // lose is the admin's button: root takes from alice what she has lost.
@@ -83,7 +84,7 @@ func TestALostPhone(t *testing.T) {
 			if evs := eventsOf(w.events, account.EventPasswordLinkSent); len(evs) != 1 || evs[0].UserID != w.alice.ID || evs[0].Actor.UserID != 1 {
 				t.Errorf("password_link_sent = %+v, want one by root", evs)
 			}
-			var link access.Secret
+			var link masked.Secret
 			told := false
 			for _, l := range w.notes(t) {
 				switch {
@@ -99,7 +100,7 @@ func TestALostPhone(t *testing.T) {
 				t.Error("alice got no note about what the admin did")
 			}
 			ticket := w.open(t, link, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
+			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
 			if err != nil || out.CredentialSet == nil {
 				t.Fatalf("the new password = %+v, %v", out, err)
 			}
@@ -250,7 +251,7 @@ func (w *linkWorld) linkLetter(t *testing.T) account.Letter {
 	return account.Letter{}
 }
 
-func (w *linkWorld) linkIn(t *testing.T) access.Secret { return w.linkLetter(t).Secret }
+func (w *linkWorld) linkIn(t *testing.T) masked.Secret { return w.linkLetter(t).Secret }
 
 // TestWhoTakesFactorsAway: the refusals of a temporary password, since either lets the
 // admin into the account.

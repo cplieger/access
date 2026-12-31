@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // deviceCookieMaxAge is the device cookie's lifetime, in seconds.
@@ -22,12 +23,12 @@ const trustedCookieMaxAge = int(400 * 24 * time.Hour / time.Second)
 // setSession sets s's cookie, which the browser drops when it closes unless
 // the device is trusted, and ends any pending single sign-on, its flow and
 // identity (account.Service.EndPendingOIDC).
-func (h *Handler) setSession(w http.ResponseWriter, token access.Secret, s *access.Session) {
+func (h *Handler) setSession(w http.ResponseWriter, token masked.Secret, s *access.Session) {
 	h.setSessionCookie(w, token, s)
 	h.acct.EndPendingOIDC(w)
 }
 
-func (h *Handler) setSessionCookie(w http.ResponseWriter, token access.Secret, s *access.Session) {
+func (h *Handler) setSessionCookie(w http.ResponseWriter, token masked.Secret, s *access.Session) {
 	cfg := h.acct.Authenticator().Cookie()
 	maxAge := 0
 	if s.TrustedDevice {
@@ -48,7 +49,7 @@ func (h *Handler) clearSession(w http.ResponseWriter) {
 }
 
 // setDevice sets the device cookie when account issued one.
-func (h *Handler) setDevice(w http.ResponseWriter, device access.Secret) {
+func (h *Handler) setDevice(w http.ResponseWriter, device masked.Secret) {
 	if device.IsZero() {
 		return
 	}
@@ -67,7 +68,7 @@ func setupCookie(session access.CookieConfig) access.CookieConfig {
 // setSetup sets the set-up cookie when account answered one. A finish does not
 // clear it: it names nothing then, and a clearing answer that comes late would
 // take the next one's.
-func (h *Handler) setSetup(w http.ResponseWriter, setup access.Secret) {
+func (h *Handler) setSetup(w http.ResponseWriter, setup masked.Secret) {
 	if setup.IsZero() {
 		return
 	}

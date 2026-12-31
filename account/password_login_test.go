@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const rehashSkipped = "access.password.rehash_skipped"
@@ -487,7 +488,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	if rec, _ := record(t, p.mem, next, "alice@home"); rec.Count != account.FailureCap || !rec.Locked {
 		t.Errorf("a new Service reads %+v, want the held attempt counted: count %d and locked", rec, account.FailureCap)
 	}
-	if _, err := completed(next.PasswordLogin(t.Context(), clientAt(3), account.Credentials{Username: "alice@home", Password: access.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := completed(next.PasswordLogin(t.Context(), clientAt(3), account.Credentials{Username: "alice@home", Password: masked.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("right password on the new Service = %v, want ErrInvalidCredentials under the lock", err)
 	}
 }

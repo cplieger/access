@@ -11,11 +11,12 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // acceptByPasskey begins the acceptance of token with dev, runs between, and
 // answers the finish.
-func acceptByPasskey(t *testing.T, f *sfFixture, token access.Secret, dev *accesstest.PasskeyDevice, between func()) (account.SignedIn, error) {
+func acceptByPasskey(t *testing.T, f *sfFixture, token masked.Secret, dev *accesstest.PasskeyDevice, between func()) (account.SignedIn, error) {
 	t.Helper()
 	pc, err := f.svc.AcceptInvitePasskeyBegin(t.Context(), localClient, token)
 	if err != nil {
