@@ -201,6 +201,8 @@ export interface ProfileRequest {
 
 export interface PasswordRequest {
   readonly password: string;
+  /** A code of the authenticator app, while methods.step_up_with_code. */
+  readonly code?: string;
 }
 
 /** current_password is required when the user holds a password. */
@@ -970,6 +972,8 @@ export interface MethodsView {
   readonly recovery_code: boolean;
   /** Adding or removing a passkey needs a current second factor. */
   readonly second_factor_held: boolean;
+  /** stepUpPassword takes the password with a code beside it: a full step-up. */
+  readonly step_up_with_code: boolean;
   /** What step-up may offer: each method the account can step up with now. */
   readonly step_up: readonly Method[];
   readonly totp: TOTPView;
@@ -984,6 +988,7 @@ export const parseMethodsView: Validator<MethodsView> = object({
   passkeys_available: req(bool),
   recovery_code: req(bool),
   second_factor_held: req(bool),
+  step_up_with_code: req(bool),
   step_up: req(list(method)),
   totp: req(parseTOTPView),
   locks: req(list(method)),

@@ -229,7 +229,7 @@ func TestAPasswordHidesNothing(t *testing.T) {
 	u := passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword)
 	linkIdentity(t, s.mem, u, s.rig.identity())
 	_, session := s.signIn(t)
-	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), access.NewSecret(goodPassword))
+	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), access.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -591,11 +591,11 @@ func TestSomebodyElsesBrowserIsNewForOnesOwnChecks(t *testing.T) {
 	c := localClient
 	c.Device = knownCookie(t, p.mem, bob)
 	pr := p.sessionPrincipal(t, alice, time.Now())
-	if _, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(wrongPassword)); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(wrongPassword), ""); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("alice's wrong password = %v, want ErrInvalidCredentials", err)
 	}
 	requireNewBrowsersFailure(t, p, "alice@home", c.Device)
-	is, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+	is, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatalf("alice's right password on bob's browser = %v, want her stepped up", err)
 	}

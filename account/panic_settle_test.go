@@ -199,7 +199,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("before verify")) })
-				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(wrongPassword))
+				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(wrongPassword), "")
 			}
 		}},
 		{name: "a_password_after_its_verified_compare", want: givenBack, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
@@ -207,7 +207,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				hk.after.arm(func(context.Context) { hk.after.disarm(); panic(injected("after verify")) })
-				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), "")
 			}
 		}},
 		{name: "a_step_up_write_after_its_password", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
@@ -215,7 +215,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				afterCount(hk, fs)
-				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), "")
 			}
 		}},
 		{name: "a_password_removal_write_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {

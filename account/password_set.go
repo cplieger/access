@@ -167,6 +167,17 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 // does; then a.res succeeds and workErr is the answer. A commit that fails
 // is the answer instead and fails a.res.
 func (s *Service) settleVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, workErr error) error {
+	if err := s.resetVerified(ctx, o, p, a); err != nil {
+		return err
+	}
+	a.res.Succeed()
+	return workErr
+}
+
+// resetVerified commits a verified password's own effects alone: commitVerified by o on
+// p's live session, past ctx's end within settleWait. A commit that fails fails a.res;
+// after one that does not the caller settles it.
+func (s *Service) resetVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt) error {
 	sctx, cancel := settling(ctx)
 	defer cancel()
 	err := s.change(sctx, o, func(tx Tx, j *journal) error {
@@ -181,10 +192,8 @@ func (s *Service) settleVerified(ctx context.Context, o origin, p access.Princip
 	})
 	if err != nil {
 		a.res.Fail()
-		return err
 	}
-	a.res.Succeed()
-	return workErr
+	return err
 }
 
 // RemovePassword removes p's own password, for a full session within RecentAuth

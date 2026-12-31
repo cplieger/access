@@ -4951,7 +4951,7 @@
     "class": "session",
     "right": "",
     "resend": "rotates_session",
-    "doc": "Steps up the current session with the account's password.",
+    "doc": "Steps up the current session with the account's password, and a code of the authenticator app beside it for whoever has one.",
     "params": [],
     "markers": [],
     "codes": [
@@ -5067,9 +5067,32 @@
         "open": false
       },
       {
+        "code": "auth_code_invalid",
+        "reasons": [
+          "code_invalid",
+          "code_reused",
+          "method_locked"
+        ],
+        "open": false
+      },
+      {
         "code": "auth_second_factor_required",
         "reasons": [
           "second_factor_held"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_second_factor_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_totp_disabled",
+        "reasons": [
+          ""
         ],
         "open": false
       },

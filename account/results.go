@@ -252,6 +252,9 @@ type Methods struct {
 	// SecondFactorHeld is secondFactorHeld: adding or removing a passkey
 	// needs a current second factor while it is true.
 	SecondFactorHeld bool
+	// StepUpWithCode is whether StepUpPassword takes the password with a code beside it
+	// now: a full step-up for whoever has an authenticator app and no passkey.
+	StepUpWithCode bool
 }
 
 // TOTPState is a user's TOTP record as their own view reads it.

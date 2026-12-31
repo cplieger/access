@@ -14,8 +14,14 @@ import (
 // limited on the account and device and counted like PasswordLogin's without
 // an allowance slot. A wrong or locked password is ErrInvalidCredentials, a
 // session rotated or ended meanwhile ErrSessionGone.
-func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) {
-	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p)
+//
+// code is empty, or a code of the user's authenticator app for whoever has one, whose
+// password alone steps nobody up (ErrSecondFactorHeld). It is looked at once the
+// password is right, counted and matched as StepUpCode's, with its answers. The two
+// together are what a sign-in asks, so the step-up is a full one.
+func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret, code string) (Issued, error) {
+	withCode := code != ""
+	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p, withCode)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -29,6 +35,13 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	if verifyErr := s.verifyCounted(ctx, a, password, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
+	var pr proven
+	if withCode {
+		if pr, err = s.verifyCode(ctx, c, a.user, code, fieldCode, ReasonCodeInvalid); err != nil {
+			return Issued{}, s.passwordStood(ctx, byClient(As(p), c), p, a, err)
+		}
+	}
+	defer pr.cancel()
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
@@ -41,8 +54,8 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		if r.passwordRests(u) {
 			return refuse(ErrPasswordOwnerOnly)
 		}
-		if heldErr := s.refuseHeld(ctx, tx, r, u); heldErr != nil {
-			return heldErr
+		if factorErr := s.stepUpFactorIn(ctx, tx, j, r, p, u, &pr); factorErr != nil {
+			return factorErr
 		}
 		var rotErr error
 		if rot, rotErr = s.rotateOn(ctx, tx, c, p, u, access.MethodPassword); rotErr != nil {
@@ -57,6 +70,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		})
 		return nil
 	})
+	pr.settle(err)
 	if err != nil {
 		a.res.Fail()
 		return Issued{}, err
@@ -65,9 +79,29 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	return rot.issued(), nil
 }
 
+// stepUpFactorIn is the second factor of a password's step-up inside its change: pr's
+// code committed, or with none a refusal for u who holds one.
+func (s *Service) stepUpFactorIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, u *access.User, pr *proven) error {
+	if !pr.backs() {
+		return s.refuseHeld(ctx, tx, r, u)
+	}
+	return pr.commit(ctx, s, tx, j, p, u)
+}
+
+// passwordStood is the answer refused of a check that a's password, which was right,
+// went before: its failure record resets as a sign-in's does whose second step fails,
+// and its reservation is given back, so it forgives no wrong code.
+func (s *Service) passwordStood(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, refused error) error {
+	if err := s.resetVerified(ctx, o, p, a); err != nil {
+		return err
+	}
+	a.res.Cancel()
+	return refused
+}
+
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
 // charge, in its godoc's order, the operation's Rules and p's liveSession.
-func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, error) {
+func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal, withCode bool) (opRules, liveSession, error) {
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return opRules{}, liveSession{}, err
@@ -81,7 +115,7 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 		if err != nil {
 			return err
 		}
-		return s.passwordStepUp(ctx, tx, r, c, u)
+		return s.passwordStepUp(ctx, tx, r, c, u, withCode)
 	})
 	if stepErr != nil {
 		return opRules{}, liveSession{}, stepErr
@@ -92,16 +126,21 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 // passwordStepUp is the password's step-up admission of u from c under r,
 // read through tx, which StepUpPassword and Methods.StepUp both ask: u local
 // (ErrSSOOnly), a password that does not rest (ErrPasswordOwnerOnly), no second
-// factor held (ErrSecondFactorHeld) and a password not locked for c's browser (ErrInvalidCredentials). It
+// factor held (ErrSecondFactorHeld) or, withCode, an authenticator app whose code steps up
+// (totpStepUp), and a password not locked for c's browser (ErrInvalidCredentials). It
 // answers a refusal or a store error.
-func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
+func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, withCode bool) error {
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
 	}
 	if r.passwordRests(u) {
 		return refuse(ErrPasswordOwnerOnly)
 	}
-	if err := s.refuseHeld(ctx, tx, r, u); err != nil {
+	factor := func() error { return s.refuseHeld(ctx, tx, r, u) }
+	if withCode {
+		factor = func() error { return s.totpStepUp(ctx, tx, r, c, u) }
+	}
+	if err := factor(); err != nil {
 		return err
 	}
 	if u.PasswordHash.IsZero() {
