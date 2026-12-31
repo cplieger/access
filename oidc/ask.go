@@ -104,7 +104,7 @@ const (
 )
 
 // hintCookie remembers it in the browser it happened in. Whoever writes the cookie
-// themselves is asked about by the key of an earlier sign-in, or signs in every day.
+// themselves is asked about by the key of an earlier sign-in, or signs in once a week.
 func hintCookie(session *access.CookieConfig) access.CookieConfig {
 	return session.Derive("oidc_hint", http.SameSiteLaxMode)
 }
