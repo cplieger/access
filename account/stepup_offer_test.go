@@ -86,6 +86,9 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 			w.secret = sealTOTP(t, w.f.mem, w.f.sealer, w.u)
 			lockTOTP(t, w)
 		}},
+		{name: "code_no_key_opens", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
+			w.secret = sealTOTP(t, w.f.mem, access.NewEphemeralSealer(), w.u)
+		}},
 		{name: "local_methods_dormant", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
 			passkeyAt(t, w, rpID)
 			w.secret = sealTOTP(t, w.f.mem, w.f.sealer, w.u)
@@ -113,6 +116,14 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 				if listed := slices.Contains(me.Methods.StepUp, s.method); listed != (err == nil) {
 					t.Errorf("%s: listed %t, its start = %v", s.method, listed, err)
 				}
+			}
+			code := "000000"
+			if w.secret != nil {
+				code = codeAt(w.secret, w.f.nextStep())
+			}
+			fresh, _ := f.signedInVia(t, w.u, access.MethodPasskey)
+			if _, err := f.svc.StepUpPassword(t.Context(), w.c, fresh, access.NewSecret(goodPassword), code); me.Methods.StepUpWithCode != (err == nil) {
+				t.Errorf("the password with a code: offered %t, the call = %v", me.Methods.StepUpWithCode, err)
 			}
 		})
 	}

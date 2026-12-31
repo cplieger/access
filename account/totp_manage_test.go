@@ -559,7 +559,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	sealTOTP(t, f.mem, f.sealer, u)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	reserved := f.counted.reserved.Load()
-	_, err := f.svc.StepUpPassword(t.Context(), clientAt(1), pr, access.NewSecret(goodPassword))
+	_, err := f.svc.StepUpPassword(t.Context(), clientAt(1), pr, access.NewSecret(goodPassword), "")
 	if !errors.Is(err, account.ErrSecondFactorHeld) || !errors.Is(err, account.ErrSecondFactorRequired) {
 		t.Fatalf("StepUpPassword while a factor is held = %v, want ErrSecondFactorHeld", err)
 	}
@@ -579,7 +579,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 		t.Error("the refused step-up refreshed the session")
 	}
 	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-	if _, err := f.svc.StepUpPassword(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.StepUpPassword(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), access.NewSecret(goodPassword), ""); err != nil {
 		t.Errorf("a user with no factor stepping up by password = %v", err)
 	}
 }

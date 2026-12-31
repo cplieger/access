@@ -255,7 +255,7 @@ func TestAConfirmationLeavesNoOldCookie(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		b, p := f.browserOf(t, u)
 		renewed := b.due(b.cookie)
-		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, b.ask(renewed), access.NewSecret(goodPassword))
+		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, b.ask(renewed), access.NewSecret(goodPassword), "")
 		if err != nil {
 			t.Fatalf("StepUpPassword = %v", err)
 		}
@@ -282,7 +282,7 @@ func TestAConfirmationMeanwhileKeepsTheSession(t *testing.T) {
 		fresh := b.due(b.cookie)
 		p := b.ask(fresh)
 		time.Sleep(2 * time.Minute)
-		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, p, access.NewSecret(goodPassword))
+		stepped, err := f.svc.StepUpPassword(t.Context(), localClient, p, access.NewSecret(goodPassword), "")
 		if err != nil {
 			t.Fatalf("StepUpPassword = %v", err)
 		}

@@ -215,7 +215,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword), "")
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}

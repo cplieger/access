@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method
 }
 
 func (p *pwFixture) stepUp(ctx context.Context, c account.Client, pr access.Principal, pw string) (account.Issued, error) {
-	return p.svc.StepUpPassword(ctx, c, pr, access.NewSecret(pw))
+	return p.svc.StepUpPassword(ctx, c, pr, access.NewSecret(pw), "")
 }
 
 // failStepUps makes n wrong step-ups of pr from c and requires each to be
@@ -349,4 +350,154 @@ func TestEachKnownBrowserHasItsOwnTries(t *testing.T) {
 	if _, err := p.stepUp(t.Context(), phone, pr, goodPassword); err != nil {
 		t.Errorf("a step-up from the phone = %v, want it to pass", err)
 	}
+}
+
+// TestStepUpWithBoth: whoever has a password and an authenticator app and no passkey
+// confirms themselves in full with both at once (NIST SP 800-63B-4 sec. 2.2.3), as a
+// sign-in asks them, where either alone does not.
+func TestStepUpWithBoth(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (*sfFixture, *access.User, []byte) {
+		t.Helper()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		return f, u, sealTOTP(t, f.mem, f.sealer, u)
+	}
+	both := func(t *testing.T, f *sfFixture, pr access.Principal, password, code string) (account.Issued, error) {
+		t.Helper()
+		return f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(password), code)
+	}
+	t.Run("a_full_step_up", func(t *testing.T) {
+		t.Parallel()
+		f, u, secret := setup(t)
+		old := f.now().Add(-time.Hour)
+		pr := f.sessionPrincipalAt(t, u, f.now(), old)
+		me, err := f.svc.Me(t.Context(), localClient, pr)
+		if err != nil || !me.Methods.StepUpWithCode || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+			t.Errorf("Me offers %+v, %v; want the password with a code and not alone", me.Methods, err)
+		}
+		if _, err := both(t, f, pr, goodPassword, ""); !errors.Is(err, account.ErrSecondFactorHeld) {
+			t.Errorf("the password alone = %v, want ErrSecondFactorHeld", err)
+		}
+		code := codeAt(secret, f.now())
+		is, err := both(t, f, pr, goodPassword, code)
+		if err != nil {
+			t.Fatalf("StepUpPassword with a code = %v", err)
+		}
+		if is.Session.AuthTime.Before(f.now().Add(-time.Minute)) || is.Session.StepUpTime.IsZero() || is.Session.AuthMethod != access.MethodPassword {
+			t.Errorf("the session = %+v, want a full sign-in of now", is.Session)
+		}
+		if evs := eventsOf(f.events, account.EventSteppedUp); len(evs) != 1 || evs[0].Method != access.MethodPassword {
+			t.Errorf("stepped_up = %+v, want one by password", evs)
+		}
+		if _, err := f.svc.StepUpCode(t.Context(), localClient, f.sessionPrincipal(t, u, f.now()), code); codeReason(err) != account.ReasonCodeReused {
+			t.Errorf("the same code once more = %v, want code_reused", err)
+		}
+	})
+	t.Run("either_one_wrong", func(t *testing.T) {
+		t.Parallel()
+		f, u, secret := setup(t)
+		pr := f.sessionPrincipalAt(t, u, f.now(), f.now().Add(-time.Hour))
+		code := codeAt(secret, f.now())
+		if _, err := both(t, f, pr, wrongPassword, code); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("a wrong password = %v, want ErrInvalidCredentials", err)
+		}
+		if n := failures(t, f, u, access.MethodTOTP); n != 0 {
+			t.Errorf("after a wrong password the app has %d failures, want none: its code was not looked at", n)
+		}
+		if _, err := both(t, f, pr, goodPassword, wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+			t.Errorf("a wrong code = %v, want code_invalid", err)
+		}
+		if p, c := failures(t, f, u, access.MethodPassword), failures(t, f, u, access.MethodTOTP); p != 0 || c != 1 {
+			t.Errorf("then the failures are %d and %d, want none of the password, which was right, and one of the code", p, c)
+		}
+		if _, err := both(t, f, pr, goodPassword, code); err != nil {
+			t.Errorf("both right = %v, want it to go through: the code was never spent", err)
+		}
+		if p, c := failures(t, f, u, access.MethodPassword), failures(t, f, u, access.MethodTOTP); p != 0 || c != 0 {
+			t.Errorf("at last the failures are %d and %d, want none", p, c)
+		}
+	})
+	t.Run("no_app", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		pr := f.sessionPrincipal(t, u, f.now())
+		if me, err := f.svc.Me(t.Context(), localClient, pr); err != nil || me.Methods.StepUpWithCode {
+			t.Errorf("Me offers a code beside the password (%v) to somebody with no app", err)
+		}
+		if _, err := both(t, f, pr, goodPassword, "123456"); codeReason(err) != account.ReasonCodeInvalid {
+			t.Errorf("with a code of nothing = %v, want code_invalid", err)
+		}
+	})
+}
+
+// TestStepUpWithBothAtTheLimit: the password, which was right, takes no try from the code,
+// neither of the browser's nor of the account's window, and a wrong code forgives nothing.
+func TestStepUpWithBothAtTheLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("the_last_try_of_a_known_browser", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		cookie := knownCookie(t, f.mem, u)
+		c := localClient
+		c.Device = cookie
+		pr := f.sessionPrincipal(t, u, f.now())
+		setTries(t, f.mem, cookie, access.BrowserFailures-2)
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+			t.Fatalf("a wrong code = %v, want code_invalid", err)
+		}
+		if b := browserOf(t, f.mem, cookie); b == nil || b.Failures != access.BrowserFailures-1 {
+			t.Fatalf("the browser = %+v, want one try more, the code's", b)
+		}
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+			t.Errorf("both right with one try left = %v, want it to go through", err)
+		}
+	})
+	t.Run("the_window_of_the_account", func(t *testing.T) {
+		t.Parallel()
+		const most = 3
+		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: most, Window: time.Hour} }})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		pr := f.sessionPrincipal(t, u, f.now())
+		try := func(code string) error {
+			_, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), code)
+			return err
+		}
+		for i := range most {
+			if err := try(wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+				t.Fatalf("wrong code %d = %v, want code_invalid", i+1, err)
+			}
+		}
+		var limited *ratelimit.RefusedError
+		if err := try(codeAt(secret, f.now())); !errors.As(err, &limited) {
+			t.Errorf("after %d wrong codes the next = %v, want it limited: a right password forgives none of them", most, err)
+		}
+	})
+	t.Run("an_older_hash", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		u.PasswordHash = olderProfileHash(t, goodPassword)
+		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		if _, err := f.svc.StepUpPassword(t.Context(), localClient, f.sessionPrincipal(t, u, f.now()), access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+			t.Errorf("a password whose hash is made anew on the way = %v, want it to go through", err)
+		}
+		if now := storedUser(t, f.mem, u.ID); now.PasswordHash.Equal(u.PasswordHash) {
+			t.Error("the older hash is still stored")
+		}
+	})
+}
+
+// failures is how many failures of m the record of u counts.
+func failures(t *testing.T, f *sfFixture, u *access.User, m access.Method) int {
+	t.Helper()
+	rec, _ := failureOf(t, f.mem, f.svc, u.Username, m)
+	return rec.Count
 }
