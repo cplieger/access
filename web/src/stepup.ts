@@ -1,9 +1,10 @@
 import type { AuthErr } from "./transport.js";
+import { decoder } from "./client.js";
 import type { AuthClient, Settled } from "./client.js";
 import { assign } from "./navigate.js";
 import { stepUpWithPasskey } from "./webauthn.js";
 import type { StepUpOutcome } from "./webauthn.js";
-import { authCode, errorReason } from "./wire.js";
+import { authCode, errorReason, parseMeResponse } from "./wire.js";
 import type { MeResponse } from "./wire.js";
 
 const STEP_UP_METHODS = ["password", "passkey", "oidc", "totp"] as const;
@@ -46,7 +47,8 @@ export interface StepUpOptions {
 /** The client calls withStepUp makes, all an app's own client needs to give it. */
 export type StepUpClient = Pick<
   AuthClient,
-  | "me"
+  | "prefix"
+  | "request"
   | "stepUpPassword"
   | "stepUpCode"
   | "stepUpPasskeyBegin"
@@ -102,9 +104,15 @@ export async function withStepUp<T>(
   if (reason !== undefined && reason !== "full_sign_in") {
     return { kind: "done", result: first };
   }
-  const me = await c.me();
+  // Not me(), whose answer names the account of the page: the page still shows the one before.
+  const me = await c.request("GET", (c.prefix + "/me") as `/${string}`, {
+    decoder: decoder(parseMeResponse),
+  });
   if (!me.ok) {
     return { kind: "step-up-failed", error: me };
+  }
+  if (me.data === undefined) {
+    return { kind: "done", result: first };
   }
   const { methods } = me.data;
   const offered = methods.step_up
