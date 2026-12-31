@@ -140,9 +140,8 @@ func (s *Service) SSO(ctx context.Context) (mode SSOMode, set bool, err error) {
 type Readiness struct {
 	// Refusal is the state refusal the change would answer, nil when it
 	// would be made: an error matching ErrOIDCUnavailable for a provider
-	// that is off now (ErrOIDCMultiFactorUnset names the setting), or a
-	// *PolicyError with ReasonSingleOwner, ReasonRegistrationEnabled or
-	// ReasonOwnerNeedsBreakGlass.
+	// that is off now, or a *PolicyError with ReasonSingleOwner,
+	// ReasonRegistrationEnabled or ReasonOwnerNeedsBreakGlass.
 	Refusal error
 	// LockedOut counts the enabled non-owners the mode would leave with no
 	// sign-in: under SSOOnly, those not linked.
@@ -531,8 +530,6 @@ func holdsLocal(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, erro
 // write is refused in the save's own transaction. It also refuses, each a
 // *RulesError on its field: a right that Config.Rights lacks; a registration
 // mode under the stored SSOOnly; no OIDC under a stored mode that needs it;
-// rules that hold their provider off for want of OIDCMultiFactor where the
-// rules in force do not;
 // rules leaving no owner the break-glass path (noPathField), taking it from
 // an enabled owner who holds it, or turning RequireSecondFactor on while one
 // lacks it. The no-path refusal comes before the wiring checks, since no
@@ -555,9 +552,6 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if wiringErr := cmp.Or(s.checkWiring(r), s.checkRuleNames(&r)); wiringErr != nil {
 		return wiringErr
 	}
-	if holdsSSOOff(r) && !holdsSSOOff(current) {
-		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
-	}
 	if err = s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
 			return err
@@ -574,13 +568,6 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 		return &RulesError{Field: fieldRegistration, Reason: "the stored SSO mode only admits no local registration; people join through the identity provider"}
 	}
 	return nil
-}
-
-// holdsSSOOff reports whether r has a provider and holds it off for want of
-// OIDCMultiFactor.
-func holdsSSOOff(r Rules) bool {
-	_, on := wiring.ResolveOIDC(r.OIDC)
-	return on && r.multiFactorUnset()
 }
 
 // checkStoredMode is New's check of the stored mode under r: one other than

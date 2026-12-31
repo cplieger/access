@@ -47,7 +47,7 @@ type RulesImpact struct {
 	// then, as UsableMethods counts their ways in. A provider that is only off
 	// counts as there, before and after alike. Whom the provider will still
 	// admit is not in it: a person's groups and second factor are known to the
-	// provider alone, so a changed OIDCAdmission or OIDCMultiFactor counts nobody.
+	// provider alone, so a changed OIDCAdmission counts nobody.
 	LockedOut int
 }
 

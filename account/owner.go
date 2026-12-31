@@ -110,8 +110,9 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // refusal answers before existence and writes nothing. A new owner's dormant
 // temporary password is withdrawn; an ex-owner now a dormant user loses its
 // sessions of a local method and its pending sign-ins. Under
-// Rules.OwnerPasswordsOnly an ex-owner's password rests from then on, so see
-// first that they have a passkey or a link.
+// Rules.OwnerPasswordsOnly, as under a single sign-on mode, an ex-owner's password
+// rests from then on, which can leave them no way in: say so before it, and give
+// them a passkey, a link or a temporary password.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -146,8 +147,8 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 
 // setOwnerIn is SetOwner's Update: a's authority (recentActorIn), the Policy
 // and the owner protections on the rows read in tx, then the flag when it
-// differs, and a new owner's break-glass path on the row as written. dormant reports an ex-owner whose local methods the stored mode
-// now keeps dormant.
+// differs, and a new owner's break-glass path on the row as written. dormant
+// reports an ex-owner whose local methods the stored mode now keeps dormant.
 func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) {
 	a, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
 	if err != nil {
@@ -180,7 +181,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	}
 	if owner {
 		// Judged on the row as written, since Rules.MethodUsable may read it.
-		if path, pathErr := s.ownerPathIn(ctx, tx, r, target); pathErr != nil || !path {
+		if path, pathErr := s.ownerPathIn(ctx, tx, target); pathErr != nil || !path {
 			return nil, false, cmp.Or(pathErr, needsPath)
 		}
 	}

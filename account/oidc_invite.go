@@ -25,7 +25,6 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	}
 	in, err := s.acceptOIDC(ctx, r, c, &oidcAcceptance{
 		hash: hash, id: claims.Identity, name: linkName(claims), authTime: claims.AuthTime, admits: admitsClaims(&claims),
-		proves: func(r *Rules) bool { return r.proves(claims) },
 	})
 	if deniedErr := s.deniedAtCommit(ctx, c, claims.Identity, err); deniedErr != nil {
 		return oidcResult{}, deniedErr
@@ -87,15 +86,9 @@ func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCId
 }
 
 // admitsClaims is OIDCAdmission's decision on claims under the Rules a
-// write commits under, then OIDCMultiFactor's (Rules.assured) on an
-// admitted identity.
+// write commits under.
 func admitsClaims(claims *wiring.OIDCClaims) func(*Rules) (bool, error) {
-	return func(r *Rules) (bool, error) {
-		if r.OIDCAdmission.admit(*claims) != nil {
-			return false, nil
-		}
-		return true, r.assured(*claims)
-	}
+	return func(r *Rules) (bool, error) { return r.OIDCAdmission.admit(*claims) == nil, nil }
 }
 
 // admittedIn is the Rules a write about binding's identity commits under
@@ -118,12 +111,10 @@ func (s *Service) admittedIn(ctx context.Context, tx Tx, binding []byte, admits 
 
 // oidcAcceptance is one invite acceptance by single sign-on: the invite
 // stored under hash, for id, signed in by OIDC with authTime, the verified
-// auth_time. admits decides OIDCAdmission under the Rules at the commit, as
-// proves whether the identity's claims prove two factors.
+// auth_time. admits decides OIDCAdmission under the Rules at the commit.
 type oidcAcceptance struct {
 	authTime time.Time
 	admits   func(*Rules) (bool, error)
-	proves   func(*Rules) bool
 	hash     access.Hash
 	id       access.OIDCIdentity
 	name     string // linkName of id
@@ -135,20 +126,15 @@ type oidcAcceptance struct {
 // the account the invite names, with its role. A spent invite, a taken name
 // or a refused issuer is access.ErrTokenInvalid.
 func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) {
-	var (
-		acc         accepted
-		multiFactor bool
-	)
+	var acc accepted
 	signedIn, err := s.createSession(ctx, r, c, &sessionOp{
 		method:   access.MethodOIDC,
 		authTime: in.authTime,
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: *s.newOIDCUser("", nil, in.id, in.name)}
-			commit, admitErr := s.admittedIn(ctx, tx, r.oidc.Binding, in.admits)
-			if admitErr != nil {
+			if _, admitErr := s.admittedIn(ctx, tx, r.oidc.Binding, in.admits); admitErr != nil {
 				return nil, admitErr
 			}
-			multiFactor = in.proves(&commit.Rules)
 			if freeErr := identityFreeIn(ctx, tx, in.id); freeErr != nil {
 				return nil, freeErr
 			}
@@ -157,7 +143,6 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 			}
 			return &acc.user, nil
 		},
-		fill:     func(sess *access.Session) { sess.MultiFactor = multiFactor },
 		announce: acc.announce,
 	})
 	if err == nil && acc.spent {

@@ -32,7 +32,7 @@ const (
 // the pending cookie seals it.
 type pendingLink struct {
 	// Claims are the verified values, at the callback, of the claims the
-	// Rules then named (OIDCAdmission.Claim, OIDCMultiFactor.Claim,
+	// Rules then named (OIDCAdmission.Claim,
 	// Provisioning.claim); a nil value records a claim absent or of
 	// another shape. They never reach a log line, an error or an event.
 	Claims map[string][]string `json:"claims,omitempty"`
@@ -124,11 +124,11 @@ func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
 	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now)
 }
 
-// pendingClaimNames are the claims r's OIDCAdmission, OIDCMultiFactor and
+// pendingClaimNames are the claims r's OIDCAdmission and
 // Provisioning read, each once.
 func pendingClaimNames(r *Rules) []string {
 	var names []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.claim()} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.claim()} {
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -153,9 +153,8 @@ func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string {
 // narrowing is the prints of the decisions a pending link's claims were
 // narrowed for.
 type narrowing struct {
-	Admit       []byte `json:"admit"`
-	MultiFactor []byte `json:"mfa"`
-	Rights      []byte `json:"rights"`
+	Admit  []byte `json:"admit"`
+	Rights []byte `json:"rights"`
 }
 
 // admitFor is n's admission print, nil when n is nil: nothing narrowed.
@@ -164,14 +163,6 @@ func (n *narrowing) admitFor() []byte {
 		return nil
 	}
 	return n.Admit
-}
-
-// multiFactorFor is n's multi-factor print, nil when n is nil.
-func (n *narrowing) multiFactorFor() []byte {
-	if n == nil {
-		return nil
-	}
-	return n.MultiFactor
 }
 
 // rightsFor is n's rights-mapping print, nil when n is nil: nothing narrowed.
@@ -196,7 +187,7 @@ func valuesPrint(claim string, values []string) []byte {
 	return h.Sum(nil)
 }
 
-// admitPrint is the print of a, the admission or the multi-factor rule.
+// admitPrint is the print of a, the admission rule.
 func admitPrint(a *OIDCAdmission) []byte { return valuesPrint(a.Claim, a.AllowedValues) }
 
 func rightsPrint(p *Provisioning) []byte {
@@ -204,8 +195,7 @@ func rightsPrint(p *Provisioning) []byte {
 }
 
 // narrow keeps in p.Claims only the values r lists for each claim, which
-// decide r's admission, multi-factor evidence and rights as the whole
-// claims do, and records r's prints in p.Narrowed.
+// decide r's admission and rights as the whole claims do, and records r's prints in p.Narrowed.
 func (p *pendingLink) narrow(r *Rules) {
 	lists := func(a *OIDCAdmission, name, v string) bool {
 		return name == a.Claim && slices.Contains(a.AllowedValues, v)
@@ -217,10 +207,10 @@ func (p *pendingLink) narrow(r *Rules) {
 		p.Claims[name] = slices.DeleteFunc(slices.Clone(values), func(v string) bool {
 			_, mapped := r.Provisioning.RightsByValue[v]
 			mapped = mapped && name == r.Provisioning.RightsClaim
-			return !lists(&r.OIDCAdmission, name, v) && !lists(&r.OIDCMultiFactor, name, v) && !mapped
+			return !lists(&r.OIDCAdmission, name, v) && !mapped
 		})
 	}
-	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), MultiFactor: admitPrint(&r.OIDCMultiFactor), Rights: rightsPrint(&r.Provisioning)}
+	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), Rights: rightsPrint(&r.Provisioning)}
 }
 
 // claimFor is claim as p carries it, in the shape a rule on it reads; false
@@ -239,34 +229,17 @@ func (p *pendingLink) claimFor(claim string, narrowedFor, current []byte) (wirin
 }
 
 // admittedUnder reports whether r's OIDCAdmission admits p's carried
-// claims, then for an admitted identity OIDCMultiFactor's decision
-// (Rules.assured); ErrConfirmRequired when they cannot decide either.
+// claims; ErrConfirmRequired when they cannot decide it.
 func (p *pendingLink) admittedUnder(r *Rules) (bool, error) {
-	if a := &r.OIDCAdmission; a.Claim != "" {
-		claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
-		switch {
-		case !ok:
-			return false, ErrConfirmRequired
-		case a.admit(claims) != nil:
-			return false, nil
-		}
+	a := &r.OIDCAdmission
+	if a.Claim == "" {
+		return true, nil
 	}
-	var evidence wiring.OIDCClaims
-	if mf := &r.OIDCMultiFactor; r.RequireSecondFactor && mf.Claim != "" {
-		var ok bool
-		if evidence, ok = p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf)); !ok {
-			return false, ErrConfirmRequired
-		}
+	claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
+	if !ok {
+		return false, ErrConfirmRequired
 	}
-	return true, r.assured(evidence)
-}
-
-// provesUnder is Rules.proves on p's carried claims; false for claims not
-// carried for r's OIDCMultiFactor.
-func (p *pendingLink) provesUnder(r *Rules) bool {
-	mf := &r.OIDCMultiFactor
-	claims, ok := p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf))
-	return ok && r.proves(claims)
+	return a.admit(claims) == nil, nil
 }
 
 // rightsUnder is the rights r's Provisioning gives for p's carried claims;

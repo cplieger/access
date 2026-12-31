@@ -22,8 +22,8 @@ const rulesAgent = "rules-agent"
 // creationPath is one operation that creates a session. run arranges the
 // path's preconditions from localClient, then makes the creating call
 // from c, and returns the IDs of the sessions the signed-in user held
-// before it; nil for a user the call creates. multiFactor is whether its
-// proof is two factors, with no second factor required.
+// before it; nil for a user the call creates. multiFactor is whether it
+// counts as two factors, with no second factor required.
 type creationPath struct {
 	run         func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error)
 	name        string
@@ -48,7 +48,7 @@ func creationPaths() []creationPath {
 			in, err := f.signIn(t.Context(), t, c, dev)
 			return in, old, err
 		}},
-		{name: "oidc_sign_in", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
+		{name: "oidc_sign_in", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			putSession(t, f.mem, liveSession(t, u))
@@ -57,7 +57,7 @@ func creationPaths() []creationPath {
 			out, err := f.complete(t, c, cb)
 			return out.SignedIn, old, err
 		}},
-		{name: "oidc_provisioning", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
+		{name: "oidc_provisioning", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			mustUser(t, f.mem, "owner@home", adminRights)
 			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer@home")})
 			out, err := f.complete(t, c, f.signInFlow(t))

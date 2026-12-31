@@ -2,7 +2,6 @@ package account
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -45,10 +44,6 @@ const (
 	// CauseUnresolved: wired, but its engine resolves no relying party or
 	// provider now.
 	CauseUnresolved ReadyCause = "unresolved"
-	// CauseMultiFactorUnset: single sign-on is held off because
-	// Rules.RequireSecondFactor is on and Rules.OIDCMultiFactor names no
-	// claim (ErrOIDCMultiFactorUnset).
-	CauseMultiFactorUnset ReadyCause = "multi_factor_unset"
 )
 
 // MethodReady is one sign-in method's readiness.
@@ -131,8 +126,6 @@ func (s *Service) methodStates(r opRules) []MethodReady {
 	switch {
 	case !wiring.OIDCWired(r.OIDC):
 		causes[3] = CauseUnwired
-	case errors.Is(r.oidcOff, ErrOIDCMultiFactorUnset):
-		causes[3] = CauseMultiFactorUnset
 	case r.oidcOff != nil:
 		causes[3] = CauseUnresolved
 	}

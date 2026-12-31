@@ -1750,8 +1750,6 @@ export const REASONS = [
   "enable_without_second_factor",
   "full_sign_in",
   "old_cookie",
-  "oidc_assurance",
-  "oidc_multi_factor_unset",
   "too_short",
   "too_long",
   "contains_username",

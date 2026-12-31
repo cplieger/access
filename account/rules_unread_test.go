@@ -262,24 +262,16 @@ func TestSignInWhenAReadOfTheRulesFails(t *testing.T) {
 	}
 }
 
-// The provider and the claim that proves its second factor may come in one
-// save, and a provider alone is refused while the second-factor rule is on.
+// A provider may come while the second-factor rule is on.
 func TestCheckRulesBringsAProvider(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
 	rule := secondFactorRule(true)
 	f := newSF(t, rule, pwOptions{})
 	storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
-	with := func(claim account.OIDCAdmission) account.Rules {
-		r := f.next(rule)
-		r.OIDC, r.OIDCMultiFactor = oidc.Method(rig.provider), claim
-		return r
-	}
-	if err := f.svc.CheckRules(t.Context(), f.mem, with(account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}})); err != nil {
-		t.Errorf("a provider with its claim = %v", err)
-	}
-	re, ok := errors.AsType[*account.RulesError](f.svc.CheckRules(t.Context(), f.mem, with(account.OIDCAdmission{})))
-	if !ok || re.Field != "OIDCMultiFactor" {
-		t.Errorf("a provider without its claim = %v, want a RulesError on OIDCMultiFactor", re)
+	r := f.next(rule)
+	r.OIDC = oidc.Method(rig.provider)
+	if err := f.svc.CheckRules(t.Context(), f.mem, r); err != nil {
+		t.Errorf("a provider under the rule = %v, want it saved", err)
 	}
 }

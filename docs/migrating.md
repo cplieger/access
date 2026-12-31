@@ -14,6 +14,15 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 2. **In the list of people offer the temporary password for a linked person too who has a password or a passkey of the app.** For anybody else who is linked it is refused with `auth_sso_only`, as before, while the app has a provider. The command `temporary-password` on the server opens such an account.
 3. **An account that had a password or a passkey before the link changes nothing.**
 
+## The app asks for no second factor of people who come through single sign-on
+
+The provider takes the place of the app's own sign-in, its second factor included. The app no longer asks for proof of it ([The provider's second factor](identity.md#the-providers-second-factor)). Until now single sign-on stayed off under `Rules.RequireSecondFactor` until you named a claim for that proof.
+
+1. **Take out what is gone:** `Rules.OIDCMultiFactor`, `account.ErrOIDCMultiFactorUnset`, `account.ErrOIDCAssurance`, `account.CauseMultiFactorUnset`, and the reasons `oidc_multi_factor_unset` and `oidc_assurance`, also in the browser client (`accesshttp.ReasonOIDCMultiFactorUnset`, `accesshttp.ReasonOIDCAssurance`). A setting of your app for the claim goes with them. `CheckRules` refuses no save for want of a claim.
+2. **Single sign-on answers no `auth_second_factor_required` any more:** not the callback, and not `authOIDCCreatePending`, `authOIDCLinkPending` and `authOIDCLinkByAdmin`.
+3. **Turning the second factor on ends no session that single sign-on makes from now on.** `access.Session.MultiFactor` is true for each of them. A session stored from before keeps what it says, so one without the proof ends when you turn the rule on, and the person signs in once more. A step-up changes the mark of no session.
+4. **A new owner, and a way to sign in that is taken away, are decided by the rules of that moment.** `SetOwner`, `UpdateUser`, `UnlinkOIDC`, `AdminUnlinkOIDC`, `RemovePassword`, `RemoveTOTP`, `RemovePasskey` and `ResetSecondFactor` read `Config.Rules` again inside their write, with its `Tx`. Before, two changes at the same moment could leave somebody without a way in.
+
 ## The security log is sorted as every list of httpwire is
 
 For an app that mounts access's routes with `accesswire`. Calls and answers are the same as before.
@@ -841,7 +850,7 @@ Under `Rules.RequireSecondFactor`, a password sign-in of a user holding no authe
 
 `Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-rights-from-the-provider)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
 
-- `Service.CheckRules` refuses turning `RequireSecondFactor` on, or clearing `OIDCMultiFactor` while it is on, for want of the provider's claim only while single sign-on is configured and on now (`Config.OIDC` resolves a provider); with your provider func answering none, the save passes ([Multi-factor evidence](identity.md#multi-factor-evidence)).
+- (Gone again, see [the section above](#the-app-asks-for-no-second-factor-of-people-who-come-through-single-sign-on).) `Service.CheckRules` refuses turning `RequireSecondFactor` on, or clearing `OIDCMultiFactor` while it is on, for want of the provider's claim only while single sign-on is configured and on now (`Config.OIDC` resolves a provider); with your provider func answering none, the save passes ([Multi-factor evidence](identity.md#the-providers-second-factor)).
 
 ### 6. Expect one credential per request on every auth route, and the transport decided first
 
@@ -927,7 +936,9 @@ Every unsafe auth route and every non-GET `gate.Session` and `gate.Scoped` row n
 
 ### 8. Name your provider's multi-factor evidence
 
-Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors only on the provider's own evidence of it. Set `Rules.OIDCMultiFactor` to the claim, `amr` or `acr`, and the values your provider gives a multi-factor sign-in ([Multi-factor evidence](identity.md#multi-factor-evidence) lists what Authelia, authentik, Keycloak and Google send). Every single sign-on sign-in, link, invite acceptance, step-up and pending link without that evidence, an owner's included, is refused with 403 `auth_second_factor_required`, reason `oidc_assurance`, writing nothing; the callback lands with `auth_error=auth_second_factor_required`. With the rule off, nothing changes.
+**This is gone again:** see [the section above](#the-app-asks-for-no-second-factor-of-people-who-come-through-single-sign-on). What follows is how it was in between.
+
+Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors only on the provider's own evidence of it. Set `Rules.OIDCMultiFactor` to the claim, `amr` or `acr`, and the values your provider gives a multi-factor sign-in ([Multi-factor evidence](identity.md#the-providers-second-factor) lists what Authelia, authentik, Keycloak and Google send). Every single sign-on sign-in, link, invite acceptance, step-up and pending link without that evidence, an owner's included, is refused with 403 `auth_second_factor_required`, reason `oidc_assurance`, writing nothing; the callback lands with `auth_error=auth_second_factor_required`. With the rule off, nothing changes.
 
 - Until the claim is set, an app with the rule on and single sign-on wired starts, its local sign-in works, and every single sign-on operation answers `auth_oidc_unavailable` with reason `oidc_multi_factor_unset` (`account.ErrOIDCMultiFactorUnset`, matching `ErrOIDCUnavailable`); `State` offers no provider, and `SSOReadiness` reports it as its `Refusal`. Show that condition on your settings screen, naming the setting.
 - `Service.CheckRules` refuses a save that turns the rule on, or clears the claim while it is on, with single sign-on configured and on now and no claim, a `*RulesError` for `OIDCMultiFactor` ([v1.0.0-dev.30 step 5](#5-keep-the-base-role-unprivileged-under-syncrole)). `Rules.Validate` refuses a claim other than `amr` or `acr`, a `Claim` without `AllowedValues` and `AllowedValues` without a `Claim`.
