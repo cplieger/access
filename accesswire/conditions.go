@@ -35,7 +35,7 @@ func ConditionCodes() health.Codes {
 		},
 		{
 			Name: conditionDenied, Level: health.LevelWarning,
-			Meaning: "The login service does not let this app ask whether people are still there, so they sign in through it again every day.",
+			Meaning: "The login service does not let this app ask whether people are still there, so they sign in through it again once a week.",
 		},
 	}
 }
