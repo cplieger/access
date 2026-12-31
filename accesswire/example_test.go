@@ -63,13 +63,12 @@ func exampleAccounts() (*account.Service, func()) {
 	store := accesstest.Direct(accesstest.NewMemStore())
 	authn := must(access.New(store, access.Config{Cookie: access.CookieConfig{Name: "example_session"}}))
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter := must(ratelimit.New(ctx, lcfg))
 	svc := must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn,
 		Rights: []account.Right{{Name: "notify", Label: "Send a notice", Allows: "Send a notice to everybody."}},
 		Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rules: func() account.Rules { return account.Rules{} }, FailureKey: []byte("example-failure-key-of-32-bytes!"),
+		Rules: func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil }, FailureKey: []byte("example-failure-key-of-32-bytes!"),
 	}))
 	return svc, func() {
 		_ = svc.Shutdown(ctx)

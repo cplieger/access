@@ -37,7 +37,7 @@ func TestRoutesAreDescribed(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	r := wiregen.Registry{Table: table, OpenAPI: wiregen.OpenAPIInfo{Title: "An app"}}
+	r := wiregen.Registry{Table: table, Enums: []wiregen.EnumRef{wiregen.StringEnum[accesswire.LogOrder]()}, OpenAPI: wiregen.OpenAPIInfo{Title: "An app"}}
 	err = r.Generate(t.Context(), wiregen.WithTSDir(filepath.Join(dir, "wire")), wiregen.WithOpenAPIFiles(filepath.Join(dir, "openapi.json")),
 		wiregen.WithReferenceFiles(filepath.Join(dir, "reference.html"), filepath.Join(dir, "reference.md")))
 	if err != nil {

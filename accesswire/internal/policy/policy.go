@@ -14,6 +14,7 @@ import (
 const (
 	SchemeSession = "session"
 	SchemeKey     = "key"
+	SchemeSetup   = "setup"
 )
 
 // fullSignInActions are the person-only actions that need a recent full
@@ -35,6 +36,9 @@ type Row struct {
 	// or name none.
 	Sessions, Keys bool
 }
+
+// IsSetup reports whether a names the setup code, which a row takes alone.
+func IsSetup(a httpwire.Access) bool { return slices.Contains(a.Schemes, SchemeSetup) }
 
 // RowOf is how a Guard decides a row with Access a, false for a Public
 // row, which reads no credential. The gate class follows the kinds the

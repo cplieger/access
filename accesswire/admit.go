@@ -16,7 +16,7 @@ import (
 )
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
-// credential read; else access's gate, whose class follows the kinds the row
+// credential read; the setup code alone on a [SetupAccess] row; else access's gate, whose class follows the kinds the row
 // takes, then auth_key_required for a session the row does not take, and the recent sign-in the row's RecentAuth asks
 // of all but a key. It admits session:<ID> and key:<ID> and refuses any other
 // principal (access.Config.Bypass's included) with the gate's code or else
@@ -28,6 +28,9 @@ import (
 // when the user's or the key's rights change, with the cause Hold gives. Past
 // access.Config.MaxHolds it is held_limit.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
+	if policy.IsSetup(a) {
+		return g.admitSetup(r, holds)
+	}
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")

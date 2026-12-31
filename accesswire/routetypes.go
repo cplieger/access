@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/httpwire"
 )
 
 // The types below describe the paths, queries and headers of access's routes
@@ -36,6 +37,16 @@ type eventKind string
 
 func (eventKind) Bytes() (lo, hi int) { return 1, 128 }
 
+// LogOrder is an order of the security log: "-seq", the newest first, or "seq".
+// An app registers it with wiregen.StringEnum, so that its document names both.
+type LogOrder string
+
+// Bytes is how long an order is.
+func (LogOrder) Bytes() (lo, hi int) { return 3, 4 }
+
+// Values are both orders.
+func (LogOrder) Values() []string { return httpwire.Orders("-seq") }
+
 type eventKinds []eventKind
 
 func (eventKinds) Count() (lo, hi int) { return 0, 128 }
@@ -62,31 +73,38 @@ type (
 		Code  providerText `json:"code,omitempty"`
 		Error providerText `json:"error,omitempty"`
 	}
-	usersQuery struct {
-		Key accesshttp.Number `json:"key,omitempty"`
-	}
 	readinessQuery struct {
 		Mode account.SSOModeName `json:"mode"`
 	}
+	activityQuery struct {
+		Kind    eventKinds        `json:"kind,omitempty"`
+		Sort    LogOrder          `json:"sort,omitempty"`
+		SeqFrom accesshttp.Number `json:"seq_from,omitempty"`
+		SeqTo   accesshttp.Number `json:"seq_to,omitempty"`
+		Limit   pageLimit         `json:"limit,omitempty"`
+	}
 	securityLogQuery struct {
-		Kinds       eventKinds        `json:"kinds,omitempty"`
-		User        accesshttp.Number `json:"user,omitempty"`
-		Actor       accesshttp.Number `json:"actor,omitempty"`
-		ActorKey    accesshttp.Number `json:"actor_key,omitempty"`
-		After       accesshttp.Number `json:"after,omitempty"`
-		Before      accesshttp.Number `json:"before,omitempty"`
-		Limit       pageLimit         `json:"limit,omitempty"`
-		OldestFirst bool              `json:"oldest_first,omitempty"`
+		Kind     eventKinds        `json:"kind,omitempty"`
+		Sort     LogOrder          `json:"sort,omitempty"`
+		User     accesshttp.Number `json:"user,omitempty"`
+		Actor    accesshttp.Number `json:"actor,omitempty"`
+		ActorKey accesshttp.Number `json:"actor_key,omitempty"`
+		SeqFrom  accesshttp.Number `json:"seq_from,omitempty"`
+		SeqTo    accesshttp.Number `json:"seq_to,omitempty"`
+		Limit    pageLimit         `json:"limit,omitempty"`
 	}
 )
 
 // queries is the description of each query accesshttp declares.
 var queries = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[accesshttp.OIDCCallbackQuery]():     reflect.TypeFor[callbackQuery](),
-	reflect.TypeFor[accesshttp.AdminUsersQuery]():       reflect.TypeFor[usersQuery](),
 	reflect.TypeFor[accesshttp.SSOReadinessQuery]():     reflect.TypeFor[readinessQuery](),
 	reflect.TypeFor[accesshttp.AdminSecurityLogQuery](): reflect.TypeFor[securityLogQuery](),
+	reflect.TypeFor[accesshttp.ActivityQuery]():         reflect.TypeFor[activityQuery](),
 }
+
+// signalNames is the standard that names the members of the signals.
+const signalNames = "WebAuthn Level 3, section 5.1.10"
 
 // PasskeySignals is what the browser's Signal API is told about a person's
 // passkeys (WebAuthn L3 §5.1.10). It describes accesshttp.Signals, which
@@ -96,6 +114,10 @@ type PasskeySignals struct {
 	AllAcceptedCredentials PasskeySignalAccepted `json:"allAcceptedCredentials"`
 }
 
+// ForeignNames names the standard whose names the members have, for the
+// generator of an app, which refuses every other name that is not ours.
+func (PasskeySignals) ForeignNames() string { return signalNames }
+
 // PasskeySignalUser are the names a passkey shows.
 type PasskeySignalUser struct {
 	RPID        string `json:"rpId"`
@@ -104,12 +126,18 @@ type PasskeySignalUser struct {
 	DisplayName string `json:"displayName"`
 }
 
+// ForeignNames is as [PasskeySignals.ForeignNames].
+func (PasskeySignalUser) ForeignNames() string { return signalNames }
+
 // PasskeySignalAccepted are the passkeys the app still takes.
 type PasskeySignalAccepted struct {
 	RPID                     string   `json:"rpId"`
 	UserID                   string   `json:"userId"`
 	AllAcceptedCredentialIDs []string `json:"allAcceptedCredentialIds"`
 }
+
+// ForeignNames is as [PasskeySignals.ForeignNames].
+func (PasskeySignalAccepted) ForeignNames() string { return signalNames }
 
 // responses is the description of each answer whose Go type says nothing of
 // its members.

@@ -6,7 +6,7 @@ There is no stable release yet. The API can change between `-dev` releases.
 
 access/accesswire guards a Go app's [httpwire](https://github.com/cplieger/go/tree/dev/httpwire) API table with access. A `Public` row runs anonymously and reads no credential. Every other row admits the sessions and API keys that access's gate admits for it, and refuses any other principal, a custom verifier's or access's development bypass. A write's origin is checked by httpserver's gate, which checks each write carrying a cookie its credential names list, the session cookie among them, and every write when they set `EveryWrite`. So an API key write gets no origin check unless they set it ([Cross-origin writes](https://github.com/cplieger/access/blob/dev/docs/accesswire.md#cross-origin-writes)).
 
-It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/dev/core/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
+It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/dev/core/errcode), and on their own dependencies as `go.mod` lists them. Its package `signin` also uses `access/accessdb`, [sqlitestore](https://github.com/cplieger/go/tree/dev/sqlitestore) and [storewire](https://github.com/cplieger/go/tree/dev/storewire), which only an app that imports it compiles. It is licensed under Apache-2.0.
 
 ## Why use it
 
@@ -17,6 +17,7 @@ access/accesswire is built for an app that declares its API in httpwire and keep
 - Each admitted request names its principal: `session:<id>` or `key:<id>`.
 - A person-only action asks for a recent sign-in, and four actions ask for a recent full sign-in.
 - The guard records the refusals of `Admit` and `Person`, and each 403 after admission that httpwire hands its `Refused`, through `Config.Audit` the way access's gate records its own.
+- `signin` is a settings page for the app's address and for how long somebody stays signed in ([The settings of the sign-in](https://github.com/cplieger/access/blob/dev/docs/signin-settings.md)).
 - `accesswiretest` gives an app's tests a guard over fixture accounts and the code each credential gets on each row.
 
 Consider `access/gate` alone if your app routes its API without httpwire.
@@ -59,6 +60,7 @@ httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, rights), accesswiret
 ## API
 
 - `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, `MayRead` and `PersonOf` say what a page that stays open may hear of, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `SetupAccess` and `SetupScheme` make a row that runs in the first setup, for the setup code alone.
 - `Guard.Routes` answers access's own routes as an adapter of your table, and `RouteSpecs` the catalog entries of their codes ([access's own routes](../docs/accesswire.md#accesss-own-routes)).
 - `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
 - `accesswiretest` holds `Guard`, `Credentials` and `Expect`.

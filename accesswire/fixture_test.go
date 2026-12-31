@@ -161,7 +161,6 @@ func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authen
 		t.Fatal(err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +171,7 @@ func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authen
 	}
 	cfg := account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: rules, Logger: logger, Rights: fixtureRights, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
+		Rules: func(context.Context, account.Tx) (account.Rules, error) { return rules(), nil }, Logger: logger, Rights: fixtureRights, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
 	}
 	if edit != nil {
 		edit(&cfg)
@@ -358,6 +357,7 @@ var rows = []row{
 	{"security.get", "/security", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}},
 	{"roles.get", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: rightAdmin}},
 	{"reports.get", "/reports", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, Scope: rightAdmin}},
+	{"address.get", "/address", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn, Scope: access.RightOwner}},
 	{"feed.get", "/feed", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly}},
 	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: httpwire.RecentStepUp}},
 	{"feed.cookie", "/feed/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly}},
