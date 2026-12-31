@@ -18,10 +18,6 @@ Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `acce
 
 Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except three that access's own routes can answer after a write: `auth_invalid_credentials`, since access counts a wrong password at a sign-in, `auth_forbidden` and `auth_session_expired`.
 
-## Where a request comes from
-
-`accesswire.ClientAddr(r, trusted...)` is the resolver for `access.Config.ClientAddr` when your app stands behind a proxy. `trusted` is the addresses and networks of the proxies your app trusts, read anew for each request. [Authenticator configuration](configuration.md#authenticator-configuration) says what a proxy has to write.
-
 ## Cross-origin writes
 
 The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port. Build their `GateConfig.CredentialNames` from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, and merge in your own names. For a table holding `accesswire.SchemeSession`, that names the session cookie.
