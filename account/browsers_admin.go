@@ -41,7 +41,7 @@ func (s *Service) UserBrowsers(ctx context.Context, p access.Principal, userID i
 			continue
 		}
 		gone = append(gone, ListedBrowser{
-			Browser:  access.Browser{ID: on.BrowserID, UserID: userID, UserAgent: on.UserAgent, LastIP: on.LastIP, FirstUsed: on.CreatedAt, LastUsed: on.LastActivity},
+			ID: on.BrowserID, UserID: userID, UserAgent: on.UserAgent, LastIP: on.LastIP, FirstUsed: on.CreatedAt, LastUsed: on.LastActivity,
 			SignedIn: true,
 		})
 	}

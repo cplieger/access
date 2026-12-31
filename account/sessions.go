@@ -118,12 +118,12 @@ func (s *Service) endOthers(ctx context.Context, p access.Principal, forget bool
 		return authErr
 	}
 	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
-		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
-			return err
+		if inErr := s.endOtherSessionsIn(ctx, tx, j, p); inErr != nil {
+			return inErr
 		}
 		if forget {
-			if err := s.forgetOthersIn(ctx, tx, j, p); err != nil {
-				return err
+			if inErr := s.forgetOthersIn(ctx, tx, j, p); inErr != nil {
+				return inErr
 			}
 		}
 		return endOwnGrantsIn(ctx, tx, p.User.ID)
