@@ -398,24 +398,53 @@ func TestANewKey(t *testing.T) {
 	}
 }
 
-// TestLogSetup says how the first person gets in, and nothing once somebody has.
+// TestLogSetup says how the first person gets in, and nothing once somebody has. People
+// who came with a backup are nobody yet, and whoever was one of them is told so.
 func TestLogSetup(t *testing.T) {
 	t.Parallel()
-	h := newHost(t)
-	say := func() {
-		accessadmin.LogSetup(t.Context(), slog.New(slog.NewTextHandler(h.logs, nil)), h.accounts, "docker exec notes /notes", "https://notes.example.org")
-	}
-	say()
-	for _, want := range []string{"msg=access.setup.open", "address=https://notes.example.org", `command="docker exec notes /notes admin setup-token"`} {
-		if !h.logs.contains(want) {
-			t.Errorf("the log of a new app does not have %q", want)
-		}
-	}
-	h = newHost(t)
-	h.user(t, "alice@home", true)
-	say()
-	if h.logs.contains("access.setup.open") {
-		t.Error("the log of an app with an owner has the line")
+	const open, back = "msg=access.setup.open", "a backup is back"
+	for name, tc := range map[string]struct {
+		with      func(t *testing.T, h *host)
+		want, not []string
+		shut      bool // the accounts are not open
+	}{
+		"a_new_app": {
+			want: []string{open, "address=https://notes.example.org", `command="docker exec notes /notes admin setup-token"`, "nobody has an account yet"},
+			not:  []string{back},
+		},
+		"a_backup_is_back": {
+			with: func(t *testing.T, h *host) {
+				if err := h.store.CreateUser(t.Context(), &access.User{Username: "alice@home", CreatedAt: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{open, back}, not: []string{"nobody has an account yet"},
+		},
+		"somebody_is_there": {with: func(t *testing.T, h *host) { h.user(t, "alice@home", true) }, not: []string{open}},
+		"not_open":          {shut: true, not: []string{open}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHost(t)
+			accounts := h.accounts
+			if tc.with != nil {
+				tc.with(t, h)
+			}
+			if tc.shut {
+				accounts = nil
+			}
+			accessadmin.LogSetup(t.Context(), slog.New(slog.NewTextHandler(h.logs, nil)), accounts, "docker exec notes /notes", "https://notes.example.org")
+			for _, want := range tc.want {
+				if !h.logs.contains(want) {
+					t.Errorf("the log does not have %q", want)
+				}
+			}
+			for _, not := range tc.not {
+				if h.logs.contains(not) {
+					t.Errorf("the log has %q", not)
+				}
+			}
+		})
 	}
 }
 
