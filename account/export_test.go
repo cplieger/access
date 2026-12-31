@@ -45,6 +45,13 @@ func WaitForLinks(s *Service) {
 	}
 }
 
+// GuestNames is how many names new browsers are signing in with.
+func GuestNames(s *Service) int {
+	s.guests.mu.Lock()
+	defer s.guests.mu.Unlock()
+	return len(s.guests.at)
+}
+
 // Hashing is the hasher boundary WrapHasher wraps.
 type Hashing = hashing
 
