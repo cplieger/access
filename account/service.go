@@ -166,6 +166,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		totp:          cfg.TOTP,
 		firstOwner:    cfg.FirstOwner,
 	}
+	if s.totp.Away {
+		s.totp.Sealer = access.NewEphemeralSealer() // it opens none of the records
+	}
 	if hooks.wrapHasher != nil {
 		s.hashes.h = hooks.wrapHasher(s.hashes.h)
 	}
@@ -545,6 +548,9 @@ func (s *Service) checkWiring(r Rules) error {
 // not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
 // it, so a record reads as absent while it is false.
 func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP }
+
+// totpNew reports whether somebody can set up an authenticator app under r.
+func (s *Service) totpNew(r opRules) bool { return s.totpOn(r) && !s.totp.Away }
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

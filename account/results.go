@@ -103,7 +103,8 @@ type State struct {
 	SetupTokenRequired bool
 	// Secure is the request's Client.Secure.
 	Secure bool
-	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.
+	// TOTP is whether somebody can set up an authenticator app: wired, its key not
+	// Away, and Rules.DisableTOTP off.
 	TOTP bool
 }
 

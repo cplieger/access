@@ -42,7 +42,7 @@ const (
 	// CauseOff: the Rules turn it off (Rules.DisableTOTP).
 	CauseOff ReadyCause = "off"
 	// CauseUnresolved: wired, but its engine resolves no relying party or
-	// provider now.
+	// provider now, or the key of the authenticator apps is Away.
 	CauseUnresolved ReadyCause = "unresolved"
 )
 
@@ -116,6 +116,8 @@ func (s *Service) methodStates(r opRules) []MethodReady {
 		causes[1] = CauseUnwired
 	case r.DisableTOTP:
 		causes[1] = CauseOff
+	case s.totp.Away:
+		causes[1] = CauseUnresolved
 	}
 	switch {
 	case !wiring.PasskeysWired(r.Passkeys):
