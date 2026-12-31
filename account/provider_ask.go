@@ -301,7 +301,7 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	case out.outcome == wiring.OIDCNoAnswer:
 		s.askWarn.On(s.logger()).Warn("access.oidc.question_unanswered", "user_id", userID, "status", out.status, "code", out.code, "detail", "the person stays signed in; it is asked again in five minutes, for a week")
 	case out.outcome == wiring.OIDCNotSetUp:
-		s.askWarn.On(s.logger()).Warn("access.oidc.question_not_allowed", "status", out.status, "code", out.code, "detail", "people sign in through the provider every day; allow the app's entry there the grant refresh_token and the scope offline_access")
+		s.askWarn.On(s.logger()).Warn("access.oidc.question_not_allowed", "status", out.status, "code", out.code, "detail", "people sign in through the provider once a week; allow the app's entry there the grant refresh_token and the scope offline_access")
 	}
 }
 
@@ -331,7 +331,7 @@ func (s *Service) ProviderSilence(ctx context.Context, old time.Duration) (Provi
 			return ProviderSilence{}, err
 		}
 		out := ProviderSilence{Denied: s.asks.deniedSince()}
-		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-dayUnasked), s.now().Add(-old))
+		out.People, out.Since, err = tx.SilentProviderChecks(ctx, s.now().Add(-lately), s.now().Add(-old))
 		return out, err
 	})
 }
