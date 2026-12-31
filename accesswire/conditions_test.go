@@ -36,6 +36,7 @@ func TestConditions(t *testing.T) {
 	f := newFixture(t, setup{rules: func() account.Rules { return account.Rules{OIDC: oidc.Method(provider)} }})
 	codes := func(want ...string) {
 		t.Helper()
+		want = append(want, "second_factor_off") // the fixture asks for none
 		got, err := accesswire.Conditions(t.Context(), f.accounts)
 		if err != nil || len(got) != len(want) {
 			t.Fatalf("Conditions = %+v, %v; want %q", got, err, want)
@@ -93,7 +94,7 @@ func TestConditions(t *testing.T) {
 func signInThrough(t *testing.T, svc *account.Service, idp *accesstest.IdP) {
 	t.Helper()
 	ctx := context.Background()
-	client := account.Client{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true, Secure: true}
+	client := account.Client{Peer: netip.MustParseAddr("192.168.1.20"), Direct: true, Secure: true}
 	rec := httptest.NewRecorder()
 	authURL, err := svc.OIDCStart(client, rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "https://app.example/start", http.NoBody), "/")
 	if err != nil {
@@ -116,5 +117,41 @@ func signInThrough(t *testing.T, svc *account.Service, idp *accesstest.IdP) {
 	q := loc.Query()
 	if _, _, err := svc.OIDCFinish(ctx, client, access.Principal{}, httptest.NewRecorder(), back, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code")}); err != nil {
 		t.Fatalf("OIDCFinish = %v", err)
+	}
+}
+
+// Rule 1.4 of the security standard: a sign-in from the internet while nobody has to have a
+// second factor is a problem that names the person.
+func TestConditionsOfASecondFactorThatIsOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, setup{})
+	u := &access.User{Username: "alice@home", Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	if err := f.store.CreateUser(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	off := account.FactorOff{Since: first.Add(-time.Hour), First: first, Last: first.Add(48 * time.Hour), UserID: u.ID}
+	if err := f.store.SetFactorOff(t.Context(), off); err != nil {
+		t.Fatal(err)
+	}
+	got, err := accesswire.Conditions(t.Context(), f.accounts)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Conditions = %+v, %v; want two", got, err)
+	}
+	for i := range got {
+		if err := accesswire.ConditionCodes().Check(got[i]); err != nil {
+			t.Error(err)
+		}
+	}
+	who, _ := got[1].Facts.Text("person")
+	last, _ := got[1].Facts.Instant("last_at")
+	if got[0].Code != "second_factor_off" || !got[0].Since.Equal(off.Since) || got[1].Code != "second_factor_off_outside" || !got[1].Since.Equal(first) || who != "alice@home" || !last.Equal(off.Last) {
+		t.Errorf("Conditions = %+v, want the warning and the problem that names alice", got)
+	}
+	if err := f.store.SetFactorOff(t.Context(), account.FactorOff{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accesswire.Conditions(t.Context(), f.accounts); err != nil || len(got) != 0 {
+		t.Errorf("Conditions with the factor on = %+v, %v; want none", got, err)
 	}
 }

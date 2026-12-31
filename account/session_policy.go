@@ -156,6 +156,11 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal) (policyA
 		}
 		j.unlogged = sessionsExpired(expired, s.now())
 	}
+	if !set || prev.RequireSecondFactor != out.policy.RequireSecondFactor {
+		if err := s.factorSwitchedIn(ctx, tx, out.policy.RequireSecondFactor); err != nil {
+			return policyApply{}, err
+		}
+	}
 	return out, tx.SetSessionPolicy(ctx, out.policy)
 }
 

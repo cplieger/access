@@ -66,6 +66,7 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 	}))
 	check(t, d.SetSSOMode(ctx, account.SSOForLinked))
 	check(t, d.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: time.Hour}, RequireSecondFactor: true}))
+	check(t, d.SetFactorOff(ctx, account.FactorOff{Since: time.Now(), First: time.Now(), Last: time.Now(), UserID: 1}))
 	return u
 }
 

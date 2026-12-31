@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Every admin hears that the second factor is off
+
+Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has signed in from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
+
+1. **Give both codes a sentence** in your words file, or take the shared ones of `@cplieger/ui`.
+2. **Take out a warning of your own** about it, or it stands there twice.
+3. **A store of your own** gains `FactorOff` and `SetFactorOff` ([the contract](storage.md#the-contract-rules), rule 32). `accessdb` has four more columns, so the accounts start empty with this version.
+
 ## A wrong password is a 403, and 401 means sign in again
 
 A 401 now says one thing alone: the session or the API key of this request is missing or has ended. The shared client of an app may open its sign-in page at every 401, and no longer does so while somebody confirms a change with a mistyped code.
