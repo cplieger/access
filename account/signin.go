@@ -190,7 +190,7 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 }
 
 // appMethods is next's methods under the app's switches, one per method:
-// totp by totpOn, passkey by passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
+// totp by totpOn, and to enrol by totpNew, passkey by passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
 // usable passkey held; as an owner's set credential never, which would take
 // the break-glass path), and recovery_code when held and the enrolment it
 // leads to is not empty. Under the rule a set password must still enrol, so
@@ -204,7 +204,7 @@ func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.
 	rpID := r.rpID()
 	passkeys := offered && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
-	if s.totpOn(r) {
+	if s.totpNew(r) {
 		enrol = append(enrol, access.MethodTOTP)
 	}
 	if passkeys {

@@ -173,13 +173,20 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, and tell the owner its path. Give `Config.TOTP` and `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer` for that time. Never leave one of the two out. Without `Config.TOTP` a password alone would let people in, and without `LastingKeys` the API keys of people whom the login service has let go would work again.
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer`:
+
+```go
+TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
+```
+
+Never leave one of the two out. Without `Config.TOTP` a password alone would let people in, and without `LastingKeys` the API keys of people whom the login service has let go would work again.
 
 **Until the key is back:**
 
 - Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
-- Whoever has an authenticator app signs in with a passkey, or with the password and their recovery code. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
-- A sign-in with the recovery code ends with a new authenticator app or a passkey, and gives the old app up for good. A new app that somebody sets up in this time works until the next start only, and after it they need their new recovery code. So wait if the file may come back, or set up a passkey in that step.
+- Whoever has an authenticator app signs in with a passkey. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
+- Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can take the app's place, and that gives the old app up for good. Wait if the file may come back.
+- An owner who has no passkey needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
 - `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 

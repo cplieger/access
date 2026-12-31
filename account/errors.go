@@ -134,7 +134,8 @@ var (
 	// ErrSecondFactorUnavailable is a TOTP record no Sealer key opens; it
 	// counts as no wrong code.
 	ErrSecondFactorUnavailable = errors.New("account: the second factor cannot be opened")
-	// ErrTOTPDisabled is a TOTP operation under Rules.DisableTOTP.
+	// ErrTOTPDisabled is a TOTP operation under Rules.DisableTOTP, or a new
+	// authenticator app while the key of TOTPConfig is Away.
 	ErrTOTPDisabled = errors.New("account: authenticator apps are turned off")
 	// ErrRegistrationClosed is a registration while Rules.Registration is
 	// off, or before owner setup.
