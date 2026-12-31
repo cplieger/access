@@ -86,6 +86,10 @@ access writes the lines about sign-ins, changes of accounts and refusals itself 
 
 The [security standard](app-security-standard.md) changed in two rules.
 
+## An API key may let a machine in
+
+The [security standard](app-security-standard.md) changed in two rules.
+
 1. **Machines (rule 3.13).** A join token may come from an owner's API key with a right of its own for it. Nobody has that right until a person ticks it.
 2. **The admin socket (rule 9.1)** lies at `admin/admin.sock` below your data folder, `/data/admin/admin.sock` in most containers. Change the path where your app listens and where its commands ask.
 
