@@ -180,7 +180,7 @@ The lasting keys of the login service are not in the hook. access seals one agai
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb.Sealed(ctx, tx)` counts what only the key opens: the secrets of the authenticator apps and the lasting keys of the login service. While it is not zero, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/main/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
 
 ```go
 TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
@@ -198,7 +198,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a week, since access lets a lasting key go that does not open.
 - `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
-**When the owner gives the old key up,** make a new one and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
+**When the owner gives the old key up,** make a new one, tell the store with `Set.NewKey`, and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
 **When the old file turns up later,** keep it. A version of `core/sealed` that has `KeyFile.TakeBack` takes its key in beside the new one. The command of [Changing the key](#changing-the-key) then seals what the hooks hold under the new key, and every authenticator app that nobody has replaced works again.
 
