@@ -108,5 +108,5 @@ var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
 // outside reports whether ip is an address of the internet.
 func outside(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return ip.IsValid() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !sharedAddresses.Contains(ip)
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !sharedAddresses.Contains(ip)
 }
