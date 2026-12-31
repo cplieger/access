@@ -12,7 +12,8 @@ import (
 // refusals ahead of admission read none, and presented adds them after.
 func (h *Handler) client(r *http.Request) account.Client {
 	ca := h.acct.Authenticator().ClientAddr(r)
-	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), UserAgent: r.UserAgent(), ClientAddr: ca, TrustedDevice: r.Header.Get(TrustedDeviceHeader) == wireTrue}
+	sent, _ := access.ParseOrigin(r.Header.Get("Origin"))
+	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), OriginHeader: sent, UserAgent: r.UserAgent(), ClientAddr: ca, TrustedDevice: r.Header.Get(TrustedDeviceHeader) == wireTrue}
 }
 
 // pageOrigin is the origin of the page r came from, as its browser sends
