@@ -119,7 +119,7 @@ A session ends once nobody has used it for its time ([A trusted device](configur
 - It answers a refusal when the session has ended, and it never brings one back. `ErrorFor` maps it as it maps `Authenticate`'s. A step-up or a new password gives the session a new token and ends its held requests, so go on with the principal of the request that comes next.
 - It confirms nobody. An action that needs a recent sign-in asks again after it.
 - It does nothing for an API key.
-- A use that needs no person, such as a timer on an open page, keeps a session alive on a device its owner has left. Report what a person does or has asked for, and stop when that ends.
+- Report what is going on for a person: a page that is open in front of them, a film that plays, a task or an agent they started that still runs. Stop when it ends or the page goes into the background: a timer that never stops keeps a session alive on a device its owner has left.
 
 ## Held requests
 
