@@ -297,26 +297,6 @@ func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.St
 	return st, err
 }
 
-// addressIn is the stored address with the names that are none left out: account
-// refuses all rules that have one of them, and then nobody could sign in.
-func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Address], error) {
-	st, err := s.address.Get(ctx, q)
-	st.Value = st.Value.usable()
-	return st, err
-}
-
-// factorsIn is what is stored of the factors. What this version cannot read
-// counts as on, the stricter side of both, and the page names the field.
-func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Factors], error) {
-	st, err := s.factors.Get(ctx, q)
-	lost := func(field string) bool {
-		return slices.ContainsFunc(st.Invalid, func(f errcode.Field) bool { return f.Path == field || f.Path == "body" })
-	}
-	st.Value.SecondFactor = st.Value.SecondFactor || lost("second_factor")
-	st.Value.OwnerPasswordsOnly = st.Value.OwnerPasswordsOnly || lost("owner_passwords_only")
-	return st, err
-}
-
 // rulesOf is the app's rules with what follows from v and w.
 func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 	r := s.cfg.Rules
