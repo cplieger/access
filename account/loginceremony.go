@@ -126,14 +126,14 @@ func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.retireLocked(now)
-	var sealed, oldest *loginKey
+	var by, oldest *loginKey
 	held := 0
 	for _, k := range l.keys {
 		if k == nil {
 			continue
 		}
 		if k.id == use.key {
-			sealed = k
+			by = k
 		}
 		if n := k.byUser[user]; n > 0 {
 			held += n
@@ -142,16 +142,16 @@ func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 			}
 		}
 	}
-	if sealed == nil {
+	if by == nil {
 		return errLoginUnsealed
 	}
-	if _, used := sealed.used[use.digest]; used {
+	if _, used := by.used[use.digest]; used {
 		return errLoginSpent
 	}
 	if held >= maxSpentPerUser {
 		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: oldest.retires().Sub(now)}
 	}
-	sealed.used[use.digest] = struct{}{}
-	sealed.byUser[user]++
+	by.used[use.digest] = struct{}{}
+	by.byUser[user]++
 	return nil
 }

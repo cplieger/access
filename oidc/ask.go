@@ -209,7 +209,7 @@ func (p *Provider) ask(ctx context.Context, value string, needed []string, keep 
 	if next != k.Token || !current { // sealed again too, before the app lets its key before go
 		k.Token = next
 		left, _ := tok.Extra("refresh_token_expires_in").(float64)
-		if sealed := p.sealKey(&k, time.Duration(left)*time.Second); sealed.Sealed == "" || keep(sealed) != nil {
+		if fresh := p.sealKey(&k, time.Duration(left)*time.Second); fresh.Sealed == "" || keep(fresh) != nil {
 			return out
 		}
 	}

@@ -84,18 +84,15 @@ func renderings(v any) map[string]string {
 // of a row's type graph that can carry text and is not a masked type.
 func inventoryAllow(t *testing.T) printcheck.Allow {
 	t.Helper()
-	m := reflect.TypeFor[access.Hash]().Field(1).Type
-	if m.String() != "*access.masked" {
-		t.Fatalf("access.Hash's second field is %s, want *access.masked", m)
-	}
 	return printcheck.Allow{
-		Masked: []reflect.Type{reflect.TypeFor[masked.Secret](), reflect.TypeFor[access.Hash](), m.Elem()},
+		Masked: []reflect.Type{reflect.TypeFor[masked.Secret](), reflect.TypeFor[access.Hash]()},
 		// Each has its own printing test or holds no secret: the caller's
 		// transport and logger, times and addresses, the Authenticator and
-		// Limiter (whose Sealer is a row of its own), and a pending
+		// Limiter (whose Sealer is a row of its own), a Sealer,
+		// which go/core tests, and a pending
 		// ceremony's public challenge state.
 		Types: []string{
-			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
+			"time.Time", "netip.Addr", "http.Client", "slog.Logger", "sealed.Sealer",
 			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
 		},
 		Fields: []string{

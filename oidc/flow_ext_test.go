@@ -1078,11 +1078,11 @@ func flowConfig(t *testing.T) {
 			}
 		}
 	})
-	t.Run("seal_too_large", func(t *testing.T) {
+	t.Run("client_id_too_long", func(t *testing.T) {
 		t.Parallel()
 		big := accesstest.NewIdP(t, accesstest.IdPOptions{ClientID: strings.Repeat("c", 3<<10)})
-		if _, err := oidc.NewProvider(t.Context(), configFor(big)); !errors.Is(err, oidc.ErrConfigInvalid) || !errors.Is(err, sealed.ErrTooLarge) {
-			t.Errorf("NewProvider = %v, want ErrConfigInvalid wrapping sealed.ErrTooLarge", err)
+		if _, err := oidc.NewProvider(t.Context(), configFor(big)); !errors.Is(err, oidc.ErrConfigInvalid) {
+			t.Errorf("NewProvider = %v, want ErrConfigInvalid for a cookie past what a browser keeps", err)
 		}
 	})
 	t.Run("bounds_round_trip", func(t *testing.T) {

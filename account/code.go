@@ -189,7 +189,7 @@ func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, uncon
 // missing), refuses a step at or below its LastStep (RFC 6238 §5.2's one
 // acceptance), so of two parallel matches of one step only one commits
 // (Gitea GHSA-gx3v-q759-g323), then writes the step with the secret sealed
-// under the first key and runs resetFailures on the check's record,
+// under the current key and runs resetFailures on the check's record,
 // returning its answer.
 func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMatch) (reenabled bool, err error) {
 	rec, found, err := tx.TOTPByUserID(ctx, ch.userID)
@@ -225,7 +225,7 @@ func totpPurpose(userID int64) sealed.Purpose {
 // built from a key nobody has set; nil is one.
 func keyless(s *sealed.Sealer) bool { return s.KeyIDs().Current == "" }
 
-// sealTOTP seals secret at rest for userID under the sealer's first key.
+// sealTOTP seals secret at rest for userID under the sealer's current key.
 func (s *Service) sealTOTP(userID int64, secret []byte) (string, error) {
 	return s.totp.Sealer.SealAtRest(totpPurpose(userID), secret)
 }

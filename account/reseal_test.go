@@ -171,8 +171,8 @@ func TestResealKeepsASpentStep(t *testing.T) {
 			}
 		})
 	})
-	if n, err := account.ResealHook(fs).Reseal(context.WithValue(t.Context(), walk{}, true), sealed.ResealInput{Sealer: keys.Sealer()}); err != nil || n != 1 {
-		t.Fatalf("Reseal = %d, %v", n, err)
+	if n, err := account.ResealHook(fs).Reseal(context.WithValue(t.Context(), walk{}, true), sealed.ResealInput{Sealer: keys.Sealer()}); err != nil || n != 0 {
+		t.Fatalf("Reseal = %d, %v; want nothing left to do, since the sign-in has sealed it", n, err)
 	}
 	if rec, _ := totpRecord(t, f.mem, u.ID); spent == 0 || rec.LastStep != spent {
 		t.Errorf("the step after the walk is %d, want the sign-in's %d: a used code would match again", rec.LastStep, spent)
