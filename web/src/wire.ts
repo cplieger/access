@@ -997,7 +997,10 @@ export interface MeResponse {
   readonly user: AccountView;
   readonly methods: MethodsView;
   readonly can_link_oidc: boolean;
-  /** The SSO mode keeps this user's local methods dormant: hide their forms. */
+  /**
+   * Single sign-on is this user's only way in, by the SSO mode or because the account is managed at
+   * the provider: leave out the password, the passkeys and the authenticator app.
+   */
   readonly sso_only: boolean;
   readonly owner: boolean;
   /** The Policy admits one account: hide what cannot apply. */

@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Whoever came through the provider is managed there
+
+1. **On the account page leave out the password, the passkeys and the authenticator app where `sso_only` of `me()` is true.** It is true now for an account too that is linked and has no password and no passkey of the app. Adding one is refused with `auth_sso_only` ([Accounts managed at the provider](identity.md#accounts-managed-at-the-provider)). Before, such a person could make a password for themselves, and it went on working after you had switched them off at the provider.
+2. **In the list of people offer the temporary password for a linked person too who has a password or a passkey of the app.** For anybody else who is linked it is refused with `auth_sso_only`, as before, while the app has a provider. The command `temporary-password` on the server opens such an account.
+3. **An account that had a password or a passkey before the link changes nothing.**
+
 ## A setting that leaves passwords to the owner
 
 1. **Offer the setting "Only the owner may use a password",** off at first: `Rules.OwnerPasswordsOnly` ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). Before you save it, say how many people have no other way in: `LockedOut` of `Service.RulesImpact`.
