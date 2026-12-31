@@ -87,9 +87,9 @@ func (c *contract) absence(t *testing.T) {
 			v, err := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, epoch)
 			return len(v), err
 		},
-		"UnreportedLocks": func() (int, error) { v, err := s.UnreportedLocks(ctx); return len(v), err },
-		"ListTOTP":        func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
-		"UsersWaiting":    func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
+		"UnreportedFailures": func() (int, error) { v, err := s.UnreportedFailures(ctx); return len(v), err },
+		"ListTOTP":           func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
+		"UsersWaiting":       func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
 	}
 	for name, list := range lists {
 		if n, err := list(); n != 0 || err != nil {

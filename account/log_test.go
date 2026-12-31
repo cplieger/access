@@ -60,7 +60,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 	m := map[account.EventKind]account.LogClass{account.EventSessionsExpired: ""}
 	for _, k := range []account.EventKind{
 		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked, account.EventBrowserForgotten,
-		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed, account.EventPasswordLinkSent,
+		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed, account.EventPasswordLinkSent, account.EventPasswordAttacked,
 	} {
 		m[k] = account.LogClassSession
 	}
@@ -1025,6 +1025,16 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			p := newPW(t, pwOptions{})
 			setTries(t, p.mem, knownCookie(t, p.mem, mustUser(t, p.mem, "alice@home", userRights)), access.BrowserFailures)
 			account.SweepBrowsers(t.Context(), p.svc)
+			note(logOf(t, p.mem))
+		})
+		t.Run("attack_sweep", func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{})
+			passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+			p.failN(t, clientAt(1), "alice@home", 10)
+			if err := account.SweepFailures(t.Context(), p.svc); err != nil {
+				t.Fatalf("SweepFailures = %v", err)
+			}
 			note(logOf(t, p.mem))
 		})
 		t.Run("registration_sweep", func(t *testing.T) {

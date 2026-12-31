@@ -101,6 +101,10 @@
           "optional": true
         },
         {
+          "name": "last_at",
+          "optional": true
+        },
+        {
           "name": "method",
           "values": [
             "password",
@@ -1940,6 +1944,9 @@
       "name": "owner_passwords_only"
     },
     {
+      "name": "single_user"
+    },
+    {
       "name": "password_link"
     },
     {
@@ -2146,6 +2153,10 @@
           "fields": [
             {
               "name": "wait_until",
+              "optional": true
+            },
+            {
+              "name": "last_at",
               "optional": true
             },
             {

@@ -366,8 +366,8 @@ func (d direct) PutAuthFailure(ctx context.Context, f account.FailureCount) erro
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.PutAuthFailure(ctx, f) })
 }
 
-func (d direct) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	return call1(ctx, d.s.View, func(tx account.Tx) ([]account.FailureCount, error) { return tx.UnreportedLocks(ctx) })
+func (d direct) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) ([]account.FailureCount, error) { return tx.UnreportedFailures(ctx) })
 }
 
 func (d direct) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {

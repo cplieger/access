@@ -38,6 +38,7 @@ type FailedTries struct {
 	// WaitUntil is until when a password is not looked at on such a browser, since too
 	// many were wrong; zero for no wait.
 	WaitUntil time.Time
+	LastAt    time.Time // of the last one; zero for a row that stands at 0
 	Method    access.Method
 	Count     int
 	Locked    bool
@@ -118,7 +119,7 @@ func activityOf(e *LogEntry, userID int64) Activity {
 }
 
 func (s *Service) triesOf(rec *FailureCount, m access.Method) FailedTries {
-	t := FailedTries{Method: m, Count: rec.Count, Locked: rec.Locked}
+	t := FailedTries{Method: m, Count: rec.Count, Locked: rec.Locked, LastAt: rec.LastAt}
 	if m == access.MethodPassword {
 		t.WaitUntil = rec.waitUntil(s.now())
 	}

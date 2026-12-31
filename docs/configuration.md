@@ -265,7 +265,8 @@ From the tenth wrong password in a row by browsers the account does not know, ea
 - **It never meets** a [known browser](#known-browsers), a passkey, single sign-on, an API key or a link by mail. A temporary password from an admin works too, also when the account's `Account` window is full, and it waits for no other try on the name. Tries on it are not counted meanwhile, since nobody guesses 64 random bits.
 - **It ends** with the next right password on a new browser, with a new password, or with a temporary one. A right password on a known browser does not end it: each of the person's own sign-ins would give the attacker ten tries more.
 - **A name that nobody has** waits in the same way, until the next sweep of the failure records.
-- **An admin sees it** in the list of people (`password_tries` with `count` and `wait_until`), and its person in what happened on their account (`failed_tries` of `authActivity`). Under a refused sign-in your page can say to everybody: "Sure of your password? Try later, or ask your admin."
+- **Its person hears of it once,** when the wait begins: by mail where the app sends any ([A note after a change](mail.md#a-note-after-a-change)), and by `password_attacked` of `Config.OnEvent` for an app with another way to tell them.
+- **An admin sees it** in the list of people (`password_tries` with `count` and `wait_until`), and its person in what happened on their account (`failed_tries` of `authActivity`, with the time of the last one). Under a refused sign-in your page can say to everybody: "Sure of your password? Try later, or ask your admin." In an app for one person (`single_user` in `authState`) nobody is there to ask: "Try later, or make a temporary password on the server."
 
 The count stands in your store, so a restart ends no wait of a person. When the clock has been set back, nobody waits.
 

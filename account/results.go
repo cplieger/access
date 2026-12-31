@@ -96,6 +96,9 @@ type State struct {
 	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
 	// and single sign-on first and keeps the password form for the owner.
 	OwnerPasswordsOnly bool
+	// SingleUser is an app whose Policy admits one account: whoever cannot sign in has no
+	// admin to ask, and helps themselves by a command on the server.
+	SingleUser bool
 	// PasswordLink is whether ForgotPassword sends a link now: the sign-in page
 	// offers "Forgot your password?".
 	PasswordLink bool

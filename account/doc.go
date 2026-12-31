@@ -155,7 +155,7 @@
 //     absent ones. A Name is opaque: the store indexes it and derives
 //     nothing from it. PruneAuthFailures(keep) leaves exactly the records
 //     whose Name is in keep and reports how many it removed.
-//     UnreportedLocks returns exactly the records with Unreported set. A
+//     UnreportedFailures returns exactly the records with Unreported set. A
 //     record's Revision changes on every count account writes, so no count
 //     write equals the stored record; the store keeps it like every other
 //     field (rule 20). The bound, which the store's prune and account's

@@ -21,7 +21,7 @@ var noted = []EventKind{
 	EventTOTPAdded, EventTOTPReplaced, EventTOTPRemoved, EventPasskeyAdded, EventPasskeyRemoved,
 	EventOIDCLinked, EventOIDCUnlinked, EventRecoveryCodeIssued, EventRecoveryCodeReplaced,
 	EventKeyMinted, EventKeyRotated, EventTemporaryPasswordWithdrawn,
-	EventRightsChanged, EventUserSessionsRevoked, EventSessionRevoked,
+	EventRightsChanged, EventUserSessionsRevoked, EventSessionRevoked, EventPasswordAttacked,
 }
 
 // notedByOthers are those that are news only when somebody else did it.

@@ -41,8 +41,11 @@ const (
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
 	EventInviteRevoked       EventKind = "invite_revoked"
-	EventMethodLocked        EventKind = "method_locked"    // a failure counter reached the cap; reported by the sweep, or by the Update that clears an unreported lock
-	EventMethodReenabled     EventKind = "method_reenabled" // a binding of the method ended a lock, or a correct secret its own reported one, after its commit
+	EventMethodLocked        EventKind = "method_locked" // a failure counter reached the cap; reported by the sweep, or by the Update that clears an unreported lock
+	// EventPasswordAttacked is ten wrong passwords in a row from browsers the account does
+	// not know, reported by the sweep: once, until a right one or a new one ends the row.
+	EventPasswordAttacked EventKind = "password_attacked"
+	EventMethodReenabled  EventKind = "method_reenabled" // a binding of the method ended a lock, or a correct secret its own reported one, after its commit
 	// EventBrowserForgotten is a browser an account no longer knows: its person
 	// forgot it, which ended the sessions in SessionIDs, or ten failed tries in
 	// a row did (LogDetailBrowserFailures), which ended none.
@@ -187,6 +190,7 @@ var eventKinds = [...]struct {
 	{EventInviteIssued, LogClassChange, AudienceAccounts, holdsKept, told("auth.invite.issued")},
 	{EventInviteRevoked, LogClassChange, AudienceAccounts, holdsKept, told("auth.invite.revoked")},
 	{EventMethodLocked, LogClassChange, AudienceAccounts, holdsKept, warned("auth.method.locked")},
+	{EventPasswordAttacked, LogClassSession, AudienceOwn, holdsKept, warned("auth.password.attacked")},
 	{EventMethodReenabled, LogClassChange, AudienceAccounts, holdsKept, told("auth.method.unlocked")},
 	{EventBrowserForgotten, LogClassSession, AudienceOwn, holdsOfSessions, told("auth.browser.forgotten")},
 	{EventProviderWithdrew, LogClassChange, AudienceOwn, holdsOfUser, told("auth.oidc.withdrawn")},

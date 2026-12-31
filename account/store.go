@@ -272,8 +272,8 @@ type FailureCount struct {
 	// A store keeps it like every other field (rule 20).
 	Revision uint64
 	Locked   bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
-	// Unreported is set with Locked; the sweep reports the lock when Name
-	// is a user's and clears it.
+	// Unreported is set with Locked, and when a password has failed often enough to wait
+	// (waitAfter); the sweep reports it when Name is a user's, and clears it.
 	Unreported bool
 }
 
@@ -281,8 +281,8 @@ type FailureCount struct {
 type FailureStore interface {
 	AuthFailure(ctx context.Context, ref FailureRef) (f FailureCount, found bool, err error)
 	PutAuthFailure(ctx context.Context, f FailureCount) error // upsert
-	// UnreportedLocks returns every record whose Unreported is set.
-	UnreportedLocks(ctx context.Context) ([]FailureCount, error)
+	// UnreportedFailures returns every record whose Unreported is set.
+	UnreportedFailures(ctx context.Context) ([]FailureCount, error)
 	// DeleteAuthFailure removes ref's one record; an absent one is skipped.
 	DeleteAuthFailure(ctx context.Context, ref FailureRef) error
 	// DeleteAuthFailures removes name's records for each listed method; an

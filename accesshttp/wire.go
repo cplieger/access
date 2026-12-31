@@ -436,6 +436,8 @@ type StateResponse struct {
 	Restored bool `json:"restored"`
 	// OwnerPasswordsOnly is account.State's: keep the password form for the owner.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
+	// SingleUser is account.State's: nobody else is there to ask for help.
+	SingleUser bool `json:"single_user"`
 	// PasswordLink is account.State's: the page offers a link by mail for a new
 	// password.
 	PasswordLink bool `json:"password_link"`
@@ -1073,10 +1075,12 @@ type ActivityView struct {
 type FailedTriesView struct {
 	// WaitUntil is until when a password is not looked at on a browser the account does
 	// not know, since too many were wrong; absent for no wait.
-	WaitUntil time.Time     `json:"wait_until,omitzero"`
-	Method    access.Method `json:"method"`
-	Count     Count         `json:"count"`
-	Locked    bool          `json:"locked"`
+	WaitUntil time.Time `json:"wait_until,omitzero"`
+	// LastAt is the time of the last one; absent for a count of 0.
+	LastAt time.Time     `json:"last_at,omitzero"`
+	Method access.Method `json:"method"`
+	Count  Count         `json:"count"`
+	Locked bool          `json:"locked"`
 }
 
 // ActivityEntryView is one entry about the caller's own account. IP, Label,
@@ -1196,7 +1200,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 }
 
 func failedTriesView(f account.FailedTries) FailedTriesView {
-	return FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked, WaitUntil: f.WaitUntil}
+	return FailedTriesView{Method: f.Method, Count: Count(f.Count), Locked: f.Locked, WaitUntil: f.WaitUntil, LastAt: f.LastAt}
 }
 
 func passkeyView(pk *account.Passkey) PasskeyView {
@@ -1214,7 +1218,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, LoginProof: st.LoginProof, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, SingleUser: st.SingleUser, PasswordLink: st.PasswordLink, LoginProof: st.LoginProof, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},

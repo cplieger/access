@@ -58,7 +58,7 @@ type faultStore struct {
 	dirtyMisses   atomic.Bool            // AuthFailure answers a miss beside a locked record, which rule 1 allows
 	skipUnchanged atomic.Bool            // a PutAuthFailure equal to the stored record inside an Update is no write, as bolttable/v2 skips an unchanged row
 	reRuns        atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
-	locksFirst    atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
+	locksFirst    atomic.Pointer[string] // UnreportedFailures returns this name's records first; nil: the MemStore's order
 }
 
 var _ account.Store = (*faultStore)(nil)
@@ -1041,9 +1041,9 @@ func (t *faultTx) PutAuthFailure(ctx context.Context, f account.FailureCount) er
 	return t.inner.PutAuthFailure(ctx, f)
 }
 
-func (t *faultTx) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	t.s.read(ctx, t.update, "UnreportedLocks", "")
-	locks, err := t.inner.UnreportedLocks(ctx)
+func (t *faultTx) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
+	t.s.read(ctx, t.update, "UnreportedFailures", "")
+	locks, err := t.inner.UnreportedFailures(ctx)
 	if first := t.s.locksFirst.Load(); first != nil {
 		rank := func(c account.FailureCount) int {
 			if c.Name == *first {

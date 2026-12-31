@@ -359,7 +359,7 @@ func isWrite(name string) bool {
 		"BrowserByHash", "BrowserByID", "BrowsersByUserID", "EndedBrowsers",
 		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "APIKeyByID", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "AuthFailure",
-		"UnreportedLocks", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
+		"UnreportedFailures", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
 		return false
 	}
 	return true

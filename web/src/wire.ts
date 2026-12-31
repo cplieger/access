@@ -544,6 +544,8 @@ export interface StateResponse {
   readonly owner_passwords_only: boolean;
   /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
   readonly password_link: boolean;
+  /** An app for one person: whoever cannot sign in has no admin to ask. */
+  readonly single_user: boolean;
   /** Fetch a task (loginTask) and solve it while the person types: a password needs its proof. */
   readonly login_proof: boolean;
   readonly passkeys: boolean;
@@ -573,6 +575,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   restored: req(bool),
   owner_passwords_only: req(bool),
   password_link: req(bool),
+  single_user: req(bool),
   login_proof: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
@@ -630,12 +633,15 @@ export interface FailedTriesView {
    * were wrong. A right one is answered there like a wrong one.
    */
   readonly wait_until?: string;
+  /** When the last one was; absent for a count of 0. */
+  readonly last_at?: string;
 }
 export const parseFailedTriesView: Validator<FailedTriesView> = object({
   method: req(method),
   count: req(count),
   locked: req(bool),
   wait_until: opt(time),
+  last_at: opt(time),
 });
 
 export interface UserMethodsView {
@@ -1508,6 +1514,7 @@ export const EVENT_KINDS = [
   { kind: "invite_issued", audience: "accounts" },
   { kind: "invite_revoked", audience: "accounts" },
   { kind: "method_locked", audience: "accounts" },
+  { kind: "password_attacked", audience: "own" },
   { kind: "method_reenabled", audience: "accounts" },
   { kind: "browser_forgotten", audience: "own" },
   { kind: "provider_withdrew", audience: "own" },

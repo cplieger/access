@@ -32,7 +32,7 @@ func (t *tx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
 	return err
 }
 
-func (t *tx) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
+func (t *tx) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
 	return list(ctx, t, scanFailure, `select name, method, count, revision, locked, unreported, locked_at, last_at
 		from access_failures where unreported order by name, method`)
 }

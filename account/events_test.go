@@ -258,6 +258,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventUserRenamed:           "kept", // a name decides nothing
 		account.EventAddressConfirmed:      "kept",
 		account.EventPasswordLinkSent:      "kept", // anybody can cause it
+		account.EventPasswordAttacked:      "kept", // anybody can cause it
 		account.EventMethodLocked:          "kept",
 		account.EventMethodReenabled:       "kept",
 		account.EventSSOModeChanged:        "kept",

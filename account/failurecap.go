@@ -440,10 +440,14 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 	return lockedBefore, unconfirmed, err
 }
 
-// addTo adds a's one failure to rec, locking it at FailureCap.
+// addTo adds a's one failure to rec, locking it at FailureCap. The first one that begins a
+// wait is for the sweep to report.
 func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
 	rec.Count++
 	rec.LastAt = s.stamp()
+	if rec.Count == attackFrom {
+		rec.Unreported = true
+	}
 	if rec.Count >= FailureCap && !rec.Locked {
 		rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
 		a.lockedAt = rec.LockedAt

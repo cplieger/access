@@ -39,6 +39,7 @@ No line holds a password, a token, a name or what a browser says of itself. A na
 | `auth.request.forbidden` | INFO | Somebody known may not do this, or has to confirm first that it is them |
 | `auth.request.refused` | INFO | Another call was refused, such as an invitation, a sign-up, or a call that no sign-in is needed for |
 | `auth.request.abandoned` | INFO | The visitor went away before the answer. The try may count against an account all the same |
+| `auth.password.attacked` | WARN | Ten wrong passwords in a row on an account, from browsers it does not know |
 | `auth.method.locked` | WARN | Too many wrong tries locked one way in of an account |
 | `auth.method.unlocked` | INFO | It works again |
 

@@ -460,13 +460,13 @@ func (c *contract) failureUnreported(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	got, err := s.UnreportedLocks(ctx)
+	got, err := s.UnreportedFailures(ctx)
 	names := map[string]bool{}
 	for _, f := range got {
 		names[f.Name] = true
 	}
 	if err != nil || len(got) != 2 || !names["l1"] || !names["l2"] {
-		t.Errorf("UnreportedLocks = (%v, %v), want exactly l1 and l2", slices.Sorted(maps.Keys(names)), err)
+		t.Errorf("UnreportedFailures = (%v, %v), want exactly l1 and l2", slices.Sorted(maps.Keys(names)), err)
 	}
 	for _, f := range locked {
 		f.Unreported = false
@@ -474,7 +474,7 @@ func (c *contract) failureUnreported(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	if got, err := s.UnreportedLocks(ctx); err != nil || len(got) != 0 {
-		t.Errorf("UnreportedLocks after clearing = (%d, %v), want (0, nil)", len(got), err)
+	if got, err := s.UnreportedFailures(ctx); err != nil || len(got) != 0 {
+		t.Errorf("UnreportedFailures after clearing = (%d, %v), want (0, nil)", len(got), err)
 	}
 }

@@ -399,9 +399,9 @@ func (s *countingStore) TouchAPIKey(ctx context.Context, a1 int64, a2 access.Has
 	return s.next.TouchAPIKey(ctx, a1, a2, a3)
 }
 
-func (s *countingStore) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	s.count(ctx, "UnreportedLocks")
-	return s.next.UnreportedLocks(ctx)
+func (s *countingStore) UnreportedFailures(ctx context.Context) ([]account.FailureCount, error) {
+	s.count(ctx, "UnreportedFailures")
+	return s.next.UnreportedFailures(ctx)
 }
 
 func (s *countingStore) UpdatePasskeyAfterLogin(ctx context.Context, a1 int64, a2 []byte, a3 access.PasskeyLoginUpdate) error {

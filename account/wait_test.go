@@ -219,7 +219,7 @@ func TestWhoSeesTheWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	same := func(a, b account.FailedTries) bool {
-		return a.WaitUntil.Equal(b.WaitUntil) && a.Method == b.Method && a.Count == b.Count && a.Locked == b.Locked
+		return a.WaitUntil.Equal(b.WaitUntil) && a.LastAt.Equal(b.LastAt) && a.Method == b.Method && a.Count == b.Count && a.Locked == b.Locked
 	}
 	seen := func(want account.FailedTries, when string) {
 		t.Helper()
@@ -238,17 +238,18 @@ func TestWhoSeesTheWait(t *testing.T) {
 			t.Errorf("%s her own page says %+v, %v; want %+v", when, page.FailedTries, err, want)
 		}
 	}
+	last := a.now()
 	a.fail(t, "alice@home", 9)
-	seen(account.FailedTries{Method: access.MethodPassword, Count: 9}, "after nine")
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 9, LastAt: last}, "after nine")
 	a.fail(t, "alice@home", 1)
-	seen(account.FailedTries{Method: access.MethodPassword, Count: 10, WaitUntil: a.now().Add(30 * time.Second)}, "after ten")
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 10, LastAt: last, WaitUntil: a.now().Add(30 * time.Second)}, "after ten")
 	a.pass(30 * time.Second)
-	seen(account.FailedTries{Method: access.MethodPassword, Count: 10}, "after the wait")
+	seen(account.FailedTries{Method: access.MethodPassword, Count: 10, LastAt: last}, "after the wait")
 	a.fail(t, "alice@home", 1)
 	rec, _ := failureOf(t, a.mem, a.svc, "alice@home", access.MethodPassword)
 	rec.Count, rec.Locked, rec.LockedAt = account.FailureCap, true, a.now()
 	storeFailure(t, a.mem, a.svc, rec, "alice@home")
-	seen(account.FailedTries{Method: access.MethodPassword, Count: account.FailureCap, Locked: true}, "once it is locked, which waits for nothing")
+	seen(account.FailedTries{Method: access.MethodPassword, Count: account.FailureCap, Locked: true, LastAt: a.now()}, "once it is locked, which waits for nothing")
 	storeFailure(t, a.mem, a.svc, account.FailureCount{Method: access.MethodTOTP, Count: 20, LastAt: a.now()}, "alice@home")
 	page, err := a.svc.Activity(t.Context(), a.sessionPrincipal(t, a.alice, a.now()), account.ActivityFilter{})
 	if err != nil {
@@ -305,4 +306,48 @@ func TestAnInvitedPersonDuringAnAttack(t *testing.T) {
 	if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {
 		t.Errorf("their second factor = %v, want an account", err)
 	}
+}
+
+// TestAPersonHearsOfAnAttack once for each row of wrong passwords, by an entry of their
+// log, by the app's own way to tell people, and by mail.
+func TestAPersonHearsOfAnAttack(t *testing.T) {
+	t.Parallel()
+	w := newLinkWorld(t, linkRules())
+	a := &attacked{sfFixture: w.sfFixture, alice: w.alice}
+	at := time.Now().Truncate(time.Millisecond)
+	a.at.Store(&at)
+	told := func(want int, when string) {
+		t.Helper()
+		w.post.mu.Lock()
+		before := len(w.post.letters)
+		w.post.mu.Unlock()
+		had := len(eventsOf(a.events, account.EventPasswordAttacked))
+		if err := account.SweepFailures(t.Context(), a.svc); err != nil {
+			t.Fatal(err)
+		}
+		evs := eventsOf(a.events, account.EventPasswordAttacked)[had:]
+		if len(evs) != want || want == 1 && (evs[0].UserID != a.alice.ID || evs[0].Method != access.MethodPassword || !evs[0].At.Equal(a.now())) {
+			t.Errorf("%s the events are %+v, want %d of alice now", when, evs, want)
+		}
+		letters := w.notes(t)[before:]
+		if len(letters) != want || want == 1 && (letters[0].Kind != account.LetterChange || letters[0].Change != account.EventPasswordAttacked || letters[0].To != "alice@home") {
+			t.Errorf("%s the mails are %+v, want %d", when, letters, want)
+		}
+	}
+	a.fail(t, "alice@home", 9)
+	a.fail(t, "nobody@home", 12)
+	told(0, "after nine")
+	a.waited(t, "alice@home")
+	a.fail(t, "alice@home", 1)
+	told(1, "after ten")
+	a.waited(t, "alice@home")
+	a.fail(t, "alice@home", 8)
+	told(0, "after eight more")
+	a.waited(t, "alice@home")
+	if _, err := a.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	a.pass(time.Hour)
+	a.fail(t, "alice@home", 10)
+	told(1, "after ten more, once she has signed in")
 }
