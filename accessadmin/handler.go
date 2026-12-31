@@ -103,7 +103,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d, err := h.run(r.Context(), &req)
 	attrs := []any{"command", listed(req.Verb), "peer_uid", uid}
 	if d.user != nil {
-		attrs = append(attrs, "user_id", d.user.ID)
+		attrs = append(attrs, "user_id", d.user.ID, "username", d.user.Username)
 	}
 	if d.key != 0 {
 		attrs = append(attrs, "api_key_id", d.key)
