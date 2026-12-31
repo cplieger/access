@@ -4,6 +4,18 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A name under attack waits longer after each wrong password
+
+It works by itself ([The wait on a name under attack](configuration.md#the-wait-on-a-name-under-attack)). From the tenth wrong password in a row by browsers an account does not know, no further one is looked at for 30 seconds, then a minute, and so on up to 12 hours.
+
+1. **Show it to your admin:** `password_tries` in the list of people says how many were wrong and until when it waits. Whoever is kept out gets in with a temporary password.
+2. **A store of your own** keeps one more field of `account.FailureCount`, `LastAt`. `accessdb` adds its column at the next start, and the accounts stay.
+3. **Your own look at the audit** meets the new reason `account_waiting` at a refused password sign-in.
+
+A temporary password now works while others try passwords on the name. So does the second step of a sign-in, which counts in a window of its own (`ratelimit.StepKey`).
+
+`wait_until` is new in `failed_tries` of `authActivity`.
+
 ## A password sign-in may ask for a task first
 
 No sign-in changes until your app sets `account.Config.Puzzle` ([A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords)).

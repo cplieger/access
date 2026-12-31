@@ -154,11 +154,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
 	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4), Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailFailed}
+	listed.PasswordTries = account.FailedTries{Method: access.MethodPassword, Count: 12, Locked: true, WaitUntil: at(5)}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
 	listed.User.MadeBy = []access.Maker{{UserID: 3, Name: "sam@home"}, {KeyID: 5, Name: "backup script"}}
 	wantListed := wantUser
 	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true, Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailFailed}
+	wantListed.Methods.PasswordTries = &FailedTriesView{Method: access.MethodPassword, Count: 12, Locked: true, WaitUntil: at(5)}
 	wantListed.Self = true
 	wantListed.MadeBy = []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
@@ -229,7 +231,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	activity := account.ActivityPage{
 		Entries:     []account.Activity{{LogEntry: logPage.Entries[0], By: account.ByKey}},
-		FailedTries: []account.FailedTries{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+		FailedTries: []account.FailedTries{{Method: access.MethodTOTP, Count: 3, Locked: true, WaitUntil: at(3)}},
 	}
 	wantActivity := ActivityView{
 		Entries: []ActivityEntryView{{
@@ -237,7 +239,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2, BrowserID: "b1", NewBrowser: true,
 			Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
 		}},
-		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true}},
+		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true, WaitUntil: at(3)}},
 	}
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{

@@ -84,6 +84,7 @@ func goldenUser() UserView {
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true, Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailSent,
+			PasswordTries:     &FailedTriesView{Method: access.MethodPassword, Count: 12, Locked: true, WaitUntil: goldenLater},
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
 	}
@@ -252,7 +253,7 @@ func fixtures() []fixture {
 				Added: []string{"read"}, Removed: []string{"write"}, SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
 				BrowserID: "b1", NewBrowser: true,
 			}},
-			FailedTries: []FailedTriesView{{Method: access.MethodPassword, Count: 14, Locked: true}},
+			FailedTries: []FailedTriesView{{Method: access.MethodPassword, Count: 14, Locked: true, WaitUntil: goldenLater}},
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},

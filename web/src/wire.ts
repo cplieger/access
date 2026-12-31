@@ -620,6 +620,24 @@ export const parseTemporaryPasswordView: Validator<TemporaryPasswordView> = obje
   expires_at: req(time),
 });
 
+/** Tries with one method that failed in a row, from browsers the account does not know. */
+export interface FailedTriesView {
+  readonly method: Method;
+  readonly count: number;
+  readonly locked: boolean;
+  /**
+   * Until when a password is not looked at on a browser the account does not know, since too many
+   * were wrong. A right one is answered there like a wrong one.
+   */
+  readonly wait_until?: string;
+}
+export const parseFailedTriesView: Validator<FailedTriesView> = object({
+  method: req(method),
+  count: req(count),
+  locked: req(bool),
+  wait_until: opt(time),
+});
+
 export interface UserMethodsView {
   readonly password: boolean;
   readonly passkey_count: number;
@@ -635,6 +653,8 @@ export interface UserMethodsView {
    */
   readonly no_way_in: boolean;
   readonly link_mail?: InviteMail;
+  /** Wrong passwords in a row on browsers the account does not know; absent for none. */
+  readonly password_tries?: FailedTriesView;
   /** The rights come from the identity provider: an in-app change lasts until the next sign-in. */
   readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
@@ -657,6 +677,7 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   local_methods_dormant: req(bool),
   no_way_in: req(bool),
   link_mail: opt(oneOf(...INVITE_MAILS)),
+  password_tries: opt(parseFailedTriesView),
   rights_from_provider: req(bool),
   waiting_approval: req(bool),
   away: opt(oneOf(...AWAY)),
@@ -1808,18 +1829,6 @@ export const parseActivityEntryView: Validator<ActivityEntryView> = object({
   new_browser: opt(bool),
   key_id: opt(id),
   passkey_id: opt(id),
-});
-
-/** Tries with one method that failed in a row, from browsers the account does not know. */
-export interface FailedTriesView {
-  readonly method: Method;
-  readonly count: number;
-  readonly locked: boolean;
-}
-export const parseFailedTriesView: Validator<FailedTriesView> = object({
-  method: req(method),
-  count: req(count),
-  locked: req(bool),
 });
 
 /** A page of what happened on the account. No entry holds a wrong password: failed_tries counts. */

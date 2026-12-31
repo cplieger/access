@@ -565,9 +565,11 @@ func timeRoundTripRest(t *testing.T, s DirectStore, userID int64, at time.Time, 
 	same("OneTimeToken.CreatedAt", gotTok.CreatedAt)
 	same("OneTimeToken.ExpiresAt", gotTok.ExpiresAt)
 	ref := account.FailureRef{Name: "time", Method: access.MethodPassword}
-	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1, Locked: true, LockedAt: at}))
+	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1, Locked: true, LockedAt: at, LastAt: at}))
 	failure, found, err := s.AuthFailure(ctx, ref)
-	same("FailureCount.LockedAt", mustFind(t, "AuthFailure", failure, found, err).LockedAt)
+	failure = mustFind(t, "AuthFailure", failure, found, err)
+	same("FailureCount.LockedAt", failure.LockedAt)
+	same("FailureCount.LastAt", failure.LastAt)
 	recordTimeRoundTrip(t, s, userID, at, same)
 	logTimeRoundTrip(t, s, at, same)
 }

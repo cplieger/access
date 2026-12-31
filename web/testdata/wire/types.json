@@ -97,6 +97,10 @@
       "name": "failed_tries",
       "fields": [
         {
+          "name": "wait_until",
+          "optional": true
+        },
+        {
           "name": "method",
           "values": [
             "password",
@@ -2134,6 +2138,35 @@
             "sent",
             "failed",
             "unknown"
+          ],
+          "optional": true
+        },
+        {
+          "name": "password_tries",
+          "fields": [
+            {
+              "name": "wait_until",
+              "optional": true
+            },
+            {
+              "name": "method",
+              "values": [
+                "password",
+                "passkey",
+                "oidc",
+                "totp",
+                "recovery_code",
+                "api_key",
+                "bypass"
+              ],
+              "open": true
+            },
+            {
+              "name": "count"
+            },
+            {
+              "name": "locked"
+            }
           ],
           "optional": true
         }

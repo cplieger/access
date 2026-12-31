@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -391,8 +392,9 @@ func lockable(c *ratelimit.Config) {
 
 // lockNewBrowsers signs alice in from a browser, which keeps its device cookie,
 // then fails FailureCap password attempts without one from as many addresses,
-// which locks alice's password for new browsers under lockable.
-func (e *env) lockNewBrowsers(t *testing.T) *browser {
+// which locks alice's password for new browsers under lockable. waited ends the wait that
+// each asks for.
+func (e *env) lockNewBrowsers(t *testing.T, waited func()) *browser {
 	t.Helper()
 	b := newBrowser(t)
 	login := e.route(t, "authLoginPassword")
@@ -406,6 +408,7 @@ func (e *env) lockNewBrowsers(t *testing.T) *browser {
 		if w := do(login, r); w.Code != http.StatusUnauthorized {
 			t.Fatalf("a new browser's failure %d: status %d, errors %+v, want 401", i, w.Code, e.errs.all())
 		}
+		waited()
 	}
 	return b
 }
@@ -522,10 +525,13 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 	// A known browser is a row of the store, so it outlives the program and
 	// every key it holds.
 	t.Run("new_browsers_locked", func(t *testing.T) {
-		first := newEnv(t, envOptions{limits: lockable})
+		var later atomic.Int64
+		first := newEnv(t, envOptions{limits: lockable, edit: func(c *account.Config) {
+			c.Now = func() time.Time { return time.Now().Add(time.Duration(later.Load())) }
+		}})
 		first.createUser(t, "root@home", adminRights)
 		first.createUser(t, "alice@home", userRights)
-		b := first.lockNewBrowsers(t)
+		b := first.lockNewBrowsers(t, func() { later.Add(int64(12 * time.Hour)) })
 		first.requireNewBrowsersLocked(t, b, true)
 		if err := first.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)

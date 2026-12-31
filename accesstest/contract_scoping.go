@@ -303,7 +303,7 @@ func failureRef(name string, m access.Method) account.FailureRef {
 func (c *contract) failurePutGetDelete(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	records := []account.FailureCount{
-		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1},
+		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1, LastAt: epoch.Add(time.Hour)},
 		{FailureRef: failureRef("n1", access.MethodRecoveryCode), Count: 2},
 		{FailureRef: failureRef("n1", access.MethodPasskey), Count: 3},
 		{FailureRef: failureRef("n2", access.MethodPassword), Count: 4, Locked: true, LockedAt: epoch},
@@ -406,7 +406,7 @@ func presentFailures(t *testing.T, s DirectStore, records []account.FailureCount
 		if !found {
 			continue
 		}
-		if got.Count != f.Count || got.Locked != f.Locked || !got.LockedAt.Equal(f.LockedAt) {
+		if got.Count != f.Count || got.Locked != f.Locked || !got.LockedAt.Equal(f.LockedAt) || !got.LastAt.Equal(f.LastAt) {
 			t.Errorf("AuthFailure(%v) = %+v, want %+v", f.FailureRef, got, *f)
 		}
 		out = append(out, f.Count)
