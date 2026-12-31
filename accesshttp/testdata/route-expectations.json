@@ -71,6 +71,7 @@
   {"name":"authRegisterPasskeyFinish","class":"public","right":"","resend":"single_use","person_only":false},
   {"name":"authRegisterPassword","class":"public","right":"","resend":"converging","person_only":false},
   {"name":"authRights","class":"session","right":"","resend":"","person_only":true},
+  {"name":"authSessionPresent","class":"session","right":"","resend":"converging","person_only":true},
   {"name":"authSessionRename","class":"session","right":"","resend":"converging","person_only":true},
   {"name":"authSessionRenew","class":"session","right":"","resend":"rotates_session","person_only":true},
   {"name":"authSessionRevoke","class":"session","right":"","resend":"converging","person_only":true},

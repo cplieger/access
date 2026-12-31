@@ -1,3 +1,4 @@
+import { createPresence } from "./presence.js";
 import { createRenewal } from "./renew.js";
 import type {
   AuthErr,
@@ -318,6 +319,11 @@ export interface AuthClient {
    * After a me() the client asks by itself while somebody uses the page, so an app need not.
    */
   renewSession(): Promise<Settled<SessionRenewedResponse>>;
+  /**
+   * Reports that the page is open in front of the person, which counts as a use. After a me() the
+   * client does so by itself while the page can be seen, so an app need not.
+   */
+  reportPresence(): Promise<Settled<void>>;
   revokeOtherSessions(): Promise<Settled<void>>;
   /** The browsers the account knows; with sessions() by browser_id, one list of both. */
   browsers(): Promise<Settled<readonly BrowserView[]>>;
@@ -413,9 +419,15 @@ export interface AuthClient {
   }): Promise<Settled<SecurityLogView>>;
 }
 
+// signedIn reports whether a step's answer has signed somebody in: a pending or waiting one, the
+// address of a login service and a new password have not.
+function signedIn(out: unknown): boolean {
+  return typeof out === "object" && out !== null && ("signed_in" in out || "session_id" in out);
+}
+
 // The fetch instance's decoder contract is to throw on a mismatch, which it turns into a
 // "decode" failure; a wire.ts validator answers undefined instead.
-function decoder<T>(validate: Validator<T>): (v: unknown) => T {
+export function decoder<T>(validate: Validator<T>): (v: unknown) => T {
   return (v) => {
     const out = validate(v);
     if (out === undefined) {
@@ -564,6 +576,30 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   root.username = "";
   root.password = "";
 
+  // The account this page shows, as the server named it in Account-Hint with the last me(),
+  // sign-in or sign-out: undefined until then, and from a server that names none. Any other answer
+  // leaves it, a sign-in's that has signed nobody in yet too: it names whom another tab may have
+  // signed in, and a write of this page is refused then.
+  let account: string | undefined;
+  async function shows<T>(
+    call: Promise<Settled<T>>,
+    changed: (data: unknown) => boolean = () => true,
+  ): Promise<Settled<T>> {
+    const res = await call;
+    if (res.ok && changed(res.data)) {
+      account = res.headers.get("Account-Hint") ?? undefined;
+    }
+    return res;
+  }
+  function forAccount<T>(o: AuthRequestOptions<T>): AuthRequestOptions<T> {
+    const headers = new Headers(o.headers);
+    if (account === undefined || headers.has("Account-Expect")) {
+      return o;
+    }
+    headers.set("Account-Expect", account);
+    return { ...o, headers };
+  }
+
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
   // to the redirect's target (Fetch standard, HTTP-redirect fetch). base's userinfo is removed
   // above, so only a path's own reaches the check below.
@@ -590,7 +626,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     }
     let options: AuthRequestOptions<T>;
     try {
-      options = byName(o ?? {});
+      options = method === "GET" ? byName(o ?? {}) : forAccount(byName(o ?? {}));
     } catch {
       return invalid("the request options cannot be read");
     }
@@ -629,12 +665,21 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     } = {},
   ): Promise<Settled<T>> {
     const trust = opts.trustedDevice?.() === true ? { "X-Auth-Trusted-Device": "true" } : {};
-    return json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } });
+    return shows(
+      json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } }),
+      signedIn,
+    );
   }
-  function empty(method: AuthMethod, path: string, body?: unknown): Promise<Settled<void>> {
+  function empty(
+    method: AuthMethod,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<Settled<void>> {
     return send<undefined>(method, path, {
       ignoreBody: true,
       ...(body === undefined ? {} : { body }),
+      ...(signal === undefined ? {} : { signal }),
     });
   }
   function removal(
@@ -656,12 +701,22 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       ...(signal === undefined ? {} : { signal }),
     });
   const renewal = createRenewal(renewSession);
-  const signedInAs: Validator<MeResponse> = (body) => {
-    const me = parseMeResponse(body);
-    if (me !== undefined) {
+  const reportPresence = (signal?: AbortSignal): Promise<Settled<void>> =>
+    empty("POST", p("/session/present"), undefined, signal);
+  const presence = createPresence(reportPresence);
+  const signedInAs = async (
+    method: AuthMethod,
+    path: string,
+    body?: unknown,
+  ): Promise<Settled<MeResponse>> => {
+    const call = json(method, path, parseMeResponse, body === undefined ? {} : { body });
+    // A write is made for the account the page shows already, and its answer may come late.
+    const res = await (method === "GET" ? shows(call) : call);
+    if (res.ok) {
       renewal.start();
+      presence.start();
     }
-    return me;
+    return res;
   };
   const passkeyList = list(parsePasskeyView);
   const sessionList = list(parseSessionView);
@@ -712,9 +767,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginPasskeyFinish: (c, cred) =>
       signIn(p("/login/passkey/finish"), parsePasskeySignedInResponse, finish(c, cred)),
     logout: async () => {
-      const res = await empty("POST", p("/logout"));
+      const res = await shows(empty("POST", p("/logout")));
       if (res.ok) {
         renewal.stop();
+        presence.stop();
       }
       return res;
     },
@@ -736,7 +792,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
         body: r,
       }),
-    oidcLinkPending: (r) => json("POST", p("/oidc/link"), signedInAs, { body: r }),
+    oidcLinkPending: (r) => signedInAs("POST", p("/oidc/link"), r),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
       signIn(p("/invite/password"), parseSignInOutcome, {
@@ -754,8 +810,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
       signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
-    me: () => json("GET", p("/me"), signedInAs),
-    updateProfile: (r) => json("POST", p("/profile/set-display-name"), signedInAs, { body: r }),
+    me: () => signedInAs("GET", p("/me")),
+    updateProfile: (r) => signedInAs("POST", p("/profile/set-display-name"), r),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
@@ -799,6 +855,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
     renewSession: () => renewSession(),
+    reportPresence: () => reportPresence(),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     browsers: () => json("GET", p("/browsers"), browserList),
     forgetBrowser: (id) => withSegment(id, (seg) => empty("DELETE", p(`/browsers/${seg}`))),
