@@ -566,6 +566,18 @@ func TestAnAddressInPlaceOfNone(t *testing.T) {
 	if got := w.send(t, "admin", at(home), http.MethodGet, "/address", "", nil); got.body["invalid"] != nil {
 		t.Errorf("the page still hears %v", got.body["invalid"])
 	}
+	const number = "https://192.0.2.7"
+	w.put(t, "address", `{"address":"`+number+`","aliases":[]}`)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, number); !isField(err) {
+		t.Errorf("a number that is stored already = %v, want it refused at its field", err)
+	}
+	w.put(t, "address", `{"address":7,"aliases":["`+home+`"]}`)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, ""); err != nil {
+		t.Errorf("none in place of what nobody can read = %v", err)
+	}
+	if got, err := w.set.Conditions(t.Context()); err != nil || len(got) != 0 {
+		t.Errorf("after it Conditions = %+v, %v; want none", got, err)
+	}
 	for _, body := range []string{broken, `[]`, `null`, `{`} { // the last three are nothing that anybody can read
 		w.put(t, "address", body)
 		if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
