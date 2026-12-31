@@ -432,6 +432,69 @@ func TestStepUpWithBoth(t *testing.T) {
 	})
 }
 
+// TestStepUpWithBothAtTheLimit: the password, which was right, takes no try from the code,
+// neither of the browser's nor of the account's window, and a wrong code forgives nothing.
+func TestStepUpWithBothAtTheLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("the_last_try_of_a_known_browser", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		cookie := knownCookie(t, f.mem, u)
+		c := localClient
+		c.Device = cookie
+		pr := f.sessionPrincipal(t, u, f.now())
+		setTries(t, f.mem, cookie, access.BrowserFailures-2)
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+			t.Fatalf("a wrong code = %v, want code_invalid", err)
+		}
+		if b := browserOf(t, f.mem, cookie); b == nil || b.Failures != access.BrowserFailures-1 {
+			t.Fatalf("the browser = %+v, want one try more, the code's", b)
+		}
+		if _, err := f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+			t.Errorf("both right with one try left = %v, want it to go through", err)
+		}
+	})
+	t.Run("the_window_of_the_account", func(t *testing.T) {
+		t.Parallel()
+		const most = 3
+		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: most, Window: time.Hour} }})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		pr := f.sessionPrincipal(t, u, f.now())
+		try := func(code string) error {
+			_, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), code)
+			return err
+		}
+		for i := range most {
+			if err := try(wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+				t.Fatalf("wrong code %d = %v, want code_invalid", i+1, err)
+			}
+		}
+		var limited *ratelimit.RefusedError
+		if err := try(codeAt(secret, f.now())); !errors.As(err, &limited) {
+			t.Errorf("after %d wrong codes the next = %v, want it limited: a right password forgives none of them", most, err)
+		}
+	})
+	t.Run("an_older_hash", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		u.PasswordHash = olderProfileHash(t, goodPassword)
+		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+		secret := sealTOTP(t, f.mem, f.sealer, u)
+		if _, err := f.svc.StepUpPassword(t.Context(), localClient, f.sessionPrincipal(t, u, f.now()), access.NewSecret(goodPassword), codeAt(secret, f.now())); err != nil {
+			t.Errorf("a password whose hash is made anew on the way = %v, want it to go through", err)
+		}
+		if now := storedUser(t, f.mem, u.ID); now.PasswordHash.Equal(u.PasswordHash) {
+			t.Error("the older hash is still stored")
+		}
+	})
+}
+
 // failures is how many failures of m the record of u counts.
 func failures(t *testing.T, f *sfFixture, u *access.User, m access.Method) int {
 	t.Helper()

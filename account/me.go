@@ -96,7 +96,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 	if err != nil {
 		return Methods{}, err
 	}
-	withCode, err := admits(s.passwordStepUp(ctx, tx, r, c, u, true))
+	withCode, err := admits(s.opensTOTPIn(ctx, tx, u, s.passwordStepUp(ctx, tx, r, c, u, true)))
 	if err != nil {
 		return Methods{}, err
 	}
@@ -137,7 +137,7 @@ func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client,
 		{method: access.MethodPassword, admit: func() error { return s.passwordStepUp(ctx, tx, r, c, u, false) }},
 		{method: access.MethodPasskey, admit: func() error { _, err := passkeyStepUp(ctx, tx, &r, u, pageOrigin(c)); return err }},
 		{method: access.MethodOIDC, admit: func() error { return oidcStepUp(&r, u) }},
-		{method: access.MethodTOTP, admit: func() error { return s.totpStepUp(ctx, tx, r, c, u) }},
+		{method: access.MethodTOTP, admit: func() error { return s.opensTOTPIn(ctx, tx, u, s.totpStepUp(ctx, tx, r, c, u)) }},
 	}
 	out := []access.Method{}
 	for _, a := range admissions {
@@ -150,6 +150,23 @@ func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client,
 		}
 	}
 	return out, nil
+}
+
+// opensTOTPIn is admitted, the answer of a step-up by code for u, or, where that is nil, a
+// refused ErrSecondFactorUnavailable for a TOTP record that no sealer key opens: every
+// code of it meets that, so nobody is offered one.
+func (s *Service) opensTOTPIn(ctx context.Context, tx Tx, u *access.User, admitted error) error {
+	if admitted != nil {
+		return admitted
+	}
+	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
+	if err != nil || !found {
+		return err
+	}
+	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
+		return refuse(ErrSecondFactorUnavailable)
+	}
+	return nil
 }
 
 // admits reads err, an admission's answer: a refusal is false, and a store error itself.

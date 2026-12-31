@@ -253,6 +253,22 @@ func TestPanicSettlesReservation(t *testing.T) {
 				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, code)
 			}
 		}},
+		{name: "a_step_up_by_both_with_a_wrong_code", want: failed, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
+			h, pr, _ := holding(t, f)
+			return own(h.u), func() {
+				hk.after.arm(func(context.Context) {
+					hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
+				})
+				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), wrongCodeAt(h.secret, f.now()))
+			}
+		}},
+		{name: "a_step_up_write_after_both", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
+			h, pr, code := holding(t, f)
+			return own(h.u), func() {
+				hk.after.arm(func(context.Context) { afterCount(hk, fs) })
+				_, _ = f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), code)
+			}
+		}},
 		{name: "a_recovery_code_replacement_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {

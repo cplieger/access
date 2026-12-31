@@ -37,8 +37,14 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	}
 	var pr proven
 	if withCode {
+		// The password is settled first, as step 1 of a sign-in, so it takes no try from
+		// the code, and a wrong code forgives nothing.
+		if resetErr := s.resetVerified(ctx, byClient(As(p), c), p, a); resetErr != nil {
+			return Issued{}, resetErr
+		}
+		a.res.Cancel()
 		if pr, err = s.verifyCode(ctx, c, a.user, code, fieldCode, ReasonCodeInvalid); err != nil {
-			return Issued{}, s.passwordStood(ctx, byClient(As(p), c), p, a, err)
+			return Issued{}, err
 		}
 	}
 	defer pr.cancel()
@@ -94,17 +100,6 @@ func (s *Service) stepUpFactorIn(ctx context.Context, tx Tx, j *journal, r opRul
 		return s.refuseHeld(ctx, tx, r, u)
 	}
 	return pr.commit(ctx, s, tx, j, p, u)
-}
-
-// passwordStood is the answer refused of a check that a's password, which was right,
-// went before: its failure record resets as a sign-in's does whose second step fails,
-// and its reservation is given back, so it forgives no wrong code.
-func (s *Service) passwordStood(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, refused error) error {
-	if err := s.resetVerified(ctx, o, p, a); err != nil {
-		return err
-	}
-	a.res.Cancel()
-	return refused
 }
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
