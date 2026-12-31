@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
@@ -250,7 +251,7 @@ func (s *Set) catchUp(ctx context.Context, tx *sqlitestore.Tx) error {
 
 // read is the state that q has: the one of now while nothing has changed.
 func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
-	address, err := s.address.Get(ctx, q)
+	address, err := s.addressIn(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +259,7 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	factors, err := s.factors.Get(ctx, q)
+	factors, err := s.factorsIn(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +275,26 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 		return nil, err
 	}
 	return next, nil
+}
+
+// addressIn is the stored address with the names that are none left out: account
+// refuses all rules that have one of them, and then nobody could sign in.
+func (s *Set) addressIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Address], error) {
+	st, err := s.address.Get(ctx, q)
+	st.Value = st.Value.usable()
+	return st, err
+}
+
+// factorsIn is what is stored of the factors. What this version cannot read
+// counts as on, the stricter side of both, and the page names the field.
+func (s *Set) factorsIn(ctx context.Context, q sqlitestore.Queryer) (settings.Stored[Factors], error) {
+	st, err := s.factors.Get(ctx, q)
+	lost := func(field string) bool {
+		return slices.ContainsFunc(st.Invalid, func(f errcode.Field) bool { return f.Path == field || f.Path == "body" })
+	}
+	st.Value.SecondFactor = st.Value.SecondFactor || lost("second_factor")
+	st.Value.OwnerPasswordsOnly = st.Value.OwnerPasswordsOnly || lost("owner_passwords_only")
+	return st, err
 }
 
 // rulesOf is the app's rules with what follows from v and w.
@@ -299,7 +320,7 @@ func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 // Address is the address and the further names that q has, inside a save of
 // another section too, for what goes by both.
 func (s *Set) Address(ctx context.Context, q sqlitestore.Queryer) (Address, error) {
-	v, err := s.address.Get(ctx, q)
+	v, err := s.addressIn(ctx, q)
 	return v.Value, err
 }
 

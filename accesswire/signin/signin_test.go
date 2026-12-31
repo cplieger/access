@@ -480,6 +480,72 @@ func TestSettingsThatCannotBeRead(t *testing.T) {
 	wait(false)
 }
 
+// What a hand or a later version has put into the file, and this one cannot read,
+// counts as the stricter side. An address that is none keeps nobody out.
+func TestValuesThatCannotBeRead(t *testing.T) {
+	stayed := newWorld(t).set.Timeouts()
+	for name, c := range map[string]struct {
+		section, body, invalid string
+		second, ownersOnly     bool
+		address                string
+		aliases                []string
+		stay                   access.SessionTimeouts
+	}{
+		"who may use a password":  {"factors", `{"second_factor":false,"owner_passwords_only":"yes"}`, "value.owner_passwords_only", false, true, home, nil, stayed},
+		"the second factor":       {"factors", `{"second_factor":1,"owner_passwords_only":false}`, "value.second_factor", true, false, home, nil, stayed},
+		"all of the factors":      {"factors", `[false,false]`, "value", true, true, home, nil, stayed},
+		"an address of a number":  {"address", `{"address":7,"aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
+		"an address that is none": {"address", `{"address":"notes","aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
+		"a number as the address": {"address", `{"address":"https://192.0.2.7","aliases":[]}`, "value.address", false, false, "", nil, stayed},
+		"a further name":          {"address", `{"address":"` + home + `","aliases":["` + moved + `","http://a.example.org"]}`, "value.aliases[1]", false, false, home, []string{moved}, stayed},
+		"no time":                 {"stay", `{"trusted_days":0,"other_minutes":-5}`, "value.other_minutes", false, false, home, nil, stayed},
+		"too long a time":         {"stay", `{"trusted_days":213504,"other_minutes":307445735}`, "value.other_minutes", false, false, home, nil, stayed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t, at(home))
+			w.put(t, c.section, c.body)
+			r, err := w.set.Rules(t.Context(), nil)
+			if err != nil || r.RequireSecondFactor != c.second || r.OwnerPasswordsOnly != c.ownersOnly || r.HTTPSOrigin != c.address || !slices.Equal(r.Origins, c.aliases) {
+				t.Errorf("the rules are second factor %t, owners only %t, %q, %q, %v", r.RequireSecondFactor, r.OwnerPasswordsOnly, r.HTTPSOrigin, r.Origins, err)
+			}
+			if got := w.set.Timeouts(); got != c.stay {
+				t.Errorf("the times are %+v, want %+v", got, c.stay)
+			}
+			if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: access.NewSecret(pass)}); (err != nil) != c.second { // they have none
+				t.Errorf("the owner's sign-in with a password alone = %v", err)
+			}
+			got := w.send(t, "admin", at(home), http.MethodGet, "/"+c.section, "", nil)
+			if !strings.Contains(fmt.Sprint(got.body["invalid"]), "path:"+c.invalid) {
+				t.Errorf("the page hears %v, want %s in it", got.body["invalid"], c.invalid)
+			}
+		})
+	}
+}
+
+// An address that is none stands in the way of no new one, from the page, from the
+// server and in the first setup.
+func TestAnAddressInPlaceOfNone(t *testing.T) {
+	const broken = `{"address":"notes","aliases":["also none","` + home + `"]}`
+	w := setUp(t, at(home))
+	w.put(t, "address", broken)
+	if got, _ := w.save(t, at(moved), "/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
+		t.Errorf("from the page = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+	w.put(t, "address", broken)
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); err != nil || w.stored(t) != moved {
+		t.Errorf("from the server = %v, stored %q", err, w.stored(t))
+	}
+	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
+		t.Errorf("the names are %+v, want the one that is a name kept", last)
+	}
+	fresh := newWorld(t)
+	fresh.put(t, "address", broken)
+	fresh.setUpFrom(t, at(home))
+	if got := fresh.stored(t); got != home {
+		t.Errorf("after the first setup %q, want the name it was opened by", got)
+	}
+}
+
 // The way back from the server.
 func TestSetAddress(t *testing.T) {
 	w := setUp(t, at(home))

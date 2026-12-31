@@ -159,7 +159,7 @@ func (c calls) owner(ctx context.Context, tx *sqlitestore.Tx) error {
 func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Address, now Address) error {
 	old := defaultAddress()
 	if was != nil {
-		old = *was
+		old = was.usable()
 	}
 	c.opened(ctx, f, old, now)
 	if now.Address == old.Address {
@@ -169,7 +169,7 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if !ok {
 		return errStore
 	}
-	factors, err := c.set.factors.Get(ctx, tx)
+	factors, err := c.set.factorsIn(ctx, tx)
 	if err != nil {
 		return err
 	}

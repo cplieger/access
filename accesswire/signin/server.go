@@ -30,7 +30,7 @@ func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.First
 		return errStore
 	}
 	_, err := f.s.address.Change(ctx, t, first.Owner.Username, func(v *Address) error {
-		if v.Address == "" { // one that is there outlives the accounts
+		if v.usable().Address == "" { // one that is there outlives the accounts
 			v.move(Origin(at.String()))
 		}
 		return nil
@@ -38,11 +38,13 @@ func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.First
 	return err
 }
 
-// move makes to the address and keeps the old one as a further name.
+// move makes to the address and keeps the old one as a further name. What is no
+// name goes, since the check would refuse the new address for it.
 func (v *Address) move(to Origin) {
+	*v = v.usable()
 	old := v.Address
 	v.Address = to
-	v.Aliases = slices.DeleteFunc(slices.Clone(v.Aliases), func(a Origin) bool { return a == to })
+	v.Aliases = slices.DeleteFunc(v.Aliases, func(a Origin) bool { return a == to })
 	if old != "" && old != to {
 		v.Aliases = append(v.Aliases, old)
 	}
@@ -81,7 +83,7 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	factors, err := s.factors.Get(ctx, tx)
+	factors, err := s.factorsIn(ctx, tx)
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
