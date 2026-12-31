@@ -43,9 +43,7 @@ func TestCheckClient(t *testing.T) {
 				o.TokenEndpoint = srv.URL
 			}
 			if name == "nobody_there" {
-				srv := httptest.NewServer(http.NotFoundHandler())
-				o.TokenEndpoint = srv.URL
-				srv.Close()
+				o.TokenEndpoint = "http://127.0.0.1:1" // a closed server's port may be another test's by now
 			}
 			cfg := configFor(accesstest.NewIdP(t, o))
 			cfg.ClientSecret = masked.NewSecret(tc.secret)

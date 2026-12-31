@@ -411,10 +411,8 @@ func TestALoginServiceNeedsTheAddress(t *testing.T) {
 func TestATestOfTheLoginService(t *testing.T) {
 	w := setUp(t, at(home))
 	plain, own := accesstest.NewIdP(t, accesstest.IdPOptions{LastingKeys: true, GroupsNeedScope: true, Groups: []string{"family"}}), accesstest.NewIdP(t, accesstest.IdPOptions{TLS: true})
-	nobody := httptest.NewServer(http.NotFoundHandler())
-	gone := nobody.URL
+	const gone = "http://127.0.0.1:1" // a closed server's port may be another test's by now
 	empty := httptest.NewServer(http.NotFoundHandler())
-	nobody.Close()
 	away := accesstest.NewIdP(t, accesstest.IdPOptions{TokenEndpoint: gone + "/token"})
 	t.Cleanup(empty.Close)
 	for name, tc := range map[string]struct {
