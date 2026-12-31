@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/totp"
 )
 
@@ -70,7 +71,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventKeyRightsChanged, account.EventKeyPaused, account.EventKeyResumed,
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRightsChanged, account.EventUserRenamed,
 		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
-		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRightsSynced,
+		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRightsSynced, account.EventProviderWithdrew,
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
@@ -999,6 +1000,15 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 				t.Fatalf("a first SetPassword = %v", err)
 			}
 			note(logOf(t, p.mem))
+		})
+		t.Run("provider", func(t *testing.T) {
+			t.Parallel()
+			a := newScripted(t, true, nil)
+			a.answer = wiring.OIDCAnswer{Outcome: wiring.OIDCRefused, Sent: true}
+			at := a.now()
+			_, session, _ := a.managed(t, account.ProviderCheck{Key: "sealed", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+			_, _ = a.authenticate(t.Context(), session)
+			note(logOf(t, a.mem))
 		})
 		t.Run("browser_sweep", func(t *testing.T) {
 			t.Parallel()

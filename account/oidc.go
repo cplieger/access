@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -171,12 +172,29 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 	}
 	if err == nil && done.pending.backs() {
 		done.pending.TrustedDevice = c.TrustedDevice
+		s.asks.hold(claims.Identity, claims.Key, s.now(), s.now().Add(pendingLinkLifetime))
 		err = s.issuePending(ctx, w, set.Binding, c.Presented, &done.pending, &rules.Rules)
 	}
 	if err != nil {
 		return OIDCOutcome{}, failureTarget(flow), err
 	}
+	if set.WantKey != nil && s.keyless(ctx, &done.out) {
+		set.WantKey(w, s.authn.Cookie())
+	}
 	return done.out, "", nil
+}
+
+// keyless reports whether out signed somebody in about whom nobody can ask later.
+func (s *Service) keyless(ctx context.Context, out *OIDCOutcome) bool {
+	id := out.Issued.Session.UserID
+	if out.SignedIn.User != nil {
+		id = out.SignedIn.User.ID
+	}
+	if id == 0 {
+		return false
+	}
+	rec, found, err := lookup(ctx, s, func(tx Tx) (ProviderCheck, bool, error) { return tx.ProviderCheckByUserID(ctx, id) })
+	return err == nil && found && rec.Key == ""
 }
 
 // failureTarget is where a failed callback of flow returns: a link's or a
@@ -302,6 +320,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 	case in.User == nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: res.pending}, nil
 	}
+	s.askSoon(ctx, &r, in.User.ID)
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 }
 
@@ -325,6 +344,9 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 		if nameErr := s.renameLinkIn(ctx, tx, u, linkName(claims)); nameErr != nil {
 			return nil, nameErr
 		}
+		if seenErr := s.seenIn(ctx, tx, u, claims.Key); seenErr != nil {
+			return nil, seenErr
+		}
 		return u, s.syncRightsIn(ctx, tx, r, u, claims, res)
 	case s.singleUser:
 		return nil, refuse(ErrInvalidCredentials)
@@ -346,7 +368,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 			return nil, createErr
 		case fresh != nil:
 			res.created = true
-			return fresh, nil
+			return fresh, s.seenIn(ctx, tx, fresh, claims.Key)
 		}
 		res.pending.Suggested = suggestedName(name)
 	}
@@ -455,7 +477,7 @@ func linkName(claims wiring.OIDCClaims) string {
 // setLink links u to id, called name at the provider, or with the zero
 // identity ends its link.
 func (s *Service) setLink(u *access.User, id access.OIDCIdentity, name string) {
-	u.OIDC, u.OIDCName, u.UpdatedAt = id, name, s.now()
+	u.OIDC, u.OIDCName, u.UpdatedAt, u.Away = id, name, s.now(), ""
 }
 
 // renameLinkIn keeps name, what a sign-in's token calls u's identity now. A
@@ -609,7 +631,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if err := refusedBy(tx.CreateUser(ctx, fresh), ErrUsernameTaken); err != nil {
 		return nil, err
 	}
-	return fresh, nil
+	return fresh, s.seenIn(ctx, tx, fresh, wiring.OIDCKey{})
 }
 
 // flowSession is the session a refused link or step-up token is journalled
@@ -778,7 +800,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 	}
 	s.setLink(u, link.identity(), link.UsernameHint)
 	endGrants(u)
-	if writeErr := tx.UpdateUser(ctx, u); writeErr != nil {
+	if writeErr := cmp.Or(tx.UpdateUser(ctx, u), s.seenIn(ctx, tx, u, wiring.OIDCKey{})); writeErr != nil {
 		return writeErr
 	}
 	if !mode.dormantFor(u) {
@@ -831,7 +853,7 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 		}
 		s.setLink(u, access.OIDCIdentity{}, "")
 		endGrants(u)
-		if err := tx.UpdateUser(ctx, u); err != nil {
+		if err := cmp.Or(tx.UpdateUser(ctx, u), tx.DeleteProviderCheck(ctx, u.ID)); err != nil {
 			return err
 		}
 		j.add(Event{Kind: EventOIDCUnlinked, At: s.now(), UserID: p.User.ID, Actor: eventActor(As(p))})
@@ -890,7 +912,7 @@ func (s *Service) guardUnlinkIn(ctx context.Context, tx Tx, u *access.User) erro
 func (s *Service) unlinkWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User) error {
 	s.setLink(target, access.OIDCIdentity{}, "")
 	endGrants(target)
-	if err := tx.UpdateUser(ctx, target); err != nil {
+	if err := cmp.Or(tx.UpdateUser(ctx, target), tx.DeleteProviderCheck(ctx, target.ID)); err != nil {
 		return err
 	}
 	sessions, err := tx.DeleteUserSessions(ctx, target.ID, "")

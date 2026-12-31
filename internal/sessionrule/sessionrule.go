@@ -1,10 +1,11 @@
 // Package sessionrule lets account install the session policy it applied
 // into an access.Authenticator, which cannot import account. It imports only
-// context and time, so both sides can import it.
+// the standard library, so both sides can import it.
 package sessionrule
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -29,6 +30,16 @@ var Install func(authn any, verify func(context.Context) Policy, applied func() 
 // the request. end reads the session again and reports whether it ended it.
 // Package access sets it at init.
 var OldCookie func(authn any, end func(ctx context.Context, cookie string) (bool, error))
+
+// Still makes authn, an *access.Authenticator, call still for each principal of a
+// session or an API key whose user is linked to a login service and is no owner,
+// before it grants it. away is whether the user's Away is set. ErrAway refuses the
+// principal, and again makes authn read its credential anew, since an answer of
+// the login service may have ended it. Package access sets it at init.
+var Still func(authn any, still func(ctx context.Context, userID int64, away bool) (again bool, err error))
+
+// ErrAway is still's refusal of a user whom the login service lets in no more.
+var ErrAway = errors.New("access: the login service lets this user in no more")
 
 // Configured answers the session timeouts authn, an *access.Authenticator,
 // is configured with now: Config.TimeoutSource over the static ones. Package

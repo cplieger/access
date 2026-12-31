@@ -46,6 +46,11 @@ const (
 	// forgot it, which ended the sessions in SessionIDs, or ten failed tries in
 	// a row did (LogDetailBrowserFailures), which ended none.
 	EventBrowserForgotten EventKind = "browser_forgotten"
+	// EventProviderWithdrew is a user the single sign-on provider lets in no more,
+	// why in the log entry's Detail (an access.Away). It ended the sessions in
+	// SessionIDs, and of an account managed there alone the API keys and
+	// invitations rest.
+	EventProviderWithdrew EventKind = "provider_withdrew"
 	EventOwnerSet         EventKind = "owner_set"
 	EventOwnerRemoved     EventKind = "owner_removed"
 	EventSSOModeChanged   EventKind = "sso_mode_changed"
@@ -176,6 +181,7 @@ var eventKinds = [...]struct {
 	{EventMethodLocked, LogClassChange, AudienceAccounts, holdsKept},
 	{EventMethodReenabled, LogClassChange, AudienceAccounts, holdsKept},
 	{EventBrowserForgotten, LogClassSession, AudienceOwn, holdsOfSessions},
+	{EventProviderWithdrew, LogClassChange, AudienceOwn, holdsOfUser},
 	{EventOwnerSet, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventOwnerRemoved, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventSSOModeChanged, LogClassChange, AudienceAccounts, holdsKept},

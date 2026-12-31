@@ -963,6 +963,32 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 	return t.inner.DeleteTemporaryPassword(ctx, userID)
 }
 
+func (t *faultTx) ProviderCheckByUserID(ctx context.Context, userID int64) (account.ProviderCheck, bool, error) {
+	if err := t.s.refusableRead(ctx, t.update, "ProviderCheckByUserID"); err != nil {
+		return account.ProviderCheck{}, false, err
+	}
+	return t.inner.ProviderCheckByUserID(ctx, userID)
+}
+
+func (t *faultTx) SetProviderCheck(ctx context.Context, rec account.ProviderCheck) error {
+	if err := t.s.write(ctx, t.update, "SetProviderCheck", ""); err != nil {
+		return err
+	}
+	return t.inner.SetProviderCheck(ctx, rec)
+}
+
+func (t *faultTx) SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error) {
+	t.s.read(ctx, t.update, "SilentProviderChecks", "")
+	return t.inner.SilentProviderChecks(ctx, asked, silent)
+}
+
+func (t *faultTx) DeleteProviderCheck(ctx context.Context, userID int64) error {
+	if err := t.s.write(ctx, t.update, "DeleteProviderCheck", ""); err != nil {
+		return err
+	}
+	return t.inner.DeleteProviderCheck(ctx, userID)
+}
+
 func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {
 	if err = t.s.refusableRead(ctx, t.update, "SSOMode"); err != nil {
 		return mode, false, err

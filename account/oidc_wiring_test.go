@@ -212,6 +212,9 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		if slices.Contains(mints, step.name) {
 			want++
 		}
+		if step.name == "link_own" { // the first request of somebody linked looks whether to ask about them
+			want++
+		}
 		if got := calls.Load(); got != want {
 			t.Errorf("%s resolved Rules.OIDC %d times, want %d", step.name, got, want)
 		}

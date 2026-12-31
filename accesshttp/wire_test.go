@@ -149,12 +149,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
-	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
+	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4), Away: access.AwayRefused}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
 	listed.User.MadeBy = []access.Maker{{UserID: 3, Name: "sam@home"}, {KeyID: 5, Name: "backup script"}}
 	wantListed := wantUser
-	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true}
+	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true, Away: access.AwayRefused}
 	wantListed.Self = true
 	wantListed.MadeBy = []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{

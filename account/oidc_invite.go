@@ -24,7 +24,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
 	in, err := s.acceptOIDC(ctx, r, c, &oidcAcceptance{
-		hash: hash, id: claims.Identity, name: linkName(claims), authTime: claims.AuthTime, admits: admitsClaims(&claims),
+		hash: hash, id: claims.Identity, name: linkName(claims), authTime: claims.AuthTime, admits: admitsClaims(&claims), key: claims.Key,
 	})
 	if deniedErr := s.deniedAtCommit(ctx, c, claims.Identity, err); deniedErr != nil {
 		return oidcResult{}, deniedErr
@@ -118,6 +118,7 @@ type oidcAcceptance struct {
 	hash     access.Hash
 	id       access.OIDCIdentity
 	name     string // linkName of id
+	key      wiring.OIDCKey
 }
 
 // acceptOIDC is one Update that accepts in's invite under the Rules read
@@ -141,12 +142,15 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 			if acceptErr := s.acceptIn(ctx, tx, in.hash, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
 			}
-			return &acc.user, nil
+			return &acc.user, s.seenIn(ctx, tx, &acc.user, in.key)
 		},
 		announce: acc.announce,
 	})
 	if err == nil && acc.spent {
 		err = access.ErrTokenInvalid
+	}
+	if err == nil {
+		s.askSoon(ctx, &r, acc.user.ID)
 	}
 	return signedIn, err
 }

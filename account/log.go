@@ -49,8 +49,9 @@ type LogEntry struct {
 	ActorLabel     string // the acting session's Label, or the acting key's Label
 	ActorUserAgent string // the acting session's UserAgent
 	ActorKeySuffix string // the acting key's Suffix
-	// Detail is an app entry's own detail, or one of the library's LogDetail
-	// values; empty on every other library entry.
+	// Detail is an app entry's own detail, one of the library's LogDetail
+	// values, or an access.Away on a provider_withdrew entry; empty on every
+	// other library entry.
 	Detail string
 	// What the subject and the actor were called at At, or last before they were
 	// deleted; empty for nobody.

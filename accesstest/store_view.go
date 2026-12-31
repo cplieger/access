@@ -90,6 +90,10 @@ func (readTx) SetTemporaryPassword(context.Context, access.TemporaryPassword) er
 	return errReadOnly
 }
 func (readTx) DeleteTemporaryPassword(context.Context, int64) error { return errReadOnly }
+func (readTx) SetProviderCheck(context.Context, account.ProviderCheck) error {
+	return errReadOnly
+}
+func (readTx) DeleteProviderCheck(context.Context, int64) error { return errReadOnly }
 
 func (readTx) SetSSOMode(context.Context, account.SSOMode) error             { return errReadOnly }
 func (readTx) SetSessionPolicy(context.Context, account.SessionPolicy) error { return errReadOnly }

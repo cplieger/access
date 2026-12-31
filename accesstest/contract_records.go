@@ -65,6 +65,10 @@ func (c *contract) absence(t *testing.T) {
 			v, f, err := s.TemporaryPasswordByUserID(ctx, 1)
 			return reflect.ValueOf(v).IsZero(), f, err
 		},
+		"ProviderCheckByUserID": func() (bool, bool, error) {
+			v, f, err := s.ProviderCheckByUserID(ctx, 1)
+			return reflect.ValueOf(v).IsZero(), f, err
+		},
 	}
 	for name, lookup := range lookups {
 		if isNil, found, err := lookup(); !isNil || found || err != nil {

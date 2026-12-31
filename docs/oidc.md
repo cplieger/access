@@ -195,6 +195,43 @@ Many providers keep the ID token small and answer the rest at their UserInfo end
 
 Google and Microsoft Entra answer no groups there. Entra sends them in the ID token once the app registration asks for them, and Google has them only in an API of their own, so name another claim, such as `hd`, in a rule for Google.
 
+## Asking whether somebody is still there
+
+`Config.LastingKeys` makes a sign-in ask for a key that outlives the person's stay at the provider: the scope `offline_access` where the discovery document lists it, or `access_type=offline` at Google. The provider answers with a refresh token (RFC 6749 section 1.5). `account` keeps it sealed, and [asks with it](identity.md#is-somebody-still-there).
+
+A question is one refresh (RFC 6749 section 6), then UserInfo where the provider has it. The key is sent once per question, with the way of naming the client that worked at the sign-in. A new key is stored before the rest of the answer is read, since many providers take a second use of the old one for a theft. The new ID token has to be of the same issuer, client and person (OpenID Connect Core 1.0 section 12.2). A claim counts from UserInfo first, then from the ID token. While UserInfo cannot be reached the whole answer counts as none, since some ID tokens repeat what was true at the sign-in.
+
+Where a provider refuses a sign-in because of the scope, the person sees once that it did not work. That browser's sign-ins go without the scope for a week (the cookie `__Host-<Name>_oidc_hint`), and the log has a warning. Kanidm and Casdoor show such a refusal on a page of their own: allow the scope there before you set `LastingKeys`.
+
+### What the provider needs to be asked
+
+| Provider | What to set there |
+| --- | --- |
+| Authentik | At the app's provider, tick the scope `offline_access` and the grant "Refresh token" |
+| Authelia | Allow the scope `offline_access` for the client, and set the life of its refresh tokens to 30 days, since 90 minutes is the default. It shows its consent page at each sign-in then |
+| Keycloak | Nothing, as long as people keep the role `offline_access`, which everybody has at first. Whoever has it not sees a failed sign-in once, and signs in once a week |
+| Zitadel | At the app, tick the grant "Refresh Token". At the project, tick "Assert Roles on Authentication" if your rules go by roles |
+| Pocket ID | Nothing. Choose the groups at the app if only some people may use it |
+| Kanidm | Let the key live longer: `kanidm system oauth2 set-refresh-token-expiry <app> 2592000`, and `kanidm group account-policy auth-expiry <group> 2592000`, which counts for every app of these people |
+| Rauthy | At the client, switch on the flow `refresh_token`, and set `refresh_token_lifetime = '30d'` in its configuration |
+| Dex | A client of its own for each app, and any storage but `memory`. It does not say that somebody was deleted, so take them out of their group first |
+| Casdoor | At the application, keep the grant `refresh_token` and set "Refresh token expire" to 720 hours. Add `offline_access` if the application has a list of scopes |
+| Ory Hydra | It knows no people, so it says yes for everybody. A hook of your own (`oauth2.refresh_token_hook`) can ask your identity service. Set a rotation grace period of 60 seconds |
+| Microsoft Entra ID | At the app registration, add the groups claim to the ID token, with "Groups assigned to the application". At the enterprise application, set "Assignment required" |
+| Okta | At the app, tick "Refresh Token", and add the groups claim under "Sign On" |
+| Auth0 | At the application, allow "Refresh Token". At the API, tick "Allow Offline Access". With rotation, set an overlap of 60 seconds |
+| Google | Nothing. Each person sees its consent page once, and once more where the app had no key of them |
+
+Give keys the longest life your provider has. A key that ran out while somebody was away costs them one more sign-in. Some providers end every key after a fixed time, however often it is used, such as Zitadel after 90 days and Auth0 after 30. That looks like a no: the person signs in again, and the API keys of an account the provider manages rest until then. Rauthy takes a key only once the access token has run out, so set a short life for its access tokens.
+
+A few things a provider cannot tell your app, or tells wrongly:
+
+- **Ory Hydra without a hook goes on saying yes** about somebody who has gone, and so does Dex with its own sessions switched on. Disable the account in the app too. Without them Dex gives no answer about somebody who was deleted, so they are out after a week.
+- **Authelia says that somebody has gone by stating no name of them.** It states none while its LDAP server is down either. So that counts as a no once two questions in a row, an hour apart, bring no name.
+- **Pocket ID lets a person untick `offline_access` on its page.** Then the key ends with their stay there, and they sign in to the app again each time it does.
+- **Google gives a key at the first consent alone.** Where your app has none of somebody, their next sign-in in that browser asks for their consent again.
+- **A wrong client secret** counts as no answer. Once it is right, the same keys work.
+
 ## The key cache
 
 The key set read at `NewProvider` is cached and used until a fetch replaces it. A fetch happens in two cases:

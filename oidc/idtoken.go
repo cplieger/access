@@ -4,6 +4,9 @@ import (
 	"crypto/subtle"
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -18,6 +21,9 @@ type claimRules struct {
 	clientID string
 	nonce    string
 	flow     wiring.OIDCFlow
+	// refreshed is for the ID token of a later answer, which need not repeat the
+	// nonce (OpenID Connect Core 1.0 §12.2).
+	refreshed bool
 }
 
 const (
@@ -34,6 +40,11 @@ const (
 const (
 	googleIssuer         = "https://accounts.google.com"
 	googleIssuerNoScheme = "accounts.google.com"
+)
+
+const (
+	claimACR = "acr"
+	claimAMR = "amr"
 )
 
 // idClaims are the claims checkIDToken compares, each read by its kind.
@@ -57,6 +68,9 @@ func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, map[string]
 	m, err := jsonmember.Object(payload)
 	if err != nil {
 		return wiring.OIDCClaims{}, nil, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
+	}
+	if _, repeated := m["nonce"]; r.refreshed && !repeated {
+		m["nonce"] = jsontext.Value(strconv.Quote(r.nonce)) // rand.Text, so it needs no escape
 	}
 	ic, err := readIDClaims(m)
 	if err != nil {
@@ -207,19 +221,37 @@ func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 	return c, nil
 }
 
-// stringClaims is every member of m that is a string, as one element, or an
-// array of strings, but an amr that is not an array and an acr that is not
-// a string (OpenID Connect Core 1.0 §2).
+// stringClaims is every member of m that is a string, as one element, an array
+// of strings, or an object of objects, as the list of its names: Zitadel states
+// roles so, each with the organizations that gave it
+// (https://zitadel.com/docs/apis/openidoauth/claims). Any other object is left
+// out, since {"admin":false} would name admin; so are an amr that is not an array
+// and an acr that is not a string (OpenID Connect Core 1.0 §2).
 func stringClaims(m map[string]jsontext.Value) map[string][]string {
 	out := make(map[string][]string, len(m))
 	for claim, v := range m {
-		if one, isString := jsonmember.String(v); isString && claim != "amr" {
+		if one, isString := jsonmember.String(v); isString && claim != claimAMR {
 			out[claim] = []string{one}
-		} else if many, isStrings := jsonmember.Strings(v); isStrings && claim != "acr" {
+		} else if many, isStrings := jsonmember.Strings(v); isStrings && claim != claimACR {
 			out[claim] = many
+		} else if names, is := rolesOf(v); is && claim != claimAMR && claim != claimACR {
+			out[claim] = names
 		}
 	}
 	return out
+}
+
+func rolesOf(v jsontext.Value) (names []string, ok bool) {
+	roles, err := jsonmember.Object(v)
+	if err != nil {
+		return nil, false
+	}
+	for _, given := range roles {
+		if given.Kind() != '{' {
+			return nil, false
+		}
+	}
+	return slices.Sorted(maps.Keys(roles)), true
 }
 
 // emailVerified reads a JSON boolean, or the string "true" or "false",

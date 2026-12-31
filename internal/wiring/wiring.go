@@ -165,6 +165,16 @@ type OIDCOps struct {
 	// token's claims, with those of needed, which the caller's rules read, and
 	// the names the provider states at its UserInfo endpoint alone.
 	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback, needed []string) (OIDCFlow, OIDCClaims, error)
+	// Ask asks the provider with key, an OIDCKey's Sealed, whether its person is
+	// still there, and answers their claims of now, those of needed among them.
+	// When the provider gave another key, keep stores it before anything of the
+	// answer is looked at, since the one before is used up; an error of keep is
+	// OIDCNoAnswer. One key is sent once: a second use can be taken for a theft.
+	// nil while the provider is configured to ask nothing.
+	Ask func(ctx context.Context, key string, needed []string, keep func(OIDCKey) error) OIDCAnswer
+	// WantKey makes the browser's next sign-in ask its person for their consent
+	// again, for a provider that gives a key at no other. nil for any other.
+	WantKey func(w http.ResponseWriter, session access.CookieConfig)
 	// Issuer is the provider's issuer identifier.
 	Issuer string
 	// Name is the provider's display name in its RFC 8266 enforced form.
@@ -173,6 +183,52 @@ type OIDCOps struct {
 	// equal for two providers exactly when a flow one began finishes on the
 	// other.
 	Binding []byte
+}
+
+// OIDCKey is what Ask asks about one person with: the provider's lasting key, a
+// refresh token, and what reading an answer to it needs.
+type OIDCKey struct {
+	// From and Until are when the provider takes it, each zero while nobody can
+	// tell. One sent before From may be destroyed.
+	From, Until time.Time
+	// Sealed is empty for no key.
+	Sealed string
+}
+
+// OIDCOutcome is what an answer to Ask says.
+type OIDCOutcome uint8
+
+const (
+	// OIDCNoAnswer says nothing about the person: ask again.
+	OIDCNoAnswer OIDCOutcome = iota
+	// OIDCGood is a person who is there, with Claims.
+	OIDCGood
+	// OIDCGone is a person of whom the provider states no name any more, where it
+	// did when they signed in.
+	OIDCGone
+	// OIDCDenied is a refusal of the person, which no other key would change.
+	OIDCDenied
+	// OIDCRefused is a refusal of the key. Whether the person has gone, or the key
+	// has run out or was used, the age of the last good answer says.
+	OIDCRefused
+	// OIDCUnusable is a key that nobody can ask with: it does not open, or belongs
+	// to another provider entry.
+	OIDCUnusable
+	// OIDCNotSetUp is a provider that does not let this app ask at all.
+	OIDCNotSetUp
+)
+
+// OIDCAnswer is what Ask heard.
+type OIDCAnswer struct {
+	Claims OIDCClaims
+	// Code is the provider's error code as RFC 6749 names it, "other" for one it
+	// does not, and Status the HTTP status; both for the log.
+	Code    string
+	Status  int
+	Outcome OIDCOutcome
+	// Sent reports that the key left this process, so that it may be used up also
+	// when no answer came.
+	Sent bool
 }
 
 // OIDCIntent is what a single sign-on flow is for. The flow cookie seals its
@@ -240,4 +296,16 @@ type OIDCClaims struct {
 	// HasAuthTime reports that the token stated auth_time, the Unix epoch
 	// included.
 	HasAuthTime bool
+	// Key asks about this person later, when the provider gave one and is
+	// configured to be asked.
+	Key OIDCKey
+}
+
+// Name is the name c states of the person: a confirmed address, else the name
+// they chose, else none.
+func (c *OIDCClaims) Name() string {
+	if c.Email != "" && c.EmailVerified {
+		return c.Email
+	}
+	return c.PreferredUsername
 }

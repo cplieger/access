@@ -15,12 +15,13 @@ import (
 
 // FuzzClaimsStrings: any claim value is in Strings as the string, or the
 // strings it holds, when it is one or an array of them
-// (OpenID Connect Core 1.0 §5.1), and absent for any other value, a number
+// (OpenID Connect Core 1.0 §5.1), or the names of an object of objects, as
+// Zitadel states roles, and absent for any other value, a number
 // past float64's range included (RFC 8259 §6 leaves the range to the
 // implementation); a payload that is no JSON object with unique names and
 // valid UTF-8 is refused; it never panics.
 func FuzzClaimsStrings(f *testing.F) {
-	for _, seed := range []string{`"admins"`, `["a","b"]`, `[]`, `null`, `3`, `1E1000`, `["a",1E1000]`, `["a",1]`, `{"a":"b"}`, `"\u0000"`, `[`, ``, `[null]`, `["a"] x`, "\"\xff\"", `[{"a":1,"a":2}]`} {
+	for _, seed := range []string{`"admins"`, `["a","b"]`, `[]`, `null`, `3`, `1E1000`, `["a",1E1000]`, `["a",1]`, `{"a":"b"}`, `{}`, `{"a":{"b":1E1000},"c":{}}`, `{"a":null}`, `"\u0000"`, `[`, ``, `[null]`, `["a"] x`, "\"\xff\"", `[{"a":1,"a":2}]`} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
@@ -55,7 +56,13 @@ func FuzzClaimsStrings(f *testing.F) {
 				want = append(want, s)
 			}
 		default:
-			wantOK = false
+			var roles map[string]map[string]jsontext.Value
+			wantOK = doc["g"].Kind() == '{' && json2.Unmarshal(doc["g"], &roles) == nil
+			for name, given := range roles {
+				want = append(want, name)
+				wantOK = wantOK && given != nil
+			}
+			slices.Sort(want)
 		}
 		if ok != wantOK || ok && !slices.Equal(got, want) {
 			t.Fatalf("Strings[g] of %q = %q, %t; want %q, %t", raw, got, ok, want, wantOK)

@@ -109,6 +109,13 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, 
 		if err := s.secondFactorRow(ctx, tx, r.Rules, &row); err != nil {
 			return nil, err
 		}
+		rests, err := restsIn(ctx, tx, &r, &users[i])
+		if err != nil {
+			return nil, err
+		}
+		if rests {
+			row.Away = users[i].Away
+		}
 		listed = append(listed, row)
 	}
 	return listed, nil

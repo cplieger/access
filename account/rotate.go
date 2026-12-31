@@ -170,6 +170,7 @@ func rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect acce
 	next.RenewedAt, next.PreviousUntil, next.Renewal, next.PreviousRenewal = time.Time{}, time.Time{}, access.Hash{}, access.Hash{}
 	if method != "" {
 		next.AuthMethod = method
+		next.ViaProvider = sess.ViaProvider || method == access.MethodOIDC
 	}
 	if !at.IsZero() {
 		next.StepUpTime = at

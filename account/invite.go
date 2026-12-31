@@ -284,9 +284,11 @@ func (s *Service) inviteAdmits(ctx context.Context, invite *access.OneTimeToken)
 // liveInvite is the invite stored under hash while it can still create its
 // account: an absent, expired or other-purpose token, one naming no account,
 // and one whose name a user holds are each access.ErrTokenInvalid, so the
-// answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8).
+// answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8). It counts
+// as a use of the app by its giver, about whom the provider may be asked.
 func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneTimeToken, error) {
-	return read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
+	linked := false
+	invite, err := read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
 		invite, found, err := tx.OneTimeTokenByHash(ctx, hash)
 		switch {
 		case err != nil:
@@ -300,8 +302,14 @@ func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneT
 		case held:
 			return access.OneTimeToken{}, refuse(access.ErrTokenInvalid)
 		}
-		return invite, nil
+		giver, found, giverErr := tx.UserByID(ctx, invite.IssuedByUser)
+		linked = giverErr == nil && found && !isOwner(giver) && !giver.OIDC.IsZero()
+		return invite, giverErr
 	})
+	if err == nil && linked { // they may not have used the app since the provider let go of them
+		s.usedNow(ctx, invite.IssuedByUser)
+	}
+	return invite, err
 }
 
 // accepted is what an acceptance's Update did: the user, the re-read
@@ -364,8 +372,8 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 			return err
 		}
 	}
-	giver, found, err := tx.UserByID(ctx, tok.IssuedByUser)
-	if err != nil || !found || !giver.Enabled {
+	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser)
+	if err != nil || giver == nil {
 		acc.spent = err == nil
 		return err
 	}
@@ -380,6 +388,25 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		return createErr
 	}
 	return nil
+}
+
+// giverIn is the user who gave an invitation, nil once they are gone or switched
+// off. That of a giver whose own rest is access.ErrTokenInvalid and spends nothing,
+// since they may come back.
+func (s *Service) giverIn(ctx context.Context, tx Tx, userID int64) (*access.User, error) {
+	giver, found, err := tx.UserByID(ctx, userID)
+	if err != nil || !found || !giver.Enabled {
+		return nil, err
+	}
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return nil, refuse(err)
+	}
+	rests, err := restsIn(ctx, tx, &r, giver)
+	if err == nil && rests {
+		err = refuse(access.ErrTokenInvalid)
+	}
+	return giver, err
 }
 
 // tokenIssuer re-checks the issuer keyID of a key-issued token inside the

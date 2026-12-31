@@ -459,6 +459,9 @@ type UserMethodsView struct {
 	// WaitingApproval marks a registration no admin has approved; enabling
 	// the user approves it.
 	WaitingApproval bool `json:"waiting_approval"`
+	// Away is why the user's API keys and invitations rest until the login
+	// service lets them in again; absent while they do not.
+	Away access.Away `json:"away,omitempty"`
 }
 
 // TemporaryPasswordView is a listed user's live temporary password.
@@ -1050,7 +1053,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	}
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
-		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval,
+		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval, Away: l.Away,
 	}
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}

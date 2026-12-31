@@ -18,7 +18,14 @@ func Method(p *Provider) wiring.OIDC {
 }
 
 func (p *Provider) ops() wiring.OIDCOps {
-	return wiring.OIDCOps{Issuer: p.cfg.IssuerURL, Name: p.cfg.Name, Binding: p.binding, Begin: p.begin, Finish: p.finish}
+	ops := wiring.OIDCOps{Issuer: p.cfg.IssuerURL, Name: p.cfg.Name, Binding: p.binding, Begin: p.begin, Finish: p.finish}
+	if p.cfg.LastingKeys != nil {
+		ops.Ask = p.ask
+		if p.cfg.IssuerURL == googleIssuer {
+			ops.WantKey = p.wantKey
+		}
+	}
+	return ops
 }
 
 // bindingOf is the SHA-256 over cfg's issuer, client ID and redirect URL,

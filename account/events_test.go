@@ -218,6 +218,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventRightsChanged:       "user",
 		account.EventRightsSynced:        "user",
 		account.EventOwnerSet:            "user",
+		account.EventProviderWithdrew:    "user", // its keys' holds too, where they rest
 		account.EventOwnerRemoved:        "user",
 		// A credential binding changed; the change may rotate the acting
 		// session or key, and the event names only the user.

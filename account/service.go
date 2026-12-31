@@ -59,8 +59,9 @@ type Service struct {
 	// unverifiable holds the unverifiableKey of every ERROR
 	// reportUnverifiable logged.
 	unverifiable sync.Map
+	asks         *askers
 	cancel       context.CancelFunc
-	done         chan struct{}
+	done         chan struct{} // closed once the sweep and the last question have ended
 	hooks        testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
@@ -78,6 +79,7 @@ type Service struct {
 	rulesLog    warnlimit.Limiter
 	heldLog     warnlimit.Limiter
 	claimWarn   warnlimit.Limiter
+	askWarn     warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
@@ -155,6 +157,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
 		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
 		done:          make(chan struct{}),
+		asks:          newAskers(),
 		allowance:     newAllowance(),
 		names:         keylock.New(strings.Compare),
 		steps:         keylock.New(strings.Compare),
@@ -205,10 +208,17 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
 	sessionrule.OldCookie(s.authn, s.endOldCookie)
+	sessionrule.Still(s.authn, s.stillThere)
 	rightlist.Set(s.authn, s.everyRight())
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
-	go s.run(sweepCtx)
+	var loops sync.WaitGroup
+	loops.Go(func() { s.run(sweepCtx) })
+	loops.Go(func() { s.runQuestions(sweepCtx) })
+	go func() {
+		loops.Wait()
+		close(s.done)
+	}()
 	return s, nil
 }
 
@@ -257,7 +267,8 @@ func validateConfig(cfg Config) error {
 	return nil
 }
 
-// Shutdown stops the sweep and waits for a sweep in progress, or returns
+// Shutdown stops the sweep and waits for a sweep and the questions to the single
+// sign-on provider in progress, or returns
 // ctx's error when ctx ends first; the sweep then still dispatches the
 // events of a cleanup call that returned and stops before the next. Every
 // operation called after Shutdown begins returns ErrServiceClosed. A second

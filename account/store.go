@@ -19,8 +19,8 @@ type UserStore interface {
 	// UpdateUser errors: ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken.
 	UpdateUser(ctx context.Context, user *access.User) error
 	// DeleteUser removes the user and, in the same transaction, every
-	// session, browser, passkey and key of the user, and the user's TOTP, RecoveryCode
-	// and TemporaryPassword. ErrNotFound when no user has id.
+	// session, browser, passkey and key of the user, and the user's TOTP, RecoveryCode,
+	// TemporaryPassword and ProviderCheck. ErrNotFound when no user has id.
 	DeleteUser(ctx context.Context, id int64) error
 	UserCount(ctx context.Context) (int, error)
 	// UsersWaiting returns at most limit users whose WaitingApproval is
@@ -183,6 +183,46 @@ type TemporaryPasswordStore interface {
 	DeleteTemporaryPassword(ctx context.Context, userID int64) error // idempotent
 }
 
+// ProviderCheck is what a [Service] keeps of asking the login service whether one
+// user is still there: with what, and what it heard.
+type ProviderCheck struct {
+	// Key is the login service's lasting key, sealed, empty for none, which it
+	// takes from KeyFrom until KeyUntil, each zero for no bound.
+	Key      string
+	KeyFrom  time.Time
+	KeyUntil time.Time
+	// SignedInAt is the user's last sign-in through the login service, and
+	// GoodAt when it last said that they are there, that sign-in included.
+	SignedInAt time.Time
+	GoodAt     time.Time
+	// AskedAt is the last question since that sign-in, or the last look at a record
+	// without a Key, and SilentSince the first of the last questions in a row that
+	// got no answer; each zero for none.
+	AskedAt     time.Time
+	SilentSince time.Time
+	// NamelessSince is the first of the last answers in a row that stated no name
+	// of the user, zero for none.
+	NamelessSince time.Time
+	UserID        int64
+	// Sent is whether Key has left for the login service before.
+	Sent bool
+	// Tried is whether a question since Key's sign-in got a good answer.
+	Tried bool
+}
+
+// ProviderCheckStore holds each user's one ProviderCheck, keyed by UserID
+// (rule 24).
+type ProviderCheckStore interface {
+	ProviderCheckByUserID(ctx context.Context, userID int64) (rec ProviderCheck, found bool, err error)
+	// SetProviderCheck writes rec over any record rec.UserID holds.
+	SetProviderCheck(ctx context.Context, rec ProviderCheck) error
+	DeleteProviderCheck(ctx context.Context, userID int64) error // idempotent
+	// SilentProviderChecks answers how many records have an AskedAt after asked
+	// while the later one of GoodAt and SilentSince is not after silent, and the
+	// earliest of these, zero for none.
+	SilentProviderChecks(ctx context.Context, asked, silent time.Time) (people int, since time.Time, err error)
+}
+
 // SSOModeStore holds the one stored [SSOMode] and whether it was ever set
 // (rule 26).
 type SSOModeStore interface {
@@ -321,6 +361,7 @@ type Tx interface {
 	TokenStore
 	SecondFactorStore
 	TemporaryPasswordStore
+	ProviderCheckStore
 	SSOModeStore
 	SessionPolicyStore
 	FailureStore
