@@ -48,7 +48,7 @@ func (s *Service) BeginTOTP(ctx context.Context, c Client, p access.Principal) (
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
-	if !s.totpOn(r) {
+	if !s.totpNew(r) {
 		return TOTPEnrolment{}, ErrTOTPDisabled
 	}
 	u, err := s.ownUser(ctx, p)
@@ -87,7 +87,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Enrolled{}, err
 	}
-	if !s.totpOn(r) {
+	if !s.totpNew(r) {
 		return Enrolled{}, ErrTOTPDisabled
 	}
 	u, e, err := s.enrolmentOf(ctx, p, in)

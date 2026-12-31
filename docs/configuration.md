@@ -318,7 +318,7 @@ Each sign-in method beside the password is optional: wire TOTP with `Config.TOTP
 
 ### Pending sign-ins
 
-A usable TOTP is one `Config.TOTP` wires while `Rules.DisableTOTP` is off; a usable passkey is one registered under the published relying party's ID while `Rules.MethodUsable` allows passkeys.
+A usable TOTP is one `Config.TOTP` wires while `Rules.DisableTOTP` is off, and while its key is `Away` nobody can set up another ([When the key file is gone](totp.md#when-the-key-file-is-gone)); a usable passkey is one registered under the published relying party's ID while `Rules.MethodUsable` allows passkeys.
 
 After a correct password, `PasswordLogin` answers either a session or an `account.Pending`: a ticket, the next step and the methods that step accepts. It answers `Pending` when the user holds a usable TOTP, or, under `RequireSecondFactor`, when the user holds a usable passkey (`NextSecondFactor`) or neither (`NextEnrol`). Passkey and OIDC sign-ins never pend.
 
