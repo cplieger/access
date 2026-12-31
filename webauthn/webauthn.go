@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/webauthn/internal/cose"
+	"github.com/cplieger/go/core/urlform"
 )
 
 //go:generate go run ../internal/cmd/genaaguids
@@ -124,7 +125,7 @@ type RelyingParty struct {
 	displayName string
 	// origins is the exact set CheckOrigin accepts; empty only under
 	// RPConfig.AllowSubdomains, where the host rule decides alone.
-	origins []access.Origin
+	origins []urlform.Origin
 }
 
 // ID returns the relying party identifier ceremonies are bound to. A stored
@@ -142,7 +143,7 @@ func (rp *RelyingParty) ID() string {
 // an RPConfig.Origins entry, or by default https://<ID> on the default port
 // (plus http://localhost for the ID localhost); a miss is
 // [access.OriginRejectNotAllowlisted].
-func (rp *RelyingParty) CheckOrigin(o access.Origin) error {
+func (rp *RelyingParty) CheckOrigin(o urlform.Origin) error {
 	if err := rp.policy(o); err != nil {
 		return err
 	}
@@ -156,13 +157,13 @@ func (rp *RelyingParty) CheckOrigin(o access.Origin) error {
 // scheme rule and is otherwise redundant with the host rule (New refuses an IP
 // relying-party ID): it exists so an address that can never carry a passkey is
 // reported as that, rather than as a missing scheme or an uncovered host.
-func (rp *RelyingParty) policy(o access.Origin) *access.OriginError {
+func (rp *RelyingParty) policy(o urlform.Origin) *access.OriginError {
 	refuse := func(reason access.OriginRejection) *access.OriginError {
 		return &access.OriginError{Origin: o.String(), RPID: rp.id, Reason: reason}
 	}
 	host := o.Host()
 	switch {
-	case o.IsZero():
+	case o == urlform.Origin{}:
 		return refuse(access.OriginRejectNoOrigin)
 	case net.ParseIP(host) != nil:
 		return refuse(access.OriginRejectIPHost)
@@ -236,12 +237,15 @@ func New(rp RPConfig) (*RelyingParty, error) {
 
 // listedOrigin parses an RPConfig.Origins entry and applies the host rule to
 // it, answering the refusal of either.
-func (rp *RelyingParty) listedOrigin(entry string) (access.Origin, *access.OriginError) {
-	o, err := access.ParseOrigin(entry)
-	if oe, ok := errors.AsType[*access.OriginError](err); ok {
-		return access.Origin{}, oe
+func (rp *RelyingParty) listedOrigin(entry string) (urlform.Origin, error) {
+	o, err := urlform.ParseOrigin(entry)
+	if err != nil {
+		return urlform.Origin{}, err
 	}
-	return o, rp.policy(o)
+	if refusal := rp.policy(o); refusal != nil {
+		return urlform.Origin{}, refusal
+	}
+	return o, nil
 }
 
 // The begins' refusals.
@@ -257,7 +261,7 @@ const challengeBytes = 32
 // newCeremony starts a ceremony of kind under rp at origin, expiring
 // access.PasskeyCeremonyTimeout after now. It copies userHandle and each
 // allowed ID, so the state never changes after the begin.
-func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
+func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin urlform.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
 	challenge := make([]byte, challengeBytes)
 	rand.Read(challenge) // never returns an error (Go 1.24+); it crashes instead
 	st := &ceremonyState{
@@ -323,7 +327,7 @@ func credentialDescriptors(creds []access.PasskeyCredential) []credentialDescrip
 // 64 bytes is refused (WebAuthn §5.4.3). The three ML-DSA parameter sets are
 // offered ahead of EdDSA, ES256 and RS256, so a post-quantum authenticator
 // registers a post-quantum credential and every other one still registers.
-func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (*credentialCreationOptions, *ceremonyState, error) {
+func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.PasskeyCredential, origin urlform.Origin, now time.Time) (*credentialCreationOptions, *ceremonyState, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
 		return nil, nil, err
 	}
@@ -359,7 +363,7 @@ func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.Passk
 // assertionOptions starts an assertion ceremony of kind at origin, at now:
 // WebAuthn §5.5's request options and their state. u and allow, the passkeys
 // it may answer with, are a reauthentication's user and nil for a login.
-func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind, u *access.User, allow []access.PasskeyCredential, now time.Time) (*credentialRequestOptions, *ceremonyState, error) {
+func (rp *RelyingParty) assertionOptions(origin urlform.Origin, kind ceremonyKind, u *access.User, allow []access.PasskeyCredential, now time.Time) (*credentialRequestOptions, *ceremonyState, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
 		return nil, nil, err
 	}

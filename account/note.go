@@ -3,6 +3,7 @@ package account
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"slices"
 
 	"github.com/cplieger/access"
@@ -125,7 +126,7 @@ func (s *Service) sendNotes(notes []note) {
 		id, l := notes[i].userID, &notes[i].letter
 		send, err := s.holdMail(l.Kind)
 		if err != nil {
-			s.askWarn.On(s.logger()).Warn("access.mail.note_refused", "user_id", id, "kind", l.Change, "error_type", errclass.Of(err))
+			s.sometimes(context.Background(), slog.LevelWarn, "access.mail.note_refused", "user_id", id, "kind", l.Change, "error_type", errclass.Of(err))
 			continue
 		}
 		if s.notes.take(id, now).After(now) {

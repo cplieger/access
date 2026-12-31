@@ -1780,8 +1780,8 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			if f := newBrowser(t).run(idp.Load(), p, signIn); !isDiscoveryStatus(f.err, http.StatusInternalServerError) || errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a new kid while the JWKS fails: Finish = %v, want the re-read's *access.OIDCDiscoveryError with Status 500, not ErrOIDCTokenInvalid", f.err)
 			}
-			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
-				t.Errorf("a second sign-in within the gate: Finish = %v, want ErrOIDCTokenInvalid", f.err)
+			if f := newBrowser(t).run(idp.Load(), p, signIn); !isDiscoveryStatus(f.err, http.StatusInternalServerError) {
+				t.Errorf("a second sign-in within the gate: Finish = %v, want the failed re-read's *access.OIDCDiscoveryError with Status 500", f.err)
 			}
 			want, unwanted := deflt, &given
 			if own {

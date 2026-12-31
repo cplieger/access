@@ -83,25 +83,26 @@ const (
 	CodeIdentityTaken           errcode.Code = "auth_identity_taken"
 	// CodeTreeChanged is a deletion of a whole tree that has grown since the
 	// caller looked at it.
-	CodeTreeChanged         errcode.Code = "auth_tree_changed"
-	CodeAlreadyLinked       errcode.Code = "auth_already_linked"
-	CodeCrossOrigin         errcode.Code = "auth_cross_origin"
-	CodeDuplicateCredential errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeUnknownRight        errcode.Code = "auth_unknown_right"
-	CodePasskeysUnavailable errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
-	CodeOriginRefused       errcode.Code = "auth_origin_refused"
-	CodeCeremonyInvalid     errcode.Code = "auth_ceremony_invalid"
-	CodeNotDiscoverable     errcode.Code = "auth_not_discoverable"
-	CodeUnknownCredential   errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeAssertionFailed     errcode.Code = "auth_assertion_failed"
-	CodeRegistrationFailed  errcode.Code = "auth_registration_failed"
-	CodeOIDCUnavailable     errcode.Code = "auth_oidc_unavailable"
-	CodeOIDCFailed          errcode.Code = "auth_oidc_failed"
-	CodeOIDCStateLost       errcode.Code = "auth_oidc_state_lost"
-	CodeSSOOnly             errcode.Code = "auth_sso_only"
-	CodeNotFound            errcode.Code = "not_found"
-	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
-	CodeInternalError       errcode.Code = "internal_error"
+	CodeTreeChanged             errcode.Code = "auth_tree_changed"
+	CodeAlreadyLinked           errcode.Code = "auth_already_linked"
+	CodeCrossOrigin             errcode.Code = "auth_cross_origin"
+	CodeDuplicateCredential     errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeUnknownRight            errcode.Code = "auth_unknown_right"
+	CodePasskeysUnavailable     errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
+	CodeOriginRefused           errcode.Code = "auth_origin_refused"
+	CodeCeremonyInvalid         errcode.Code = "auth_ceremony_invalid"
+	CodeNotDiscoverable         errcode.Code = "auth_not_discoverable"
+	CodeUnknownCredential       errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeAssertionFailed         errcode.Code = "auth_assertion_failed"
+	CodeRegistrationFailed      errcode.Code = "auth_registration_failed"
+	CodeOIDCUnavailable         errcode.Code = "auth_oidc_unavailable"
+	CodeOIDCProviderUnavailable errcode.Code = "auth_oidc_provider_unavailable"
+	CodeOIDCFailed              errcode.Code = "auth_oidc_failed"
+	CodeOIDCStateLost           errcode.Code = "auth_oidc_state_lost"
+	CodeSSOOnly                 errcode.Code = "auth_sso_only"
+	CodeNotFound                errcode.Code = "not_found"
+	CodeMethodNotAllowed        errcode.Code = "method_not_allowed"
+	CodeInternalError           errcode.Code = "internal_error"
 )
 
 type codeRow struct {
@@ -118,7 +119,7 @@ type codeRow struct {
 var codeTable = [...]codeRow{
 	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized, false},
 	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized, true},
-	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized, true},
+	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusForbidden, true},
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
 	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden, false},
@@ -145,14 +146,14 @@ var codeTable = [...]codeRow{
 	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest, false},
 	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable, false},
 	{CodePasswordOwnerOnly, "Only the owner may use a password here.", http.StatusForbidden, false},
-	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized, true},
+	{CodeCodeInvalid, "That code is not right.", http.StatusForbidden, true},
 	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden, true},
 	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable, true},
 	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden, false},
 	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict, false},
-	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized, false},
+	{CodeSetupTokenRequired, "A setup token is required.", http.StatusForbidden, false},
 	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden, false},
-	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized, true},
+	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusForbidden, true},
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict, true},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict, false},
 	{CodeTreeChanged, "Somebody joined since you looked. Look again before you delete.", http.StatusConflict, false},
@@ -162,13 +163,14 @@ var codeTable = [...]codeRow{
 	{CodeUnknownRight, "This app has no such permission.", http.StatusBadRequest, false},
 	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
 	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
-	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, true},
+	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusBadRequest, true},
 	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest, false},
-	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, true},
-	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, true},
+	{CodeUnknownCredential, "That passkey is not registered.", http.StatusForbidden, true},
+	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusForbidden, true},
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
-	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized, false},
+	{CodeOIDCProviderUnavailable, "The login service does not work right now. Try again later.", http.StatusServiceUnavailable, false},
+	{CodeOIDCFailed, "Single sign-on failed.", http.StatusForbidden, false},
 	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest, false},
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
 	{CodeNotFound, "Not found.", http.StatusNotFound, true},
@@ -304,7 +306,7 @@ func authenticationCode(err error) (errcode.Code, bool) {
 		if ice.Method == MethodAPIKey {
 			return CodeKeyInvalid, true
 		}
-		return CodeInvalidCredentials, true
+		return CodeAuthRequired, true
 	}
 	if errors.Is(err, ErrUnauthenticated) {
 		if errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrSessionNotFound) {

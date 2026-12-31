@@ -38,6 +38,41 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
+## A wrong password is a 403, and 401 means sign in again
+
+A 401 now says one thing alone: the session or the API key of this request is missing or has ended. The shared client of an app may open its sign-in page at every 401, and no longer does so while somebody confirms a change with a mistyped code.
+
+| Code | Before | Now |
+| --- | --- | --- |
+| `auth_invalid_credentials`, `auth_code_invalid`, `auth_token_invalid`, `auth_setup_token_required`, `auth_unknown_credential`, `auth_assertion_failed`, `auth_oidc_failed` | 401 | 403 |
+| `auth_ceremony_invalid` | 401 | 400 |
+
+1. **Read the code and not the status** where your page or script tells these answers apart. The codes, their reasons and their sentences are the same.
+2. **A credential that your own `access.Config.Verifier` refuses** gets 401 `auth_required`, where it had `auth_invalid_credentials`, and so does the session of a disabled person. A refused API key keeps `auth_key_invalid`. The gate's event has the same reasons as before.
+3. **Change a rule at your reverse proxy** that blocks an address after some 401 answers. Let it count the 403 answers to `POST` under `{Prefix}/login/` alone, because a 403 anywhere else is an ordinary refusal. A rule on the log is better: `auth.sign_in.refused` has the address ([Log lines](log-lines.md)). access also has [limits of its own](configuration.md#rate-limiter).
+
+## A login service that does not work has a code of its own
+
+`auth_oidc_provider_unavailable`, with 503, answers when the login service gives no usable answer, when it refuses the app itself, such as for a wrong client secret, and when its signing keys are too old. Before, this was `auth_oidc_failed` or `auth_oidc_unavailable`, so a page told a person that their sign-in had failed when it was not their doing.
+
+1. **Give the new code a sentence** on your sign-in page, for example: "The login service does not work right now. Try again later." Its reason is `exchange_failed`, `provider_error:` with the service's code, or empty.
+2. **`auth_oidc_unavailable` now means one thing:** this app runs without a login service, because single sign-on is off or your app has not built its provider yet.
+3. **`auth_oidc_failed` stays** for what the person's own sign-in brought, such as "access denied", and for an ID token that is not valid.
+
+A token answer without an ID token is an `*access.OIDCExchangeError` now, where it matched `access.ErrOIDCTokenInvalid`.
+
+## A browser's origin has the shared type
+
+access had a type of its own for an origin, such as `https://notes.example.org`. It takes the one of `github.com/cplieger/go/core/urlform`.
+
+1. **Write `urlform.Origin` for `access.Origin`** and `urlform.ParseOrigin` for `access.ParseOrigin`. In place of `o.IsZero()` write `o == (urlform.Origin{})`. `Port()` is new.
+2. **A refused text is a `*urlform.OriginError`,** whose `Reason` is one of `malformed`, `trailing_dot`, `empty_label` and `non_ascii`, as before. `access.OriginError` stays for an origin at which no passkey works, with its five reasons.
+3. **`webauthn.OriginsError.Err` is an `error`,** one of these two.
+
+An IPv6 address in another spelling, such as `[0:0:0:0:0:0:0:1]`, is rewritten where it was refused. A row of `gate` whose path has a letter outside ASCII writes it as `%C3%BC`, and `gate.New` says so.
+
+In the log, a panic that access caught has its stack in `stack`, each function with its file and line. It was in `frames`, with the functions alone, so a search of yours for `frames` takes the new name. A line that would come with every request is held back for a minute by itself now, and no longer together with others.
+
 ## Where a request comes from, read by one function
 
 An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.

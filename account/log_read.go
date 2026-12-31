@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 // The SecurityLog page sizes.
@@ -16,7 +17,7 @@ const (
 
 // maxSeq is the largest Seq a store assigns (rule 22: JSON's exact
 // integer range).
-const maxSeq = 1<<53 - 1
+const maxSeq = jsonx.MaxSafeInteger
 
 // LogFilter narrows SecurityLog; the zero value is the newest DefaultLogPage
 // entries of every kind, app entries included.

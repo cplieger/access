@@ -122,7 +122,7 @@ describe("withStepUp: password", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      "POST /api/auth/stepup/password": refusal(401, "auth_invalid_credentials"),
+      "POST /api/auth/stepup/password": refusal(403, "auth_invalid_credentials"),
     });
     const out = await run(s, {
       prompt: choose("password"),
@@ -130,7 +130,7 @@ describe("withStepUp: password", () => {
     });
     expect(out).toMatchObject({
       kind: "step-up-failed",
-      error: { ok: false, status: 401, code: "auth_invalid_credentials" },
+      error: { ok: false, status: 403, code: "auth_invalid_credentials" },
     });
     expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password"]);
   });
@@ -174,7 +174,7 @@ describe("withStepUp: code", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STEP]: refusal(401, "auth_code_invalid", "code_reused"),
+      [STEP]: refusal(403, "auth_code_invalid", "code_reused"),
     });
     const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
     expect(out).toMatchObject({ kind: "step-up-failed", error: { code: "auth_code_invalid" } });
@@ -344,7 +344,7 @@ describe("withStepUp: passkey", () => {
       [ACTION]: recent,
       [ME]: me,
       "POST /api/auth/stepup/passkey/begin": request,
-      "POST /api/auth/stepup/passkey/finish": refusal(401, "auth_assertion_failed"),
+      "POST /api/auth/stepup/passkey/finish": refusal(403, "auth_assertion_failed"),
     });
     expect(await run(s, { prompt: choose("passkey") })).toEqual({
       kind: "step-up-failed",

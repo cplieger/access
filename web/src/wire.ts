@@ -1931,6 +1931,7 @@ export const CODES = [
   "auth_assertion_failed",
   "auth_registration_failed",
   "auth_oidc_unavailable",
+  "auth_oidc_provider_unavailable",
   "auth_oidc_failed",
   "auth_oidc_state_lost",
   "auth_sso_only",

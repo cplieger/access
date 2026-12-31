@@ -55,10 +55,12 @@ type KeySet struct {
 	// under mu sees that set, and a start only while it is nil keeps two
 	// fetches from racing their stores.
 	pending *refresh
-	client  *http.Client
-	logger  *slog.Logger
-	now     func() time.Time
-	uri     string
+	// failed is how the last refetch ended, nil after a good one.
+	failed error
+	client *http.Client
+	logger *slog.Logger
+	now    func() time.Time
+	uri    string
 	// issuer names the provider in every WARN: the operator's configured
 	// value, never the key-set URL the provider's document names.
 	issuer string
@@ -103,7 +105,7 @@ func NewKeySet(ctx context.Context, client *http.Client, issuer string, doc Docu
 // through the gate, on a miss. It returns ErrKeysStale while the set's last
 // good fetch is maxStale or more ago and no refetch the gate lets through
 // replaces it, the refetch's *access.OIDCDiscoveryError or ErrKeys when the
-// refetch a miss waited for failed, jws.ErrNoKey when no key verifies, or
+// refetch a miss waited for, or the last one behind a shut gate, failed, jws.ErrNoKey when no key verifies, or
 // ctx's error when ctx ends while it waits.
 func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
 	seen, err := k.renew(ctx, k.cur.Load())
@@ -133,9 +135,21 @@ func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
 			}
 			return t.Verify(k.cur.Load().keys)
 		default:
-			return nil, jws.ErrNoKey
+			return nil, k.finalMiss()
 		}
 	}
+}
+
+// finalMiss is the answer to a miss that the gate lets no refetch follow. After
+// a failed refetch it is that failure, since the set it did not get may hold the
+// key.
+func (k *KeySet) finalMiss() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.failed != nil {
+		return k.failed
+	}
+	return jws.ErrNoKey
 }
 
 // renew returns seen while it is fresher than maxStale, else the set a
@@ -227,7 +241,7 @@ func (k *KeySet) refetch(ctx context.Context, r *refresh) {
 	if err == nil {
 		k.cur.Store(s)
 	}
-	r.err = err
+	r.err, k.failed = err, err
 	k.pending = nil
 	close(r.done)
 }

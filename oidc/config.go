@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/slogx"
 	"golang.org/x/oauth2"
 )
 
@@ -182,7 +182,7 @@ type Provider struct {
 	claimScopes []string
 	// offline reports that the provider lists the scope offline_access.
 	offline   bool
-	scopeWarn *warnlimit.Limiter
+	scopeWarn *slogx.Limited
 	cfg       Config
 }
 
@@ -215,7 +215,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	}
 	return &Provider{
 		offline:     offline,
-		scopeWarn:   &warnlimit.Limiter{},
+		scopeWarn:   slogx.NewLimited(time.Minute, 1),
 		keys:        keys,
 		algs:        doc.Algs,
 		endpoint:    oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},

@@ -599,8 +599,8 @@ func (e *env) requireKnownBrowser(t *testing.T, name string, device *http.Cookie
 	rt := e.route(t, "authLoginPassword")
 	do(rt, e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: name, Password: "not-" + testPassword})))
 	w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name)))
-	if audits := e.audits.all(); w.Code != http.StatusUnauthorized || len(audits) == 0 || audits[len(audits)-1].Reason != "account_limited" {
-		t.Fatalf("fixture: a new browser's sign-in after the failure answered %d, audits %+v; want 401 from the full window (account_limited)", w.Code, audits)
+	if audits := e.audits.all(); w.Code != http.StatusForbidden || len(audits) == 0 || audits[len(audits)-1].Reason != "account_limited" {
+		t.Fatalf("fixture: a new browser's sign-in after the failure answered %d, audits %+v; want 403 from the full window (account_limited)", w.Code, audits)
 	}
 	known := do(rt, e.post(t, "authLoginPassword", signInBody(t, name), &http.Cookie{Name: device.Name, Value: device.Value}))
 	if known.Code != http.StatusOK {

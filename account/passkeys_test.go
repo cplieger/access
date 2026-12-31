@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // custodyFailing is a store whose post-login custody write fails inside
@@ -362,7 +363,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights })})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	origin, err := access.ParseOrigin("https://" + rpID)
+	origin, err := urlform.ParseOrigin("https://" + rpID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

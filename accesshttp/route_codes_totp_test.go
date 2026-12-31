@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/sealed"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // giveTOTP stores a TOTP record for name, its secret sealed under sealer
@@ -318,7 +319,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
-		page, err := access.ParseOrigin(dropped)
+		page, err := urlform.ParseOrigin(dropped)
 		if err != nil {
 			t.Fatalf("ParseOrigin: %v", err)
 		}
