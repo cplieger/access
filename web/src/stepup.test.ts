@@ -480,7 +480,8 @@ describe("withStepUp: an app's own action", () => {
     });
     const c = s.client;
     const narrow: StepUpClient = {
-      me: c.me,
+      prefix: c.prefix,
+      request: c.request,
       stepUpPassword: c.stepUpPassword,
       stepUpCode: c.stepUpCode,
       stepUpPasskeyBegin: c.stepUpPasskeyBegin,
