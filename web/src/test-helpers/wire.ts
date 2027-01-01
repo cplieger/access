@@ -219,7 +219,7 @@ const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
 });
 
 // A registration finish's body, accesshttp.RegistrationResponseJSON.
-const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<AttestationJSON>({
+const parseRegistrationResponseJSON = object<AttestationJSON>({
   id: req(str),
   rawId: req(str),
   type: req(str),
@@ -242,7 +242,7 @@ const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<Attesta
 });
 
 // An assertion finish's body, accesshttp.AuthenticationResponseJSON.
-const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<AssertionJSON>({
+const parseAuthenticationResponseJSON = object<AssertionJSON>({
   id: req(str),
   rawId: req(str),
   type: req(str),
