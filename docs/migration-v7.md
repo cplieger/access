@@ -237,19 +237,19 @@ New: `Provider.Issuer`, `Config.Name` and `Method`, which wires a provider into 
 
 ### What a check does differently
 
-auth v6 verified tokens with `coreos/go-oidc`. access does it [by itself](oidc-checks.md), and this is other now:
+auth v6 verified tokens with `coreos/go-oidc`. access does it [by itself](oidc-checks.md), and these checks have changed:
 
 - `NewProvider` also fails when the key set cannot be fetched or holds no usable key, and when the provider's algorithms share nothing with [the accepted ones](oidc-checks.md#accepted-algorithms).
 - A provider that answers with a document or key set access refuses fails `NewProvider` with `access.ErrOIDCProviderInvalid`, where it failed with `access.ErrOIDCDiscovery`, which now means only that the provider could not be reached.
 - `Config.Validate` refuses a configuration whose largest flow cookie does not fit, which only `NewProvider` refused before.
-- A provider that signs with another one, with `HS256` or EdDSA on Ed448, while it lists an accepted algorithm, now fails at the finish with `access.ErrOIDCTokenInvalid`.
+- A provider that signs with an algorithm that is not accepted, with `HS256` or EdDSA on Ed448, while it lists an accepted algorithm, now fails at the finish with `access.ErrOIDCTokenInvalid`.
 - `exp` gains 5 minutes of grace, and an `iat` that is missing or more than 5 minutes ahead is now refused. `nbf` keeps its 5 minutes.
 - A `sub` that is not 1 to 255 ASCII characters is refused. A provider set to send a username as `sub`, such as Authentik's mode based on the user's username, can produce one.
 - A token with no `nonce`, or a `null` one, now fails with `access.ErrOIDCTokenInvalid` where it failed with `access.ErrOIDCNonceMismatch`. Both are refused on every intent.
 - Discovery and key-set redirects are refused, and a status other than 200 is a failed fetch.
 - PS256, PS384 and PS512 accept only a salt the size of the hash, where any salt length passed before.
 - A key set that holds a key access cannot use, such as an `oct` key or a malformed RSA, EC or Ed25519 key, now verifies with that key skipped, where it failed the whole set before.
-- An RSA key with a modulus under 2048 bits is now skipped (RFC 7518 §3.3). A provider that signs only with one fails `NewProvider` with `access.ErrOIDCProviderInvalid`, so rotate it to a key of 2048 bits or more.
+- An RSA key with a modulus under 2048 bits is now skipped (RFC 7518 §3.3). A provider that has no other key fails `NewProvider` with `access.ErrOIDCProviderInvalid`, and one that has others and signs with this one fails each sign-in, so rotate it to a key of 2048 bits or more.
 - An RSA key with the CVE-2017-15361 fingerprint, and an Ed25519 key of small order, are now skipped.
 - A key whose `alg` names another algorithm than the token's header no longer verifies it, where any key of the right type did before (RFC 8725 §3.1). Publish the key with the algorithm the provider signs with, or without an `alg`.
 - An ID token over 64 KiB is refused with `access.ErrOIDCTokenInvalid`.
@@ -258,7 +258,7 @@ auth v6 verified tokens with `coreos/go-oidc`. access does it [by itself](oidc-c
 - A Google user's two `iss` forms are one identity. An identity stored with `Issuer` set to `accounts.google.com` no longer matches. That user signs in as new, unless you rewrite the stored issuer to `https://accounts.google.com`.
 - A header `kid` or `typ` of `null`, a `typ` other than `JWT` or `application/jwt`, and a `crit` header in any form are refused.
 - A header or payload with a duplicate member name or invalid UTF-8 at any depth is refused, a custom claim included.
-- A retired key verifies from the cache until the first successful fetch after the set is 24 hours old, or an earlier fetch for an unknown key. A failed fetch keeps it.
+- A retired key verifies from the cache until the first successful fetch after the set is 24 hours old, or an earlier fetch for an unknown key, and for 7 days at most. A failed fetch keeps it.
 - A `name` claim is no longer read, so a token whose `name` is not a string, which was refused, now verifies.
 
 These stay as they were:
