@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// docs/oidc.md "The key cache": a miss under a set replaced since the verify
+// docs/oidc-checks.md "The key cache": a miss under a set replaced since the verify
 // began re-verifies against the new set before it joins a refetch in flight
 // or consults the gate. The window between the cached verify and the miss has
 // no blocking point a black-box test could hold.

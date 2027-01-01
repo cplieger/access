@@ -193,7 +193,7 @@ How each part works:
 
 - [Passwords, sessions and tokens](docs/primitives.md)
 - [Passkeys](docs/webauthn.md)
-- [OIDC sign-in](docs/oidc.md)
+- [Sign-in through a login service](docs/oidc.md), and [what access checks there](docs/oidc-checks.md)
 - [Second factors and temporary passwords](docs/totp.md)
 - [Identity and single sign-on](docs/identity.md)
 - [Mail](docs/mail.md)

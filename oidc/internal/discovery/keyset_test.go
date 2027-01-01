@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/access/oidc/internal/jws"
 )
 
-// The two intervals of docs/oidc.md "The key cache": a cached set is
+// The two intervals of docs/oidc-checks.md "The key cache": a cached set is
 // refreshed once it is 24 hours old, and refetch attempts are at least 60
 // seconds apart.
 const (
@@ -28,7 +28,7 @@ const (
 	gate   = 60 * time.Second
 )
 
-// docs/oidc.md "The key cache": the key set is fetched when the provider is
+// docs/oidc-checks.md "The key cache": the key set is fetched when the provider is
 // built, which fails when the JWKS cannot be fetched (Discovery 1.0 §4.2:
 // only a 200 answer is read) or holds no usable key (RFC 7517 §5 skips the
 // rest).
@@ -96,7 +96,7 @@ func TestNewKeySet_BodyPastCap(t *testing.T) {
 // skipped, so it holds no usable key.
 var octOnly = jsonText(map[string]any{"keys": []any{map[string]any{"kty": "oct", "k": "c2VjcmV0"}}})
 
-// docs/oidc.md "Outbound calls": the fetch ends within the client's
+// docs/oidc-checks.md "Outbound calls": the fetch ends within the client's
 // timeout, so a JWKS that never answers fails construction after 10 seconds.
 func TestNewKeySet_HangingJWKS(t *testing.T) {
 	t.Parallel()
@@ -127,7 +127,7 @@ func TestNewKeySet_ErrorOmitsURL(t *testing.T) {
 	}
 }
 
-// docs/oidc.md "Outbound calls": every JWKS request, the first included,
+// docs/oidc-checks.md "Outbound calls": every JWKS request, the first included,
 // sends Cache-Control: no-cache, so a caching intermediary cannot pin a
 // stale set (RFC 9111 §5.2.1.4).
 func TestKeySet_NoCache(t *testing.T) {
@@ -149,7 +149,7 @@ func TestKeySet_NoCache(t *testing.T) {
 
 // OpenID Connect Core 1.0 §10.1.1: a provider rotates by publishing a new
 // kid, so a token under a kid the cache lacks is a miss that refetches
-// once and verifies (docs/oidc.md "Parsing a token" step 6).
+// once and verifies (docs/oidc-checks.md "Parsing a token" step 6).
 func TestKeySet_MissRefetches(t *testing.T) {
 	t.Parallel()
 	t.Run("new kid", func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestKeySet_MissRefetches(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache"; PyJWT CVE-2026-48524, CVE-2026-101917: at
+// docs/oidc-checks.md "The key cache"; PyJWT CVE-2026-48524, CVE-2026-101917: at
 // most one refetch attempt per 60 seconds of Config.Now, and NewKeySet's own
 // fetch does not start the gate.
 func TestKeySet_Gate(t *testing.T) {
@@ -234,7 +234,7 @@ func TestKeySet_UnknownKIDAmplification(t *testing.T) {
 	f.wantRequests(t, 2)
 }
 
-// docs/oidc.md "The key cache"; PyJWT CVE-2026-48524, CVE-2026-101917: a dead
+// docs/oidc-checks.md "The key cache"; PyJWT CVE-2026-48524, CVE-2026-101917: a dead
 // JWKS endpoint costs one attempt a minute, and a miss while the gate is shut
 // answers at once, without the network.
 func TestKeySet_DeadEndpoint(t *testing.T) {
@@ -267,7 +267,7 @@ func TestKeySet_DeadEndpoint(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": a verify that succeeds from a set whose age
+// docs/oidc-checks.md "The key cache": a verify that succeeds from a set whose age
 // is due starts one refresh and does not wait for it.
 func TestKeySet_AgeRefresh(t *testing.T) {
 	t.Parallel()
@@ -321,7 +321,7 @@ func TestKeySet_AgeRefresh(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": a miss while a refetch is in flight joins it,
+// docs/oidc-checks.md "The key cache": a miss while a refetch is in flight joins it,
 // whatever started it, and verifies with the key it brings.
 func TestKeySet_MissJoinsAgeRefresh(t *testing.T) {
 	t.Parallel()
@@ -349,7 +349,7 @@ func TestKeySet_MissJoinsAgeRefresh(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": concurrent misses share one fetch.
+// docs/oidc-checks.md "The key cache": concurrent misses share one fetch.
 func TestKeySet_ConcurrentMisses(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -376,7 +376,7 @@ func TestKeySet_ConcurrentMisses(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": the fetch runs under context.WithoutCancel,
+// docs/oidc-checks.md "The key cache": the fetch runs under context.WithoutCancel,
 // so the first waiter leaving fails only itself, and the second waiter
 // verifies from the same fetch.
 func TestKeySet_CancelledFirstWaiter(t *testing.T) {
@@ -413,7 +413,7 @@ func TestKeySet_CancelledFirstWaiter(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": Config.Now may step back, so the gate and the
+// docs/oidc-checks.md "The key cache": Config.Now may step back, so the gate and the
 // age both open when now reads before the last attempt or the fetch.
 func TestKeySet_ClockStepsBack(t *testing.T) {
 	t.Parallel()
@@ -440,7 +440,7 @@ func TestKeySet_ClockStepsBack(t *testing.T) {
 			f.wantRequests(t, 2)
 		})
 	})
-	// One fetch at a time (docs/oidc.md "The key cache"): a step back while
+	// One fetch at a time (docs/oidc-checks.md "The key cache"): a step back while
 	// the age refresh is in flight opens the age and the gate, and starts no
 	// second fetch.
 	t.Run("refresh in flight", func(t *testing.T) {
@@ -463,7 +463,7 @@ func TestKeySet_ClockStepsBack(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": a failed refetch keeps the last good set and
+// docs/oidc-checks.md "The key cache": a failed refetch keeps the last good set and
 // logs one WARN, and the miss that waited for it answers the refetch's
 // error: ErrOIDCDiscovery for a provider that could not be reached
 // (OpenID Connect Discovery 1.0 section 4.2), ErrKeys for a set it refuses
@@ -615,7 +615,7 @@ func TestKeySet_SharedKID(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache" and OpenID Connect Core 1.0 §10.1.1: a key the
+// docs/oidc-checks.md "The key cache" and OpenID Connect Core 1.0 §10.1.1: a key the
 // provider retires verifies from the cache until the first successful refetch
 // after the age is due, or an earlier miss's refetch; a failed refresh keeps
 // it.
@@ -667,7 +667,7 @@ func TestKeySet_RetiredKey(t *testing.T) {
 	})
 }
 
-// docs/oidc.md "The key cache": no long-lived goroutine. Once an age refresh
+// docs/oidc-checks.md "The key cache": no long-lived goroutine. Once an age refresh
 // has ended, nothing the KeySet started is left running, and it has nothing
 // to stop.
 func TestKeySet_NoGoroutineLeft(t *testing.T) {
@@ -893,7 +893,7 @@ func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 	}
 }
 
-// docs/oidc.md "The key cache" and the security standard's rule 12.5: when a
+// docs/oidc-checks.md "The key cache" and the security standard's rule 12.5: when a
 // token's kid needs a refetch and the provider answers 503, every verify
 // that waited for that refetch, the one that started it and one that joined
 // it, answers the refetch's *access.OIDCDiscoveryError, never a key miss

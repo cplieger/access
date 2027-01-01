@@ -229,11 +229,45 @@ New: `Method`, which wires a relying party into `account.Config.Passkeys`. The c
 | `GenerateState`, `GeneratePKCE` and the `State`, `Nonce`, `CodeChallenge`, `Code`, `CodeVerifier` types | none; the begins and `OIDCFinish` handle them |
 | `Claims` and its JSON tags | none; `account` reads the verified claims itself and links the identity as an `access.OIDCIdentity` |
 | `ResolveUser` | `account.Rules.OIDCAdmission` and `account.Rules.Provisioning`, which `account` applies itself |
-| `ErrDiscovery`, `ErrExchange`, `ErrTokenInvalid`, `ErrNonceMismatch` | `access.ErrOIDCDiscovery`, `access.ErrOIDCExchange`, `access.ErrOIDCTokenInvalid`, `access.ErrOIDCNonceMismatch`, and `ErrOIDCDiscovery` now means only a provider that could not be reached ([OIDC sign-in](oidc.md#changes-from-earlier-versions)) |
-| `ErrNoUsername` | none; an identity provisioning cannot name gets the pending link with a create offer ([OIDC sign-in](oidc.md#provisioning-and-usernames)) |
+| `ErrDiscovery`, `ErrExchange`, `ErrTokenInvalid`, `ErrNonceMismatch` | `access.ErrOIDCDiscovery`, `access.ErrOIDCExchange`, `access.ErrOIDCTokenInvalid`, `access.ErrOIDCNonceMismatch`, and `ErrOIDCDiscovery` now means only a provider that could not be reached ([What a check does differently](#what-a-check-does-differently)) |
+| `ErrNoUsername` | none; an identity provisioning cannot name gets the pending link with a create offer ([Who gets an account](oidc-checks.md#who-gets-an-account)) |
 | a discovery document with `http` endpoints | refused with `access.ErrOIDCProviderInvalid` unless the issuer is a loopback `http` URL |
 
-New: `Provider.Issuer`, `Config.Name` and `Method`, which wires a provider into `account.Config.OIDC`. New in the root package: `access.OIDCCallback`, `OIDCProviderError`, `MaxOIDCRedirectBytes`, and the errors `ErrOIDCProviderInvalid`, `ErrOIDCFlowInvalid`, `ErrOIDCStaleAuthentication` and `ErrOIDCRedirectTooLong` ([OIDC sign-in](oidc.md)).
+New: `Provider.Issuer`, `Config.Name` and `Method`, which wires a provider into `account.Config.OIDC`. New in the root package: `access.OIDCCallback`, `OIDCProviderError`, `MaxOIDCRedirectBytes`, and the errors `ErrOIDCProviderInvalid`, `ErrOIDCFlowInvalid`, `ErrOIDCStaleAuthentication` and `ErrOIDCRedirectTooLong` ([Sign-in through a login service](oidc.md)).
+
+### What a check does differently
+
+auth v6 verified tokens with `coreos/go-oidc`. access does it [by itself](oidc-checks.md), and this is other now:
+
+- `NewProvider` also fails when the key set cannot be fetched or holds no usable key, and when the provider's algorithms share nothing with [the accepted ones](oidc-checks.md#accepted-algorithms).
+- A provider that answers with a document or key set access refuses fails `NewProvider` with `access.ErrOIDCProviderInvalid`, where it failed with `access.ErrOIDCDiscovery`, which now means only that the provider could not be reached.
+- `Config.Validate` refuses a configuration whose largest flow cookie does not fit, which only `NewProvider` refused before.
+- A provider that signs with another one, with `HS256` or EdDSA on Ed448, while it lists an accepted algorithm, now fails at the finish with `access.ErrOIDCTokenInvalid`.
+- `exp` gains 5 minutes of grace, and an `iat` that is missing or more than 5 minutes ahead is now refused. `nbf` keeps its 5 minutes.
+- A `sub` that is not 1 to 255 ASCII characters is refused. A provider set to send a username as `sub`, such as Authentik's mode based on the user's username, can produce one.
+- A token with no `nonce`, or a `null` one, now fails with `access.ErrOIDCTokenInvalid` where it failed with `access.ErrOIDCNonceMismatch`. Both are refused on every intent.
+- Discovery and key-set redirects are refused, and a status other than 200 is a failed fetch.
+- PS256, PS384 and PS512 accept only a salt the size of the hash, where any salt length passed before.
+- A key set that holds a key access cannot use, such as an `oct` key or a malformed RSA, EC or Ed25519 key, now verifies with that key skipped, where it failed the whole set before.
+- An RSA key with a modulus under 2048 bits is now skipped (RFC 7518 §3.3). A provider that signs only with one fails `NewProvider` with `access.ErrOIDCProviderInvalid`, so rotate it to a key of 2048 bits or more.
+- An RSA key with the CVE-2017-15361 fingerprint, and an Ed25519 key of small order, are now skipped.
+- A key whose `alg` names another algorithm than the token's header no longer verifies it, where any key of the right type did before (RFC 8725 §3.1). Publish the key with the algorithm the provider signs with, or without an `alg`.
+- An ID token over 64 KiB is refused with `access.ErrOIDCTokenInvalid`.
+- A token under an unknown key fetches the key set at most once a minute, where every such token fetched it before. A key a provider serves late verifies once the minute has passed, and the finish answers `access.ErrOIDCTokenInvalid` meanwhile, or that attempt's error where it failed.
+- A header `kid` of `""` is a key ID and matches only a key whose `kid` is `""`, where every key was tried before.
+- A Google user's two `iss` forms are one identity. An identity stored with `Issuer` set to `accounts.google.com` no longer matches. That user signs in as new, unless you rewrite the stored issuer to `https://accounts.google.com`.
+- A header `kid` or `typ` of `null`, a `typ` other than `JWT` or `application/jwt`, and a `crit` header in any form are refused.
+- A header or payload with a duplicate member name or invalid UTF-8 at any depth is refused, a custom claim included.
+- A retired key verifies from the cache until the first successful fetch after the set is 24 hours old, or an earlier fetch for an unknown key. A failed fetch keeps it.
+- A `name` claim is no longer read, so a token whose `name` is not a string, which was refused, now verifies.
+
+These stay as they were:
+
+- the discovery URL for an issuer with a trailing slash
+- Google's `iss` without a scheme
+- a token without a `kid`, tried against every key that fits, and a shared `kid`, tried across its keys
+- `null` read as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`
+- no type check on any claim that [the table of claims](oidc-checks.md#the-id-token-claims) does not name
 
 ## accesstest
 

@@ -61,7 +61,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 	}
 }
 
-// The security standard's rule 12.5 and docs/oidc.md "The key cache": when
+// The security standard's rule 12.5 and docs/oidc-checks.md "The key cache": when
 // the provider rotates its signing key while its key set answers 503, the
 // sign-in that needed the new key lands auth_oidc_provider_unavailable, the provider
 // being down, never auth_oidc_failed as a forged token would; once the key
