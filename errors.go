@@ -42,9 +42,9 @@ var (
 	// [Authenticator.Authenticate]'s answer to every one that [Config.PlainKeys] does
 	// not let in. It wraps no other error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
-	// ErrKeyNeedsHTTPS is the ErrHTTPSRequired of an API key that may manage people or
-	// API keys, sent in clear where another key would do.
-	ErrKeyNeedsHTTPS = fmt.Errorf("%w: this API key may manage people or API keys", ErrHTTPSRequired)
+	// ErrKeyNeedsHTTPS is the ErrHTTPSRequired of an API key that may manage people,
+	// API keys or backups, or set up the sign-in, sent in clear where another key would do.
+	ErrKeyNeedsHTTPS = fmt.Errorf("%w: this API key may manage people, API keys or backups, or set up the sign-in", ErrHTTPSRequired)
 	// ErrSecretNeedsHTTPS is the ErrHTTPSRequired of an API key sent in clear for a call
 	// that can carry a secret. accesswire's guard answers it by itself; an app that reads
 	// its calls in another way answers it on such a call.

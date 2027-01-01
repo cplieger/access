@@ -56,20 +56,28 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
-## An API key may connect a service
+## An API key may do whatever its person ticks
 
-The [security standard](app-security-standard.md) changed in five rules. No code of access changes.
+Until now some changes were a person's alone. An API key makes them too now, once its person has ticked it, so a program can set the whole app up. The [security standard](app-security-standard.md) says so in rules 4.2, 4.6 and 8.4.
 
-1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may choose an address for which it brings every secret. Until now only a person could.
-   - **The row:** give it the right `connections` and both schemes, and take `PersonOnly` off. Leave `RecentAuth`: it asks people alone, and they go on confirming. In a gate of your own it is an `Either` row, and the handler asks `RequireRecentAuth` of a session only. An app without a list of rights keeps these rows for a person.
-   - **A stored secret** that would go to another address still needs an owner who has just signed in. In that case ask `httpwire.RequirePerson(ctx, "secret_retarget")`, and refuse whoever lacks `access.RightOwner`, which that call does not look at. Do the same before you change the proxy for outbound calls or whom your app accepts at that address, such as a certificate check switched off.
-   - **Write each change by a key into the security log** with [`Service.AppendLog`](security-log.md#app-entries), show on the connection which key made it, and tell your admins of a new address and of a replaced credential.
-   - **Ask for `commands` as well** where the other side decides what runs in your app. Show a key no answer of the other side in a test, and hold an import of settings to all of this.
-   - Tell your admins which API keys have `connections` already, since these can do more after the update.
-2. **History (rule 4.2).** A key may erase the history of your jobs where your app has a right of its own for exactly that: name it on the row and take `PersonOnly` off. The security log stays out of it.
-3. **Programs (rule 3.5)** have no accounts. A program uses an API key of a person.
-4. **Limits (rule 1.17).** Set no limit on the sign-in tries of all clients together. One for each client address stays.
-5. **Backups (rule 8.4).** A person or an API key with the right `settings` may choose the folder and the hour, switch the nightly backups on and keep more of them. Fewer, none, a restore and a deletion still need an admin who has just signed in, and no key.
+1. **List the two new rights** `access.RightSignIn` and `access.RightBackups` in `Config.Rights`. They are for API keys alone: an owner, or somebody who manages users, goes on doing these things in their own session without them ([Rights for API keys alone](configuration.md#rights-for-api-keys-alone)). In an app that leaves one out no key has it. An app with a right of its own by one of these names, or by one of their labels ("Set up the sign-in", "Manage backups"), renames it first and takes the old name off its API keys: a key that kept it would do from now on what the new right says.
+2. **In your form for an API key** tick `view` at first, give it one button for everything the person has, and let them choose when the key ends, or never. Leave out of a form for people what `authRights` marks with `keys_only`.
+3. **Your rows for the sign-in and the backups,** such as your trusted proxies, take `accesswire.SignInAccess()` or `accesswire.BackupsAccess()` in place of `PersonOnly` with `access.RightOwner`. In a gate of your own the row becomes `Either`, with the right, and its handler asks `RequireRecentFullAuth` of a session only. Each write of yours behind such a row, old or new, calls `Service.RequireRightIn` with the right in its own transaction, and writes its line into the [security log](security-log.md#app-entries) there. Before a restore or a deletion outside your database, do both in a write of their own. The rows of `accesswire/signin` do it already. `reachapi` and `backupapi` take both with the version of `storewire` that comes with this one.
+4. **Your rows that connect another service** take the right `connections` and both schemes. Take `PersonOnly` off and leave `RecentAuth`, which asks people alone. A call that changes an address has to bring every secret for it. Where a stored one would go along, ask `httpwire.RequirePersonOrKey(ctx, "secret_retarget")`, and `Service.RequireRightIn` with `access.RightSignIn` inside the write. Ask the same before you change the proxy for outbound calls, or whom your app accepts at that address, such as a certificate check switched off. Where the other side decides what runs in your app, ask for `commands` as well. Hold an import of settings to all of this.
+5. **`RequirePerson` asks more of people.** `sign_in_methods`, `trusted_proxies` and `secret_retarget` are an owner's now, and `keep_fewer_backups` that of an owner or of whoever manages users. Anybody else gets `auth_right_required`, which every row with `PersonActions` may answer now. An API key still gets `person_required` there. It passes, with `sign_in` or `backups`, where your handler asks the new `httpwire.RequirePersonOrKey`.
+6. **`Service.RequireOwnerIn` is `Service.RequireRightIn`,** with the right as its last argument: `access.RightSignIn` for what it was used for. It takes an API key as well, and refuses one whose secret was replaced while the write waited.
+7. **The single sign-on mode** (`authAdminSSOApply`) can be changed by a key with `sign_in`. Its class is `recent_or_key_right`.
+8. **`create-key` on the server** gives every right that you name, `users`, `api_keys` and `sign_in` too. The refusal `right_not_allowed` is gone.
+9. **Over plain HTTP at home** a key with `sign_in` or `backups` is refused like one that manages people.
+10. **The security log** has the changes of the sign-in settings now, by a person and by a key: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` and `signin.mail_tested` ([What the log says](signin-settings.md#what-the-log-says)). Give each a sentence where you show the log, or take the shared ones of `@cplieger/ui`. The history of the settings names a key beside its person, `owner@example.org (API key Setup)`.
+11. **`account.Right` has one field more,** `KeysOnly`. Name the fields where you write one without their names.
+
+Four smaller changes of the standard:
+
+- **History (rule 4.2).** A key may erase the history of your jobs where your app has a right of its own for exactly that: name it on the row and take `PersonOnly` off. Nobody erases the security log.
+- **Backups (rule 8.4).** Choosing the folder and the hour, switching the nightly backups on and keeping more of them take the right `settings`, of a person or of a key.
+- **Programs (rule 3.5)** have no accounts. A program uses an API key of a person.
+- **Limits (rule 1.17).** Set no limit on the sign-in tries of all clients together. One for each client address stays.
 
 ## Every admin hears that the second factor is off
 

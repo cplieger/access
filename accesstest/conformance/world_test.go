@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +43,7 @@ var (
 	plainRights = []string{"read"}
 	userRights  = []string{"read", access.RightAPIKeys}
 	adminRights = []string{"read", access.RightUsers, access.RightAPIKeys}
+	everyRight  = append(slices.Clone(adminRights), access.RightSignIn, access.RightBackups) // on an owner's key
 )
 
 // policy is one of the two shapes a Service is built in.
@@ -146,6 +148,8 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 			{Name: "read", Label: "Read", Allows: "Read everything."},
 			{Name: access.RightUsers},
 			{Name: access.RightAPIKeys},
+			{Name: access.RightSignIn},
+			{Name: access.RightBackups},
 		},
 		Logger: quiet,
 	})

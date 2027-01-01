@@ -182,7 +182,7 @@ func (s *Service) stepUpSyncIn(ctx context.Context, tx Tx, j *journal, p *Provis
 	if !p.syncs(u) {
 		return nil
 	}
-	synced, err := s.syncRightsTo(ctx, tx, u, s.orderRights(p.mapped(*claims)), stepped)
+	synced, err := s.syncRightsTo(ctx, tx, u, s.orderPeoplesRights(p.mapped(*claims)), stepped)
 	j.add(synced...)
 	return err
 }

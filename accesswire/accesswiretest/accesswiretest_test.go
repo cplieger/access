@@ -339,7 +339,7 @@ func TestCredentials(t *testing.T) {
 				want = []string{"read", "write"}
 			}
 			if accounts[name].owner {
-				want = []string{"owner", "read", "write"}
+				want = []string{"backups", "owner", "read", "sign_in", "write"}
 			}
 			if !slices.Equal(c.Scopes, want) || !slices.Equal(guard.Shape(k.ran.p).Scopes, want) {
 				t.Errorf("%s: Scopes %q and the Guard passes %q, want %q", c.Name, c.Scopes, guard.Shape(k.ran.p).Scopes, want)
