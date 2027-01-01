@@ -268,7 +268,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		say += fmt.Sprintf(" Stored values that no longer open: %d. After the start, enter the passwords and tokens on its settings page again.", sealed)
 	}
 	admin := h.cfg.Program + " admin "
-	return done{say: say + " Whoever has an authenticator app then signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For an owner who has neither, use " + admin + temporaryPassword + " --reset-second-factor <user>, and for anybody else " + admin + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
+	return done{say: say + " Whoever has an authenticator app then signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For an owner who has neither, use " + admin + temporaryPassword + " --reset-second-factor --keep-keys <user>, and for anybody else " + admin + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
