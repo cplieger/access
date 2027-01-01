@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/crossorigin"
-	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
 )
@@ -136,7 +135,7 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 // (access.Config.PlainKeys) goes through that check as over HTTPS.
 func (rw *row) securedOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if authn := rw.g.cfg.Authenticator; !authn.ClientAddr(r).Secure && !plainkey.Taken(authn, r) {
+		if authn := rw.g.cfg.Authenticator; !authn.ClientAddr(r).Secure && !authn.TakesPlainKey(r) {
 			rw.g.unauthenticated(w, r, &rw.route, admission.Plain(authn, r))
 			return
 		}
