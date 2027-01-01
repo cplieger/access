@@ -20,6 +20,8 @@ github.com/cplieger/go/sqlitestore v1.0.0-dev.55 h1:Uzv76Zj1D5osuGam/IpyyuIcR/yC
 github.com/cplieger/go/sqlitestore v1.0.0-dev.55/go.mod h1:qc5SjYSAcsvxET8bjTaQ8Zow3X/EPje1MyzMu93HwCY=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.60 h1:9IR5ckEPJQONaC3bDGnRL0GYY/CoQRuCYzxsK3nhsuY=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.60/go.mod h1:RZnHdionrQwUC9B57kXZIotklai6TewOT8zBhanEbv0=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.66 h1:GjlEjUR+lF1N1J0rpcSh+4IrUkZZCrL48pR6Pxdb/1M=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.66/go.mod h1:RZnHdionrQwUC9B57kXZIotklai6TewOT8zBhanEbv0=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
