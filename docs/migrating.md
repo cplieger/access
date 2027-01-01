@@ -68,6 +68,10 @@ Your app says it by itself once `accesswire.Conditions` and `accesswire.Conditio
 2. **Take out a warning of your own** about it, or it stands there twice.
 3. **A store of your own** gains `FactorOff` and `SetFactorOff` ([the contract](storage.md#the-contract-rules), rule 32). `accessdb` has four more columns, so the accounts start empty with this version.
 
+## A refusal says what to do next
+
+Nothing to do. An answer's `remediation` was the same sentence as its message. Now it says what a person at a terminal or a program does next, such as where a password or a code confirms a session. `access.CodeSpecs()` has the sentences for a catalog of your own.
+
 ## A wrong password is a 403, and 401 means sign in again
 
 A 401 now says one thing alone: the session or the API key of this request is missing or has ended. The shared client of an app may open its sign-in page at every 401, and no longer does so while somebody confirms a change with a mistyped code.
