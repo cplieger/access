@@ -52,7 +52,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
 		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
-		{ErrKeyThere, "key_there", "a key file is there. If it belongs to another installation, take it away first. Otherwise the app has what it needs"},
+		{ErrKeyThere, "key_there", "a key file is there. If it is the right one, the app needs no other one. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 		{errManaging, "right_not_allowed", "a key made on the server cannot manage people or keys; it can have " + h.keyRights()},
 	} {
