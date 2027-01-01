@@ -204,14 +204,14 @@ func Codes() []errcode.Code {
 	return out
 }
 
-// CodeSpecs returns every code's [errcode.Spec]: the code table's status, its
-// detail as the remediation, and NoEffect false for a code a refusal can
+// CodeSpecs returns every code's [errcode.Spec]: the code table's status, what to do
+// next as the remediation, and NoEffect false for a code a refusal can
 // answer after the request committed a write. The map is the caller's own.
 func CodeSpecs() map[errcode.Code]errcode.Spec {
 	out := make(map[errcode.Code]errcode.Spec, len(codeTable))
 	for i := range codeTable {
 		row := &codeTable[i]
-		out[row.code] = errcode.Spec{Status: row.status, Remediation: row.detail, NoEffect: !row.effect}
+		out[row.code] = errcode.Spec{Status: row.status, Remediation: remedies[row.code], NoEffect: !row.effect}
 	}
 	return out
 }
