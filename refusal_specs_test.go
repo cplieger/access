@@ -88,7 +88,7 @@ func TestRemediesNameRoutes(t *testing.T) {
 	named := 0
 	for code, s := range access.CodeSpecs() {
 		for _, path := range regexp.MustCompile(`(?:^| )(/[a-z/]+)`).FindAllStringSubmatch(s.Remediation, -1) {
-			if named++; !paths[path[1]] {
+			if named++; !paths[path[1]] && path[1] != "/api/auth" { // the example of a prefix
 				t.Errorf("%s sends its reader to %s, which accesshttp does not serve", code, path[1])
 			}
 		}
