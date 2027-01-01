@@ -190,6 +190,11 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	now.Aliases = now.usable().Aliases // the section's own check refuses a new one that is none
 	c.opened(ctx, f, old, now)
+	if now.Address == "" {
+		if err := c.mailWithout(ctx, q, f); err != nil {
+			return err
+		}
+	}
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name
 	}
@@ -229,9 +234,6 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	f.WarnCount(CodePasskeysStop, takes.Passkeys)
 	f.WarnCount(CodePeopleLockedOut, takes.LockedOut)
-	if now.Address == "" {
-		return c.mailWithout(ctx, tx, f)
-	}
 	return nil
 }
 
