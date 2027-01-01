@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
-	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
@@ -64,14 +63,6 @@ func init() {
 	}
 	rightlist.Known = func(authn any, right string) bool {
 		return authenticatorOf("rightlist.Known", authn).knowsRight(right)
-	}
-}
-
-func init() {
-	plainkey.Taken = func(authn any, r *http.Request) bool {
-		a := authenticatorOf("plainkey.Taken", authn)
-		ca := a.ClientAddr(r)
-		return !ca.Secure && a.takesPlainKey(r, ca)
 	}
 }
 
@@ -255,7 +246,7 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 // plainKey authenticates r, a plain request, by its API key where Config.PlainKeys lets
 // ca send one, and refuses every other before it reads anything.
 func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, error) {
-	if !a.takesPlainKey(r, ca) {
+	if !a.plainKeyOf(r, ca) {
 		return Principal{}, ErrHTTPSRequired
 	}
 	p, _, err := a.keys.Verify(r.Context(), r)
@@ -273,9 +264,17 @@ func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, err
 	return granted, err
 }
 
-// takesPlainKey reports whether r, a plain request of ca's, carries one Bearer credential
-// and no cookie of access, and Config.PlainKeys lets ca send it so.
-func (a *Authenticator) takesPlainKey(r *http.Request, ca ClientAddr) bool {
+// TakesPlainKey reports whether [Authenticator.Authenticate] reads r although it came over
+// plain HTTP: it carries one Bearer credential and no cookie of access, and
+// [Config.PlainKeys] lets its client send it so. False over HTTPS. A guard that refuses
+// plain requests before it reads a credential asks this first.
+func (a *Authenticator) TakesPlainKey(r *http.Request) bool {
+	ca := a.ClientAddr(r)
+	return !ca.Secure && a.plainKeyOf(r, ca)
+}
+
+// plainKeyOf is TakesPlainKey of a plain request of ca's.
+func (a *Authenticator) plainKeyOf(r *http.Request, ca ClientAddr) bool {
 	_, ok := bearerToken(r)
 	return ok && a.cfg.PlainKeys != nil && !a.anyCookie(r) && a.cfg.PlainKeys(ca)
 }
