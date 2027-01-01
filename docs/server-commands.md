@@ -10,6 +10,17 @@ K7QF-3M9X-22TA-W8ZC
 
 The secret alone goes to the standard output, and every other word to the error output. So a script can write `key=$(app admin create-key ...)`.
 
+## Which command for which loss
+
+| Somebody has lost | What to do |
+| --- | --- |
+| Their password | `temporary-password alice@home`. The sign-in still asks for the second factor they have. |
+| Their authenticator app, and they have the recovery code | No command. They type the recovery code where the sign-in asks for a code, and set up a new app. |
+| Their authenticator app and the recovery code | For an owner `temporary-password --reset-second-factor alice@home`. For anybody else `reset-second-factor alice@home`, and they keep their password. |
+| Their only passkey, or everything | `temporary-password --reset-second-factor alice@home` |
+
+An admin does the same in the app for anybody but an owner ([Which way for which loss](totp.md#which-way-for-which-loss)).
+
 ## The commands
 
 | Command | Use it when |
