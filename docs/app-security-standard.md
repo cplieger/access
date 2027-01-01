@@ -319,7 +319,7 @@ A third party's return to the app, such as the registration of an app at a forge
 - changing how anyone signs in or recovers: the sign-in methods, the single sign-on mode and provider, the rule for the second factor, the limits of a session, and the host of every public URL the app is configured with (a passkey origin, an OIDC redirect URL, a public address),
 - changing who the app believes a client is: the trusted proxies and the host allowlist,
 - changing the mail server, which carries the links for a new password (rule 6.1),
-- moving a stored secret to a new destination (rule 7.3), connecting another service, except by a key that has the right `connections` (rule 4.6), changing the proxy of outbound calls, or replacing a secret the app verifies others with (a webhook secret, a signing key),
+- moving a stored secret to a new destination (rule 7.3), connecting another service or changing its address, except by a key that has the right `connections` (rule 4.6), changing the proxy of outbound calls, or replacing a secret the app verifies others with (a webhook secret, a signing key),
 - binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that a person signs in to there. Renewing the same account at the same destination needs only a session and is logged,
 - creating an API key, except by a key with the right `api_keys` (rule 3.4), and rotating one,
 - adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
@@ -374,11 +374,11 @@ API: `NewTrustedProxies` in `cplieger/go/httpserver` refuses an entry that names
 **4.6. An API key with the right `connections` MAY connect another service, and MAY add, replace or clear the credential for one. It MAY change the address of a connection only in a call that brings every secret that goes there. It MUST NOT read a stored secret, or have one sent to another address.** A person who ticks that right lets a program set the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). What a stolen key of this kind can do is to have the app send its content elsewhere. So four limits stand beside it:
 
 - A stored secret goes to a new address only by an owner's recent full sign-in (rule 7.3). So does a change of the proxy for outbound calls, and so does switching the check of a certificate off while a stored secret goes there. Both hand that secret over without a new address.
-- The app MUST write each new connection and each new address into the security log with the key's name, and MUST show every admin an address that a key has chosen. The connection stays when the key is revoked, so somebody has to see it.
+- The app MUST write each new connection and each new address into the security log with the key's name, and MUST tell every admin which addresses a key has chosen, in one notice for what it sets up in one go. The connection stays when the key is revoked, so somebody has to see it.
 - Where the other side of a connection decides what runs in the app, the call MUST need `commands` as well (rule 4.1).
 - A secret the app verifies others with is person-only (rule 4.2).
 
-A person with the right `connections` needs no recent sign-in for what such a key may do.
+A person with the right `connections` MUST confirm with a recent sign-in when they connect something new or change an address, since a stolen session has every right of its person.
 
 **4.7. The security log, the records of refused sign-ins, and every client address, user agent or label of somebody else MUST be readable only by an admin. Everybody else MUST see the entries about their own account and nothing more.** In an app for one person the admin is its owner, and an API key they gave `api_keys`.
 
