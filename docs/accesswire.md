@@ -16,7 +16,7 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
-Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except two that access's own routes can answer after a write: `auth_forbidden` and `auth_session_expired`.
+Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, what to do next as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except two that access's own routes can answer after a write: `auth_forbidden` and `auth_session_expired`.
 
 ## Where a request comes from
 
