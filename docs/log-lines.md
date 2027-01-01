@@ -137,7 +137,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.session.kept_alive` | DEBUG | Your app said that somebody is still there |
 | `access.session.user_gone` | DEBUG | A session belongs to an account that is off or gone |
 | `access.api_key.touch_failed` | WARN | The last use of an API key could not be saved |
-| `access.api_key.sent_in_clear` | WARN | An API key that may manage people or API keys came over plain HTTP. `key_id` says which one to delete |
+| `access.api_key.sent_in_clear` | WARN | An API key that may manage people, API keys or backups, or set up the sign-in, came over plain HTTP. `key_id` says which one to delete |
 | `access.api_key.malformed` | DEBUG | What a program sent is no API key |
 | `access.api_key.unknown` | DEBUG | No account has this API key |
 | `access.api_key.expired` | DEBUG | The API key ran out |

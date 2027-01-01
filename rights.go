@@ -49,18 +49,17 @@ func (u *User) May(right string) bool {
 
 // May reports whether p may do what right names, by p as Authenticate read it
 // for this request: a session as its user does, and an API key when both the
-// key and its user have the right. A bypassed request has every right
+// key and its user have the right. A bypassed request has every right of a list
 // (Config.Bypass), and a custom verifier's principal none. Only a session has
-// [RightOwner].
+// [RightOwner], and only a session or a key [RightSignIn] and [RightBackups].
 func (p Principal) May(right string) bool {
-	if right == RightOwner && p.source != sourceSession {
-		return false
-	}
 	switch p.source {
-	case sourceSession, sourceBypass:
+	case sourceSession:
 		return p.User.May(right)
+	case sourceBypass:
+		return right != RightOwner && right != RightSignIn && right != RightBackups && p.User.May(right)
 	case sourceAPIKey:
-		return slices.Contains(p.Rights, right) && p.User.May(right)
+		return right != RightOwner && slices.Contains(p.Rights, right) && p.User.May(right)
 	default:
 		return false
 	}

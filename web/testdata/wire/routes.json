@@ -11586,6 +11586,7 @@
         "code": "auth_forbidden",
         "reasons": [
           "key_not_current",
+          "key_retiring",
           "not_owner",
           "owner_needs_break_glass",
           "registration_enabled",

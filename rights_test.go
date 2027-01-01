@@ -33,6 +33,8 @@ func TestMay(t *testing.T) {
 		"owner_right_stored":      {p: Principal{source: sourceSession, User: &User{Rights: []string{RightOwner}}}, right: RightOwner},
 		"owner's_key":             {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightOwner}}, right: RightOwner},
 		"bypass_is_no_owner":      {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: RightOwner},
+		"bypass_sign_in":          {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: RightSignIn},
+		"bypass_backups":          {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: RightBackups},
 		"owner_signs_up":          {p: Principal{source: sourceSession, User: owner}, right: RightSignIn, want: true},
 		"sign_in_stored":          {p: Principal{source: sourceSession, User: &User{Rights: []string{RightSignIn, RightUsers}}}, right: RightSignIn},
 		"owner's_key_sign_in":     {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightSignIn}}, right: RightSignIn, want: true},

@@ -37,6 +37,7 @@ var (
 		// Its disable and rights-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
+		"authAdminSSOApply":   {body: literal(`{"mode":"alongside"}`)},
 	}
 	keyGrantsNothing = map[string]string{
 		"authAdminUsersDelete":  "deleting an account leaves no way in",
@@ -44,7 +45,6 @@ var (
 		"authAdminInviteRevoke": "withdrawing an invite removes a way in",
 		"authKeyRevoke":         "revoking the caller's own key removes access",
 		"authKeyRename":         "a label is no authentication state",
-		"authAdminSSOApply":     "it says which ways in count, and gives nobody a new one",
 	}
 	keyReads = []string{"authKeys", "authKeySelf", "authAdminUsers", "authAdminUserFactors", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
 )
@@ -90,7 +90,15 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 	for name, req := range keyIssuing {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t, mailing(make(mailbox, 1)))
+			opts := mailing(make(mailbox, 1))
+			mail := opts.edit
+			opts.edit = func(cfg *account.Config) {
+				if mail != nil {
+					mail(cfg)
+				}
+				cfg.Rights = append(slices.Clone(cfg.Rights), account.Right{Name: access.RightSignIn})
+			}
+			e := newEnv(t, opts)
 			e.rootSession(t)
 			e.createUser(t, "dave@home", userRights)
 			dave := e.user(t, "dave@home")
@@ -101,7 +109,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers, access.RightAPIKeys}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers, access.RightAPIKeys, access.RightSignIn}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

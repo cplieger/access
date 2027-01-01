@@ -279,7 +279,7 @@ func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, err
 	p.IP = ca.IP()
 	granted, err := a.grant(p)
 	if errors.Is(err, ErrKeyNeedsHTTPS) { // only the script sees the refusal
-		a.warn.Log(r.Context(), a.cfg.log(), slog.LevelWarn, "clear", "access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people or API keys came over plain HTTP; delete it and make a new one")
+		a.warn.Log(r.Context(), a.cfg.log(), slog.LevelWarn, "clear", "access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people, API keys or backups, or set up the sign-in, came over plain HTTP; delete it and make a new one")
 	}
 	return granted, err
 }
@@ -394,10 +394,10 @@ func (a *Authenticator) grant(p Principal) (Principal, error) {
 	return p, nil
 }
 
-// opensTheApp reports whether a key with right can let somebody else in, so that
-// it never crosses a network in clear.
+// opensTheApp reports whether a key with right can let somebody else in, or end what
+// would undo that, so that it never crosses a network in clear.
 func opensTheApp(right string) bool {
-	return right == RightUsers || right == RightAPIKeys || right == RightSignIn
+	return right == RightUsers || right == RightAPIKeys || right == RightSignIn || right == RightBackups
 }
 
 // bypassPrincipal is the principal a bypassed request acts as, its User a

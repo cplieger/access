@@ -79,6 +79,105 @@ func TestAppNamesNoRightForKeysAlone(t *testing.T) {
 	}
 }
 
+// An app whose list has nothing but the two for keys tells no people apart: nobody needs a
+// right to join it, and a key needs none to be made.
+func TestListOfKeysAlone(t *testing.T) {
+	t.Parallel()
+	base := newFixture(t, options{})
+	root := mustOwner(t, base.mem, "root@home")
+	f := relisted(t, base, []account.Right{{Name: access.RightSignIn}, {Name: access.RightBackups}})
+	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "new@home"}); err != nil {
+		t.Errorf("a person without rights = %v, want them made", err)
+	}
+	if k, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), root.ID, account.NewKey{Label: "plain"}); err != nil || len(k.Key.Rights) != 0 {
+		t.Errorf("a key without rights = %v, %v, want it made", k.Key.Rights, err)
+	}
+	if k, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), root.ID, account.NewKey{Label: "setup", Rights: keysAlone}); err != nil || !slices.Equal(k.Key.Rights, keysAlone) {
+		t.Errorf("a key with both = %v, %v, want it made", k.Key.Rights, err)
+	}
+	rules := account.Rules{}
+	rules.Registration = account.RegistrationOpen
+	if err := f.mem.View(t.Context(), func(tx account.Tx) error { return f.svc.CheckRules(t.Context(), tx, rules) }); err != nil {
+		t.Errorf("open sign-ups without rights = %v, want them taken", err)
+	}
+}
+
+// Who managed users under a list that had it manages no backups by a key once it has not.
+func TestBackupsWithoutUsersInTheList(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
+	admin := mustUser(t, f.mem, "admin@home", adminRights)
+	ticked := account.NewKey{Label: "before", Rights: []string{"read", access.RightBackups}}
+	before, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), admin.ID, ticked)
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if got := f.svc.CountingRights(&before.Key, admin); !slices.Equal(got, ticked.Rights) {
+		t.Errorf("CountingRights = %v, want %v", got, ticked.Rights)
+	}
+	without := relisted(t, f, slices.DeleteFunc(slices.Clone(appRights), func(r account.Right) bool { return r.Name == access.RightUsers }))
+	if got := without.svc.CountingRights(&before.Key, admin); !slices.Equal(got, []string{"read"}) {
+		t.Errorf("CountingRights without users in the list = %v, want read alone", got)
+	}
+	ticked.Label = "after"
+	if _, err := without.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), admin.ID, ticked); reason(err) != account.ReasonRightNotHeld {
+		t.Errorf("a new key with backups = %v, want %s", err, account.ReasonRightNotHeld)
+	}
+}
+
+// Whoever turns the second factor on by a key has one of their own, as on the page.
+func TestKeyTurnsTheSecondFactorOn(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	root := mustOwner(t, f.mem, "root@home")
+	p := f.keyPrincipal(t, root, access.RightSignIn)
+	if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, p); !errors.Is(err, account.ErrEnableWithoutSecondFactor) {
+		t.Errorf("CheckSecondFactorReady without a factor = %v, want ErrEnableWithoutSecondFactor", err)
+	}
+	storeTOTP(t, f.mem, root)
+	if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, p); err != nil {
+		t.Errorf("CheckSecondFactorReady with an authenticator app = %v, want it passed", err)
+	}
+	if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, f.keyPrincipal(t, root, access.RightUsers)); !errors.Is(err, account.ErrEnableWithoutSecondFactor) {
+		t.Errorf("CheckSecondFactorReady by a key without sign_in = %v, want it refused", err)
+	}
+}
+
+// A replaced secret goes on for what a person may be given too, while the new one is
+// unused, and never for what stands on keys alone.
+func TestReplacedSecretInAWrite(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{KeyRotationOverlap: time.Hour} }})
+	root := mustOwner(t, f.mem, "root@home")
+	p := f.keyPrincipal(t, root, "read", access.RightSignIn, access.RightBackups)
+	asks := func(when string, want map[string]bool) {
+		t.Helper()
+		for right, ok := range want {
+			var got error
+			if err := f.mem.View(t.Context(), func(tx account.Tx) error {
+				got = f.svc.RequireRightIn(t.Context(), tx, p, right)
+				return nil
+			}); err != nil {
+				t.Fatalf("View: %v", err)
+			}
+			if (got == nil) != ok || !ok && !errors.Is(got, account.ErrRightRequired) {
+				t.Errorf("%s: RequireRightIn(%s) = %v, want it passed %t", when, right, got, ok)
+			}
+		}
+	}
+	asks("before", map[string]bool{"read": true, access.RightSignIn: true, access.RightBackups: true})
+	rot, err := f.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), p.KeyID)
+	if err != nil {
+		t.Fatalf("RotateAPIKey: %v", err)
+	}
+	asks("in the overlap", map[string]bool{"read": true, access.RightSignIn: false, access.RightBackups: false})
+	if err := f.mem.TouchAPIKey(t.Context(), rot.Key.ID, rot.Key.KeyHash, time.Now()); err != nil {
+		t.Fatalf("TouchAPIKey: %v", err)
+	}
+	asks("once the new one is used", map[string]bool{"read": false, access.RightSignIn: false, access.RightBackups: false})
+}
+
 // A key that an owner gave the tick does what they could do, as long as they could.
 func TestKeyWithSignIn(t *testing.T) {
 	t.Parallel()
@@ -100,6 +199,18 @@ func TestKeyWithSignIn(t *testing.T) {
 			t.Helper()
 			if err := f.mem.DeleteAPIKey(t.Context(), access.KeyRef{ID: p.KeyID, UserID: u.ID}); err != nil {
 				t.Fatalf("DeleteAPIKey: %v", err)
+			}
+		}},
+		"replaced": {rights: []string{access.RightSignIn}, before: func(t *testing.T, f *fixture, _ *access.User, p access.Principal) {
+			t.Helper()
+			if _, err := f.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), p.KeyID); err != nil {
+				t.Fatalf("RotateAPIKey: %v", err)
+			}
+		}},
+		"paused": {rights: []string{access.RightSignIn}, before: func(t *testing.T, f *fixture, u *access.User, p access.Principal) {
+			t.Helper()
+			if err := f.svc.PauseAPIKey(t.Context(), f.sessionPrincipal(t, u, time.Now()), p.KeyID); err != nil {
+				t.Fatalf("PauseAPIKey: %v", err)
 			}
 		}},
 	} {
@@ -132,6 +243,16 @@ func TestKeyWithSignIn(t *testing.T) {
 			}
 			if _, set, _ := f.svc.SSO(t.Context()); set != tc.ok {
 				t.Errorf("the mode was stored %t, want %t", set, tc.ok)
+			}
+			if !tc.ok {
+				return
+			}
+			page, err := f.svc.SecurityLog(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.LogFilter{})
+			if err != nil || len(page.Entries) == 0 {
+				t.Fatalf("SecurityLog = %+v, %v", page, err)
+			}
+			if e := page.Entries[0]; e.Event.Kind != account.EventSSOModeChanged || e.Event.Actor.KeyID != p.KeyID || e.Event.Actor.UserID != root.ID || e.IP != p.IP || !p.IP.IsValid() || e.ActorKeySuffix == "" {
+				t.Errorf("the log has %+v, want the mode changed by the key from %s", e, p.IP)
 			}
 		})
 	}

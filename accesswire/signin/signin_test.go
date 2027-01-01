@@ -116,14 +116,100 @@ func TestAProgramSetsTheSignInUp(t *testing.T) {
 	if got := put("/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
 		t.Errorf("a new address = %d %s, stored %q", got.code, got.raw, w.stored(t))
 	}
-	if got := put("/factors", map[string]any{"second_factor": true, "owner_passwords_only": false}); got.says() != "value.second_factor=factors_owner_needs_one" {
-		t.Errorf("a second factor no owner has = %d %s, want it refused for them", got.code, got.says())
+	if got := put("/factors", map[string]any{"second_factor": true, "owner_passwords_only": false}); got.says() != "value.second_factor=factors_yours_first" {
+		t.Errorf("a second factor its person has not = %d %s, want it refused", got.code, got.says())
 	}
 	w.update(t, func(ctx context.Context, tx account.Tx) error {
 		return tx.DeleteAPIKey(ctx, access.KeyRef{ID: id, UserID: w.owner.ID})
 	})
 	if got := put("/stay", map[string]any{"trusted_days": 14, "other_minutes": 60}); got.code != http.StatusUnauthorized {
 		t.Errorf("a revoked key = %d %s, want 401", got.code, got.raw)
+	}
+}
+
+// The security log and the history say which key of a person changed what, and a save that
+// changes nothing leaves no line.
+func TestTheLogNamesTheKey(t *testing.T) {
+	const key = "key, sign-in"
+	w, r := setUp(t, at(home)), newRelay(t)
+	id := w.key(t, key, w.owner.ID, "settings", access.RightSignIn)
+	stay := map[string]any{"trusted_days": 14, "other_minutes": 60}
+	mail := map[string]any{"value": atHome(r.port()), "secrets": map[string]any{"password": "secret-1"}}
+	after := func(who string) []string {
+		w.send(t, who, at(home), http.MethodPut, "/stay", w.tag(t, "/stay"), stay)
+		w.send(t, who, at(home), http.MethodPut, "/stay", w.tag(t, "/stay"), stay)
+		w.sendBody(t, who, at(home), http.MethodPut, "/mail", w.tag(t, "/mail"), asJSON(t, mail))
+		w.testMail(t, who, atHome(r.port()), "owner@example.org")
+		page, err := w.accounts.SecurityLog(t.Context(), w.principal(t, "admin"), account.LogFilter{OldestFirst: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for i := range page.Entries {
+			if e := &page.Entries[i]; strings.HasPrefix(string(e.Event.Kind), "signin.") {
+				got = append(got, fmt.Sprintf("%s [%s] %s %d", e.Event.Kind, e.Detail, e.ActorUsername, e.Event.Actor.KeyID))
+			}
+		}
+		return got
+	}
+	relayAt := fmt.Sprintf("127.0.0.1:%d", r.port())
+	want := []string{
+		fmt.Sprintf("signin.stay_changed [other_minutes, trusted_days] owner@example.org %d", id),
+		fmt.Sprintf("signin.mail_changed [enabled, encryption, from, host, port, secrets.password] owner@example.org %d", id),
+		fmt.Sprintf("signin.mail_tested [%s] owner@example.org %d", relayAt, id),
+	}
+	if got := after(key); !slices.Equal(got, want) {
+		t.Errorf("the log has\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	stay["trusted_days"] = 21
+	if got := after("owner"); len(got) < len(want)+2 || got[len(want)] != "signin.stay_changed [trusted_days] owner@example.org 0" {
+		t.Errorf("the owner's own saves stand as\n%s", strings.Join(got, "\n"))
+	}
+	history := w.send(t, "admin", at(home), http.MethodGet, "/changes", "", nil)
+	if !strings.Contains(history.raw, `"owner@example.org (API key `+key) || !strings.Contains(history.raw, `"owner@example.org"`) {
+		t.Errorf("the history is %s, want the key beside its person, and the person alone", history.raw)
+	}
+}
+
+// A key that ends while its save waits for the store changes nothing, though it was let in.
+func TestAKeyEndsWhileItsSaveWaits(t *testing.T) {
+	const name = "key, sign-in"
+	for how, end := range map[string]func(context.Context, account.Tx, access.KeyRef) error{
+		"revoked": func(ctx context.Context, tx account.Tx, ref access.KeyRef) error { return tx.DeleteAPIKey(ctx, ref) },
+		"paused": func(ctx context.Context, tx account.Tx, ref access.KeyRef) error {
+			return tx.UpdateAPIKeyUse(ctx, ref, access.KeyUse{Rights: []string{"settings", access.RightSignIn}, Paused: true})
+		},
+		"its_right_taken": func(ctx context.Context, tx account.Tx, ref access.KeyRef) error {
+			return tx.UpdateAPIKeyUse(ctx, ref, access.KeyUse{Rights: []string{"settings"}})
+		},
+		"its_secret_replaced": func(ctx context.Context, tx account.Tx, ref access.KeyRef) error {
+			k, _, err := tx.APIKeyByID(ctx, ref.ID)
+			if err != nil {
+				return err
+			}
+			next := must(access.GenerateAPIKey("no_"))
+			return tx.UpdateAPIKeySecret(ctx, ref, access.KeySecret{KeyHash: next.Hash, KeyPrefix: next.DisplayPrefix, KeySuffix: next.DisplaySuffix, PreviousHash: k.KeyHash, PreviousUntil: time.Now().Add(time.Hour)})
+		},
+		"its_person_no_owner": func(ctx context.Context, tx account.Tx, ref access.KeyRef) error {
+			u, _, err := tx.UserByID(ctx, ref.UserID)
+			if err != nil {
+				return err
+			}
+			u.Owner = false
+			return tx.UpdateUser(ctx, u)
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			w := setUp(t, at(home))
+			ref := access.KeyRef{ID: w.key(t, name, w.owner.ID, "settings", access.RightSignIn), UserID: w.owner.ID}
+			got := w.behind(t, name, func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, ref) })
+			if got.says() != "auth_right_required" {
+				t.Errorf("the save says %d %s, want auth_right_required, which only the check inside the write answers", got.code, got.says())
+			}
+			if now := w.send(t, "admin", at(home), http.MethodGet, "/stay", "", nil); now.body["value"].(map[string]any)["trusted_days"] == 14.0 {
+				t.Error("the save went through")
+			}
+		})
 	}
 }
 
@@ -247,23 +333,7 @@ func TestASessionEndsWhileItsSaveWaits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t, at(home))
-			tag := w.tag(t, "/stay")
-			<-w.admitted
-			held, let, done := make(chan struct{}), make(chan struct{}), make(chan reply)
-			go func() {
-				_ = w.db.Save(context.Background(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-					close(held)
-					<-let
-					return end(ctx, accessdb.In(tx), w.owner)
-				})
-			}()
-			<-held
-			go func() {
-				done <- w.send(t, "owner", at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
-			}()
-			<-w.admitted
-			close(let)
-			got := <-done
+			got := w.behind(t, "owner", func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, w.owner) })
 			if want := map[string]string{"signed_out": "auth_recent_auth_required", "owner_no_more": "auth_right_required"}[name]; want != "" && got.says() != want {
 				t.Errorf("the save says %s, want %s, which only the check inside the write answers", got.says(), want)
 			}

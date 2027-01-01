@@ -402,6 +402,30 @@ func (w *world) save(t *testing.T, from opened, section string, value any) (save
 	return saved, check
 }
 
+// behind saves 14 days as who, after the guard has let it in and while another write, end,
+// has the store.
+func (w *world) behind(t *testing.T, who string, end func(context.Context, account.Tx) error) reply {
+	t.Helper()
+	tag := w.tag(t, "/stay")
+	w.send(t, who, at(home), http.MethodGet, "/stay", "", nil) // or the guard notes the use of a key, and waits too
+	<-w.admitted
+	held, let, done := make(chan struct{}), make(chan struct{}), make(chan reply)
+	go func() {
+		_ = w.db.Save(context.Background(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+			close(held)
+			<-let
+			return end(ctx, accessdb.In(tx))
+		})
+	}()
+	<-held
+	go func() {
+		done <- w.send(t, who, at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
+	}()
+	<-w.admitted
+	close(let)
+	return <-done
+}
+
 func names(address string, aliases ...string) map[string]any {
 	return map[string]any{"address": address, "aliases": append([]string{}, aliases...)}
 }

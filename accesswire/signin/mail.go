@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -390,14 +392,33 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 	if wait := m.next(time.Now()); wait > 0 {
 		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: wait}
 	}
+	return c.try(ctx, db, &server, string(in.To))
+}
+
+// try sends the test, once the security log says where the password goes.
+func (c calls) try(ctx context.Context, db *sqlitestore.DB, server *mailsend.Server, to string) (MailTested, error) {
+	if err := db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		return c.log(ctx, tx, "mail_tested", serverAt(server.Host, server.Port))
+	}); err != nil {
+		return MailTested{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, testTime)
 	defer cancel()
-	out := tested(mailsend.Try(ctx, &server, c.set.cfg.Title, string(in.To)))
+	out := tested(mailsend.Try(ctx, server, c.set.cfg.Title, to))
 	c.set.log().InfoContext(ctx, "access.mail.tested", "host", server.Host, "port", server.Port, "outcome", out.Outcome, "reply", out.Reply)
 	if out.Outcome == mailSent {
-		m.sender.Passed(&server)
+		c.set.mail.sender.Passed(server)
 	}
 	return out, nil
+}
+
+// serverAt is a mail server in the security log, which takes 256 bytes.
+func serverAt(host string, port int) string {
+	at := net.JoinHostPort(host, strconv.Itoa(port))
+	if len(at) > 256 {
+		return "a name too long to stand here"
+	}
+	return at
 }
 
 func tested(err error) MailTested {

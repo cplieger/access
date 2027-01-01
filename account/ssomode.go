@@ -243,11 +243,11 @@ func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 	return reader, nil
 }
 
-// previewOwner is the owner whose own ApplySSO a's preview shows: an owner
-// session's user as users holds it. Every other reader gets nil, the
-// out-of-band change's rule.
+// previewOwner is the owner whose own ApplySSO a's preview shows: the user, as users
+// holds it, of an owner's session or of a key with access.RightSignIn. Every other reader
+// gets nil, the out-of-band change's rule.
 func previewOwner(a Actor, users []access.User) *access.User {
-	if p, ok := a.Principal(); !ok || !p.IsSession() {
+	if p, ok := a.Principal(); !ok || !p.IsSession() && !a.may(access.RightSignIn) {
 		return nil
 	}
 	if u, ok := storedActor(a, users).user(); ok && isOwner(u) {
@@ -270,43 +270,9 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 		return err
 	}
 	var dormant []int64
-	err := s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		dormant = nil
-		actor := a
-		if p, _ := a.Principal(); a.isKey() && p.User != nil {
-			var keyErr error
-			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpApplySSO, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightSignIn); keyErr != nil {
-				return keyErr
-			}
-		}
-		cur, set, txErr := tx.SSOMode(ctx)
-		if txErr != nil {
-			return txErr
-		}
-		// Read again here: a save that takes the provider away while this write
-		// waits read the mode from before it.
-		now, txErr := s.loadRulesIn(ctx, tx)
-		if txErr != nil {
-			return refuse(txErr)
-		}
-		ch := ssoChange{from: cur, to: mode}
-		rd, txErr := s.changeReadinessIn(ctx, tx, now, actor, ch)
-		switch {
-		case txErr != nil:
-			return txErr
-		case rd.Refusal != nil:
-			return refuse(rd.Refusal)
-		case set && cur == mode:
-			return nil
-		}
-		if setErr := tx.SetSSOMode(ctx, mode); setErr != nil {
-			return setErr
-		}
-		if dormant, txErr = s.applyModeIn(ctx, tx, j, actor, ch); txErr != nil {
-			return txErr
-		}
-		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(actor)})
-		return nil
+	err := s.change(ctx, by(a), func(tx Tx, j *journal) (txErr error) {
+		dormant, txErr = s.applySSOIn(ctx, tx, j, a, mode)
+		return txErr
 	})
 	if err != nil {
 		return err
@@ -315,6 +281,56 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 		s.pending.dropUser(id)
 	}
 	return nil
+}
+
+// applySSOIn is ApplySSO's write. It returns whom the new mode keeps dormant.
+func (s *Service) applySSOIn(ctx context.Context, tx Tx, j *journal, a Actor, mode SSOMode) ([]int64, error) {
+	actor, err := s.ssoActorIn(ctx, tx, j, a)
+	if err != nil {
+		return nil, err
+	}
+	cur, set, err := tx.SSOMode(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Read again here: a save that takes the provider away while this write
+	// waits read the mode from before it.
+	now, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return nil, refuse(err)
+	}
+	ch := ssoChange{from: cur, to: mode}
+	rd, err := s.changeReadinessIn(ctx, tx, now, actor, ch)
+	switch {
+	case err != nil:
+		return nil, err
+	case rd.Refusal != nil:
+		return nil, refuse(rd.Refusal)
+	case set && cur == mode:
+		return nil, nil
+	}
+	if setErr := tx.SetSSOMode(ctx, mode); setErr != nil {
+		return nil, setErr
+	}
+	dormant, err := s.applyModeIn(ctx, tx, j, a, ch)
+	if err == nil {
+		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(a)})
+	}
+	return dormant, err
+}
+
+// ssoActorIn is a as tx has it when it is a key, which must present its current secret:
+// a mode brings ways in back.
+func (s *Service) ssoActorIn(ctx context.Context, tx Tx, j *journal, a Actor) (Actor, error) {
+	p, _ := a.Principal()
+	if !a.isKey() || p.User == nil {
+		return a, nil
+	}
+	actor, key, err := s.currentKeyActor(ctx, tx, j, OpApplySSO, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightSignIn)
+	if err != nil {
+		return Actor{}, err
+	}
+	return actor, requireCurrentSecret(OpApplySSO, key, p)
 }
 
 // beginSSO is the checks of every mode operation before any store read:

@@ -69,6 +69,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `temporary_password_withdrawn` | change | `ApplySSO` bringing an account's local methods back, `SetOwner` making an owner, and `UpdateUser` re-enabling an owner, each deleting the account's dormant temporary password; and `UpdateUser` disabling an account, deleting one that an admin gave |
 | `password_link_sent` | session | `ForgotPassword` making a link for an account. Whoever asked is not known, so there is no actor |
 | `password_link_used` | change | The last step after `OpenLink` writing the new credential, before the `key_revoked`, `invite_revoked`, `user_sessions_revoked` and `password_set` or `password_removed` entries of the same write |
+| `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed`, `signin.mail_tested` | change | the settings of the sign-in, in an app that uses `accesswire/signin` ([What the log says](signin-settings.md#what-the-log-says)) |
 | your app's kinds | change | `Service.AppendLog` ([App entries](#app-entries)) |
 
 These are left out, each for its reason:

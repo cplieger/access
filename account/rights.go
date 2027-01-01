@@ -150,14 +150,14 @@ func (s *Service) pickPeoplesRights(names []string) ([]string, error) {
 
 // pickRights is the names someone chose as they are stored: in the order of
 // the app's list, none twice. A name outside the list is ErrUnknownRight, and
-// no name at all ErrNoRights, unless the app has none to choose from.
+// no name at all ErrNoRights, unless the app tells no people apart.
 func (s *Service) pickRights(names []string) ([]string, error) {
 	for _, n := range names {
 		if !s.hasRight(n) {
 			return nil, ErrUnknownRight
 		}
 	}
-	if len(names) == 0 && len(s.rights) != 0 {
+	if len(names) == 0 && len(s.peoplesRights()) != 0 {
 		return nil, ErrNoRights
 	}
 	return s.orderRights(names), nil
@@ -185,7 +185,7 @@ func (s *Service) orderPeoplesRights(names []string) []string {
 // and a sign-up never gives access.RightUsers or access.RightAPIKeys.
 func (s *Service) checkRuleRights(r *Rules) error {
 	switch {
-	case len(s.rights) == 0:
+	case len(s.peoplesRights()) == 0:
 		return nil
 	case r.Registration != RegistrationOff && len(r.RegistrationRights) == 0:
 		return &RulesError{Field: fieldRegistrationRights, Reason: "empty while sign-ups are on"}
@@ -219,9 +219,9 @@ func (s *Service) checkRuleNames(r *Rules) error {
 
 // noneLeft reports whether nothing of given, the rights the rules give somebody
 // who joins, is in the app's list, so that nobody gets an account that may do
-// nothing. An app without rights gives none, and that is no lack.
+// nothing. An app without rights for people gives none, and that is no lack.
 func (s *Service) noneLeft(given []string) bool {
-	return len(s.orderPeoplesRights(given)) == 0 && len(s.rights)+len(given) != 0
+	return len(s.orderPeoplesRights(given)) == 0 && len(s.peoplesRights())+len(given) != 0
 }
 
 // counted is u with the rights of the app's list alone, as an actor's user is
@@ -235,7 +235,7 @@ func (s *Service) counted(u *access.User) *access.User {
 // CountingRights is the rights of k that count while its user is u: those of
 // the app's list that u has as well.
 func (s *Service) CountingRights(k *access.Key, u *access.User) []string {
-	return slices.DeleteFunc(s.orderRights(k.Rights), func(right string) bool { return !u.May(right) })
+	return slices.DeleteFunc(s.orderRights(k.Rights), func(right string) bool { return !s.counted(u).May(right) })
 }
 
 // manages reports whether u manages the others: an owner or a holder of

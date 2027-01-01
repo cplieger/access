@@ -712,7 +712,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
-		with(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
+		with(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ""),
 	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeUnknownRight, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeRateLimited, access.CodeMailBusy, access.CodeMailOff).
 		with(access.CodeSessionExpired, ReasonSessionGone).

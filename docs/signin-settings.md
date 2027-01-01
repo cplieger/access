@@ -70,6 +70,10 @@ Register `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` 
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
 
+### What the log says
+
+Each save that changes something writes a line into the [security log](security-log.md), in the same step: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed` or `signin.mail_changed`, with the names of the fields and never their values. `signin.mail_tested` comes before a test mail goes out, with the server and its port. Each names who did it, and the API key if it was one. A row of your own in `Rows` does the same in its `Saved`, with `Service.AppendLog`.
+
 The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/dev/storewire).
 
 ```json
