@@ -229,7 +229,7 @@ There is no inline script or style. `'self'` admits every path of the app's orig
 **11.10. A request to a destination that a caller or a setting supplies MUST pass an SSRF guard at every redirect, retry and connection it makes. Every response body that the app reads MUST be capped.** [ASVS 1.3.6][asvs-1] and the [OWASP sheet][owasp-ssrf].
 
 - A destination that is fixed in the app's code needs no guard only when every one it can reach, its redirects included (rule 7.3), is fixed too.
-- An outbound proxy is a setting of the operator that may be a private address, and its change is person-only (rule 4.2). Through such a proxy the app MUST refuse a destination that a caller picks, unless the proxy itself refuses what the guard would refuse, where it dials.
+- An outbound proxy is a setting of the operator that may be a private address, and its change is person-only (rule 4.2). Through such a proxy the app MUST refuse a destination that a caller picks, unless it asks the proxy for an address that it has checked itself (rule 7.3), or the proxy itself refuses what the guard would refuse, where it dials.
 
 API: `cplieger/go/ssrf` and `io.LimitReader`.
 

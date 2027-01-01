@@ -141,7 +141,7 @@ Each is decided inside its transaction. API: `Service.CheckRules` for the refusa
 - An attack on one name MUST hurt nobody else, so limits count for each account by itself.
 - For unknown browsers the wait after ten failures doubles up to 12 hours, which leaves about two tries a day. From the fourth try on such a browser first works out a puzzle in the background. A known browser, a passkey and a temporary password wait for nothing.
 - The app MUST NOT build a counter, a wait or a puzzle of its own. It MUST set `account.Config.Puzzle` once its sign-in page solves the task.
-- The app SHOULD also bound tries by client address at its HTTP edge (rule 3.10). It MUST NOT count the tries of all clients together, since one name under attack would use that up for everybody.
+- The app SHOULD also bound tries by client address at its HTTP edge (rule 3.10). It MUST NOT set one limit on the tries of all clients together, since one name under attack would use that up for everybody. What bounds the load of them all is the budget of rule 1.6.
 
 API: [`ratelimit`](configuration.md#rate-limiter), [Failed sign-ins and locks](security-log.md#failed-sign-ins-and-locks), [The wait on a name under attack](configuration.md#the-wait-on-a-name-under-attack), [A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords).
 
@@ -306,7 +306,7 @@ API: a `Keyed` row of [`cplieger/go/httpwire`](https://github.com/cplieger/go/bl
 | setup-only | the live setup token alone, over HTTPS, until somebody has set the app up (rule 5.3) | access's setup routes |
 | host-only | the admin channel (section 9) | a row of the table on its socket, never on a port |
 
-- No key counts as a recent sign-in, so no action is "a key, or a recent session". That a token is there is no sign that [the person is][nist-tokens].
+- No key counts as a recent sign-in, so no action is "a key, or a recent session", but for what rule 4.2 leaves to a key that has the right for it, while a person confirms. That a token is there is no sign that [the person is][nist-tokens].
 - What the product does MUST be key-reachable. What manages the app or its security MAY be person-only or host-only, and its route says why.
 - Rights, ownership, action and target MUST be checked apart from the age of the session, since a recent sign-in proves only that the person is there.
 
@@ -320,11 +320,11 @@ A third party's return to the app, such as the registration of an app at a forge
 - changing who the app believes a client is: the trusted proxies and the host allowlist,
 - changing the mail server, which carries the links for a new password (rule 6.1),
 - moving a stored secret to a new destination (rule 7.3), connecting another service or changing its address, except by a key that has the right `connections` (rule 4.6), changing the proxy of outbound calls, or replacing a secret the app verifies others with (a webhook secret, a signing key),
-- binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that a person signs in to there. Renewing the same account at the same destination needs only a session and is logged,
+- binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that is connected by a sign-in in the browser there. A person who renews the same account at the same destination needs only a session, and it is logged,
 - creating an API key, except by a key with the right `api_keys` (rule 3.4), and rotating one,
 - adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
 - in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, and changing whether and when backups are made, how many stay and where they lie (rule 8.4),
-- erasing history the app keeps as a record, except by a key with a right of the app's own for exactly that.
+- erasing history the app keeps as a record. A key MAY erase the history of the app's jobs with a right of the app's own for exactly that, and never the security log or another record of who did what.
 
 A leaked key could otherwise make accounts, forge client addresses, send a secret to its own URL or erase the backups that would undo its damage ([ASVS 8.2.1][asvs-8], [7.5.1][asvs-7]). For a new authenticator, NIST [asks][nist-bind] for a sign-in at the lower of two levels: the highest the account can reach, and that of the new authenticator.
 
@@ -371,14 +371,15 @@ Caddy since 2.11.0 and nginx by default send the upstream's host as `Host`, so t
 
 API: `NewTrustedProxies` in `cplieger/go/httpserver` refuses an entry that names everybody and leaves the gateways and the host's own addresses out of every network. Of a gateway entered by itself it only warns, so the app refuses that entry. `ResolveClient` reads the client by the set that `Live` answers, and walks `X-Forwarded-For` from the right past the proxies it trusts, so a chain of them works. Caddy, for example, adds the client to it and ignores what an untrusted sender put there ([defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)).
 
-**4.6. An API key with the right `connections` MAY connect another service, and MAY add, replace or clear the credential for one. It MAY change the address of a connection only in a call that brings every secret that goes there. It MUST NOT read a stored secret, or have one sent to another address.** A person who ticks that right lets a program set the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). What a stolen key of this kind can do is to have the app send its content elsewhere. So four limits stand beside it:
+**4.6. An API key with the right `connections` MAY connect another service, MAY add, replace or clear the credential of one, and MAY change its address in a call that brings every secret that goes there. It MUST NOT read a stored secret, or have one sent anywhere else.** A person who ticks that right lets a program set the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). What a stolen key of this kind can do is to have the app send its content elsewhere. So these limits stand beside it, and they hold for an import of settings and for a change that is carried out later as well:
 
-- A stored secret goes to a new address only by an owner's recent full sign-in (rule 7.3). So does a change of the proxy for outbound calls, and so does switching the check of a certificate off while a stored secret goes there. Both hand that secret over without a new address.
-- The app MUST write each new connection and each new address into the security log with the key's name, and MUST tell every admin which addresses a key has chosen, in one notice for what it sets up in one go. The connection stays when the key is revoked, so somebody has to see it.
-- Where the other side of a connection decides what runs in the app, the call MUST need `commands` as well (rule 4.1).
-- A secret the app verifies others with is person-only (rule 4.2).
+- **A stored secret stays where it was approved for.** An owner's recent full sign-in is needed to send it to a new address (rule 7.3), to change the app's own setting for a proxy of outbound calls, and to change whom the app accepts at that address: a certificate check switched off, another root certificate, pin, name or host key. A call that brings every secret for the address MAY set these for its own connection.
+- **Somebody sees it.** The app MUST write each change that a key makes to a connection into the security log, with the key's name and with the address as scheme, host and port alone. The connection itself MUST show which key made or changed it, also after the key is revoked. Every admin MUST be told in the app of a new address and of a replaced credential, in one notice for what a key sets up in one go.
+- **It gives no other right.** Where the other side of a connection decides what runs in the app, the call MUST need the right of rule 4.1 for that as well. Where it decides who may sign in or what somebody may do, it is person-only. What the other side sends does no more than this kind of connection is for.
+- **A test tells a key** whether the connection works and what kind of failure it met, never what the other side answered.
+- A secret the app verifies others with is person-only (rule 4.2). For a connection that a key makes, the app MAY make a new one by itself.
 
-A person with the right `connections` MUST confirm with a recent sign-in when they connect something new or change an address, since a stolen session has every right of its person.
+A person with the right `connections` MUST confirm with a recent sign-in when they connect something new, when they change an address, and when they type a secret into a connection that a key changed last, whose address the page then shows. A stolen session has every right of its person. An app without a list of rights (rule 3.3) keeps all of this for a person.
 
 **4.7. The security log, the records of refused sign-ins, and every client address, user agent or label of somebody else MUST be readable only by an admin. Everybody else MUST see the entries about their own account and nothing more.** In an app for one person the admin is its owner, and an API key they gave `api_keys`.
 
