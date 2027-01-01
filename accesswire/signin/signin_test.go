@@ -782,6 +782,19 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
 	}
+	page, err := w.accounts.SecurityLog(t.Context(), w.principal(t, "admin"), account.LogFilter{OldestFirst: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for i := range page.Entries {
+		if e := &page.Entries[i]; e.Event.Kind == "signin.address_changed" {
+			lines = append(lines, e.Event.Actor.OutOfBand+": "+e.Detail)
+		}
+	}
+	if want := []string{"server: address, aliases", "server: address, aliases", "server: address, aliases"}; !slices.Equal(lines, want) {
+		t.Errorf("the security log has %q, want %q", lines, want)
+	}
 	w.stuck = errors.New("the ports are busy")
 	_, err = w.set.SetAddress(t.Context(), w.accounts, home)
 	if e, ok := errors.AsType[interface {
@@ -865,7 +878,7 @@ func TestTheProxiesOfTheApp(t *testing.T) {
 	w := newWorld(t)
 	reach := must(reachapi.New(&reachapi.Config{
 		File: func() (*sqlitestore.DB, error) { return w.db, nil },
-		Save: httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}, Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+		Save: accesswire.SignInAccess(),
 	}))
 	set := must(signin.New(signin.Config{
 		App: "notes", Title: "Notes", ReadRight: "settings", Landed: reach.Apply,
@@ -905,6 +918,9 @@ func TestBesideTheAppsOwnSettings(t *testing.T) {
 	adapter := must(w.set.Adapter(w.accounts, own))
 	if _, err := w.table(adapter); err != nil {
 		t.Fatalf("one table with both = %v", err)
+	}
+	if all := w.set.Settings(); all == own.Settings || all.Part().Name != w.set.Part().Name {
+		t.Error("Settings is not the set whose tables Part names")
 	}
 	names := map[string]bool{}
 	for i := range adapter.Endpoints {

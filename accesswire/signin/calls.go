@@ -191,7 +191,11 @@ func noted[T any](c calls, what string) func(context.Context, *sqlitestore.Tx, s
 
 func (c calls) log(ctx context.Context, tx *sqlitestore.Tx, what, detail string) error {
 	p, _ := accesswire.Principal(ctx)
-	_, err := c.accounts.AppendLog(ctx, accessdb.In(tx), account.AppEntry{Kind: name + "." + what, Detail: detail, Actor: account.As(p)})
+	return appendLog(ctx, tx, c.accounts, account.As(p), what, detail)
+}
+
+func appendLog(ctx context.Context, tx *sqlitestore.Tx, accounts *account.Service, who account.Actor, what, detail string) error {
+	_, err := accounts.AppendLog(ctx, accessdb.In(tx), account.AppEntry{Kind: name + "." + what, Detail: detail, Actor: who})
 	return err
 }
 
