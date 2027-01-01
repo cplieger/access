@@ -206,6 +206,35 @@ func TestTheMailServerIsRefused(t *testing.T) {
 	}
 }
 
+// TestMailNeedsTheAddress: an owner hears that no link can go out, where they switch mail on
+// and where they take the address away.
+func TestMailNeedsTheAddress(t *testing.T) {
+	const number = "https://192.0.2.7"
+	hears := func(check reply) bool {
+		return strings.Contains(strings.Join(warned(check), " "), string(signin.CodeMailNoAddress))
+	}
+	w := setUp(t, at(number))
+	if got, check := w.save(t, at(number), "/mail", atHome(587)); got.code != http.StatusOK || !hears(check) {
+		t.Errorf("mail in an app without an address = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
+	if rules := must(w.set.Rules(t.Context(), nil)); rules.HTTPSOrigin != "" {
+		t.Errorf("the app has the address %q", rules.HTTPSOrigin)
+	}
+	if got, check := w.save(t, at(number), "/address", names("", moved)); got.code != http.StatusOK || !hears(check) {
+		t.Errorf("another name for it = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
+	if got, check := w.save(t, at(number), "/mail", with(atHome(587), map[string]any{"enabled": false})); got.code != http.StatusOK || hears(check) {
+		t.Errorf("mail switched off = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
+	w = setUp(t, at(home))
+	if got, check := w.save(t, at(home), "/mail", atHome(587)); got.code != http.StatusOK || hears(check) {
+		t.Errorf("mail in an app with an address = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
+	if got, check := w.save(t, at(number), "/address", names("", home)); got.code != http.StatusOK || !hears(check) {
+		t.Errorf("taking the address away = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
+}
+
 // TestTheMailPasswordIsNeverShown: it is sealed in the file, no answer has it, and the
 // app gives it to what filters its log.
 func TestTheMailPasswordIsNeverShown(t *testing.T) {
