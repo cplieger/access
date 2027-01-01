@@ -224,8 +224,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 			}
 			return r, nil
 		},
-		Logger:     logger,
-		FailureKey: []byte("accesshttp-test-failure-key-32by"),
+		Logger: logger,
 	}
 	if o.totp {
 		e.sealer = sealed.NewEphemeral()

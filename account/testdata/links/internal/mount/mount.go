@@ -5,7 +5,6 @@ package mount
 
 import (
 	"context"
-	"crypto/rand"
 	"net/http"
 	"time"
 
@@ -33,8 +32,6 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 	if err != nil {
 		return err
 	}
-	failureKey := make([]byte, 32)
-	_, _ = rand.Read(failureKey)
 	svc, err := account.New(ctx, account.Config{
 		Store:         store,
 		Policy:        account.RightsPolicy{},
@@ -45,7 +42,6 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			return account.Rules{Passkeys: passkeys, OIDC: sso}, nil
 		},
-		FailureKey: failureKey,
 	})
 	if err != nil {
 		return err

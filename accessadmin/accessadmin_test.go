@@ -70,8 +70,7 @@ func newHost(t *testing.T, edit ...func(*host)) *host {
 		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			return account.Rules{HTTPSOrigin: "https://app.example"}, nil
 		},
-		FailureKey: []byte("admin-test-failure-key-32-bytes!"),
-		Rights:     []account.Right{{Name: access.RightView}, {Name: access.RightCommands}, {Name: access.RightUsers}, {Name: access.RightAPIKeys}},
+		Rights: []account.Right{{Name: access.RightView}, {Name: access.RightCommands}, {Name: access.RightUsers}, {Name: access.RightAPIKeys}},
 	})
 	if err != nil {
 		t.Fatal(err)
