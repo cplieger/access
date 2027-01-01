@@ -2,10 +2,12 @@ package account_test
 
 import (
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // away is a service whose TOTP key is missing for this run, over a store in which alice
@@ -31,6 +33,10 @@ func TestAKeyThatIsAway(t *testing.T) {
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); !errors.Is(err, account.ErrSecondFactorUnavailable) {
 			t.Errorf("a right code = %v, want ErrSecondFactorUnavailable", err)
+		}
+		// The app tells of its missing key by itself, and no alert rings at each sign-in.
+		if said := f.logs.Records("access.totp.unopenable"); len(said) != 1 || said[0].Level != slog.LevelWarn {
+			t.Errorf("the log has %v, want one WARN", said)
 		}
 		if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodTOTP); found && rec.Count != 0 {
 			t.Errorf("the code counted against alice: %+v", rec)
@@ -132,4 +138,21 @@ func TestAKeyThatIsAway(t *testing.T) {
 		out, err := f.step1(t.Context(), clientAt(2), "alice@home", temp)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode)
 	})
+}
+
+// A key that is there and opens somebody's record no more is another matter: nothing else
+// tells of it.
+func TestARecordThatTheKeyDoesNotOpen(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), alice)
+	out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); err == nil {
+		t.Error("a code of a record that does not open signed in")
+	}
+	if said := f.logs.Records("access.totp.unopenable"); len(said) != 1 || said[0].Level != slog.LevelError {
+		t.Errorf("the log has %v, want one ERROR", said)
+	}
 }
