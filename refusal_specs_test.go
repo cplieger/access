@@ -1,10 +1,13 @@
 package access_test
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/go/core/errcode"
 )
 
@@ -35,8 +38,8 @@ var afterCount = []errcode.Code{
 }
 
 // TestCodeSpecs holds access.CodeSpecs to errcode's Spec: one spec per code
-// access answers, each code in errcode's grammar, the status and wording of
-// the spec's table, and NoEffect ("the refused request changed nothing, so
+// access answers, each code in errcode's grammar, the status of the spec's table, a remediation
+// that says more than the message, and NoEffect ("the refused request changed nothing, so
 // a resend is safe") false only where a resend counts again.
 func TestCodeSpecs(t *testing.T) {
 	t.Parallel()
@@ -54,8 +57,11 @@ func TestCodeSpecs(t *testing.T) {
 			if !s.code.Valid() {
 				t.Errorf("%s is not in errcode's grammar", s.code)
 			}
-			if got.Status != s.status || got.Remediation != s.detail {
-				t.Errorf("CodeSpecs()[%s] = %d %q, want %d %q", s.code, got.Status, got.Remediation, s.status, s.detail)
+			if got.Status != s.status {
+				t.Errorf("CodeSpecs()[%s].Status = %d, want %d", s.code, got.Status, s.status)
+			}
+			if r := got.Remediation; r == "" || r == s.detail || !strings.HasSuffix(r, ".") {
+				t.Errorf("CodeSpecs()[%s].Remediation = %q beside the message %q; want a sentence on what to do next", s.code, r, s.detail)
 			}
 			if want := !slices.Contains(afterCount, s.code); got.NoEffect != want {
 				t.Errorf("CodeSpecs()[%s].NoEffect = %v, want %v", s.code, got.NoEffect, want)
@@ -70,4 +76,24 @@ func TestCodeSpecs(t *testing.T) {
 			t.Errorf("a map CodeSpecs() returned holds %d codes after another caller cleared its own, want %d", len(held), len(specCodes))
 		}
 	})
+}
+
+// TestRemediesNameRoutes: a path a remediation names is one of accesshttp's.
+func TestRemediesNameRoutes(t *testing.T) {
+	t.Parallel()
+	paths := map[string]bool{}
+	for _, d := range accesshttp.Descriptors(accesshttp.DescriptorConfig{Prefix: "/auth", OIDCPrefix: "/auth/oidc"}) {
+		paths[strings.TrimPrefix(d.Path, "/auth")] = true
+	}
+	named := 0
+	for code, s := range access.CodeSpecs() {
+		for _, path := range regexp.MustCompile(`(?:^| )(/[a-z/]+)`).FindAllStringSubmatch(s.Remediation, -1) {
+			if named++; !paths[path[1]] && path[1] != "/api/auth" { // the example of a prefix
+				t.Errorf("%s sends its reader to %s, which accesshttp does not serve", code, path[1])
+			}
+		}
+	}
+	if named == 0 {
+		t.Error("no remediation names a path")
+	}
 }
