@@ -9,7 +9,7 @@ require (
 )
 
 require (
-	github.com/cplieger/go/health/v2 v2.1.0-dev.26 // indirect
+	github.com/cplieger/go/health/v2 v2.1.0-dev.27 // indirect
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.8 // indirect
 	github.com/cplieger/go/ownersock v1.1.0-dev.22 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
