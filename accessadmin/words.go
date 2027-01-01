@@ -54,7 +54,6 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoKey, "no_key_file", "this app has no key file"},
 		{ErrKeyThere, "key_there", "a key file is there. If it is the right one, the app needs no other one. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
-		{errManaging, "right_not_allowed", "a key made on the server cannot manage people or keys; it can have " + h.keyRights()},
 	} {
 		if errors.Is(err, w.err) {
 			return w.code, w.say

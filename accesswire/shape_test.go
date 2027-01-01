@@ -15,8 +15,8 @@ var admittedShapes = []struct {
 	cred, path string
 	want       httpwire.Shape
 }{
-	{"admin", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightAdmin, access.RightOwner, rightRead, rightWrite}}},
-	{"admin stale", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightAdmin, access.RightOwner, rightRead, rightWrite}}},
+	{"admin", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightAdmin, access.RightBackups, access.RightOwner, rightRead, access.RightSignIn, rightWrite}}},
+	{"admin stale", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightAdmin, access.RightBackups, access.RightOwner, rightRead, access.RightSignIn, rightWrite}}},
 	{"user", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightRead}}},
 	{"user stale", "/me", httpwire.Shape{Principal: httpwire.ShapeSession, Scopes: []string{rightRead}}},
 	{"key read", "/feed", httpwire.Shape{Principal: httpwire.ShapeKey, Scopes: []string{rightRead}}},

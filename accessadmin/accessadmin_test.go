@@ -70,7 +70,7 @@ func newHost(t *testing.T, edit ...func(*host)) *host {
 		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			return account.Rules{HTTPSOrigin: "https://app.example"}, nil
 		},
-		Rights: []account.Right{{Name: access.RightView}, {Name: access.RightCommands}, {Name: access.RightUsers}, {Name: access.RightAPIKeys}},
+		Rights: []account.Right{{Name: access.RightView}, {Name: access.RightCommands}, {Name: access.RightUsers}, {Name: access.RightAPIKeys}, {Name: access.RightSignIn}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -175,8 +175,8 @@ func TestSomebodyCannotSignIn(t *testing.T) {
 	}
 }
 
-// TestAKeyForAServerWithoutABrowser: it does what it was made for and never
-// manages people.
+// TestAKeyForAServerWithoutABrowser: it does what it was made for and nothing else,
+// and what it may do is for whoever runs the server to say.
 func TestAKeyForAServerWithoutABrowser(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
@@ -187,6 +187,11 @@ func TestAKeyForAServerWithoutABrowser(t *testing.T) {
 	p, err := h.authn.Authenticate(r)
 	if err != nil || !p.May(access.RightCommands) || p.May(access.RightUsers) {
 		t.Errorf("the key = %+v, %v; want it to run commands and to manage nobody", p.Rights, err)
+	}
+	all := h.secret(t, "create-key", "--label", "setup", "--right=users", "--right=api_keys", "--right=sign_in")
+	r.Header.Set("Authorization", "Bearer "+all.Reveal())
+	if p, err = h.authn.Authenticate(r); err != nil || !p.May(access.RightUsers) || !p.May(access.RightAPIKeys) || !p.May(access.RightSignIn) || p.May(access.RightView) {
+		t.Errorf("the key = %+v, %v; want it to have what was named", p.Rights, err)
 	}
 	h.user(t, "otto@home", true)
 	if code, _, say := h.run(t, "create-key", "--label", "another", "--right", "view"); code != 1 || !strings.Contains(say, "(user_required)") {
@@ -216,8 +221,6 @@ func TestRefusals(t *testing.T) {
 		"a_key_of_no_owner":    {args: []string{"create-key", "bob@home", "--label", "x", "--right", "view"}, code: "not_an_owner"},
 		"a_key_without_rights": {args: []string{"create-key", "--label", "x"}, code: "no_rights", says: "view, commands"},
 		"a_key_without_label":  {args: []string{"create-key", "--right", "view"}, code: "label_invalid"},
-		"a_key_for_people":     {args: []string{"create-key", "--label", "x", "--right", "users"}, code: "right_not_allowed"},
-		"a_key_for_keys":       {args: []string{"create-key", "--label", "x", "--right", "api_keys"}, code: "right_not_allowed"},
 		"a_right_there_is_not": {args: []string{"create-key", "--label", "x", "--right", "fly"}, code: "unknown_right", says: "view, commands"},
 		"the_server_stops": {args: []string{"temporary-password", "bob@home"}, code: "accounts_unavailable", says: "stopping", with: func(t *testing.T, h *host) {
 			if err := h.accounts.Shutdown(t.Context()); err != nil {

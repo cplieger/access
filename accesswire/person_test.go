@@ -2,31 +2,39 @@ package accesswire_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 )
 
 // personWant is Person's answer to each admitted credential for an action
 // that needs a recent sign-in and one that needs a full sign-in, as
 // RequireRecentAuth and RequireRecentFullAuth give them: a code, and the
-// reason "" or full_sign_in.
+// reason "" or full_sign_in. theirs is the answer for an action that is an owner's or
+// that of somebody who manages users, where it is another.
 var personWant = []struct {
 	cred, path   string
 	recent, full errcode.Code
 	fullReason   string
+	theirs       errcode.Code
 }{
 	{cred: "admin", path: "/me"},
-	{cred: "user", path: "/me"},
+	{cred: "user", path: "/me", theirs: access.CodeRightRequired},
+	{cred: "user stale", path: "/me", recent: ra, full: ra, fullReason: "full_sign_in", theirs: access.CodeRightRequired},
 	{cred: "admin stale", path: "/me", recent: ra, full: ra, fullReason: "full_sign_in"},
 	{cred: "admin stepped", path: "/me", full: ra, fullReason: "full_sign_in"},
 	{cred: "key all", path: "/feed", recent: pr, full: pr},
@@ -46,11 +54,109 @@ func TestPerson(t *testing.T) {
 			}
 			checkPerson(t, f.ran.person["admin_account"], c.recent, "")
 			for _, action := range full {
+				if c.theirs != "" && action != "key_rotate" {
+					checkPerson(t, f.ran.person[action], c.theirs, "")
+					continue
+				}
 				checkPerson(t, f.ran.person[action], c.full, c.fullReason)
 			}
 		})
 	}
 	checkPerson(t, f.guard.Person(t.Context(), "admin_account"), pr, "")
+}
+
+// TestKeyMay holds the actions an API key may take to the right that is ticked on it and
+// that its user has: httpwire asks for one inside a row that takes keys.
+func TestKeyMay(t *testing.T) {
+	f := newFixture(t, setup{edit: func(c *account.Config) {
+		c.Rights = append(slices.Clone(fixtureRights), account.Right{Name: access.RightUsers}, account.Right{Name: access.RightSignIn}, account.Right{Name: access.RightBackups})
+	}})
+	f.addKey(t, "key sign-in", rightRead, access.RightSignIn)
+	f.addKey(t, "key backups", rightRead, access.RightBackups)
+	f.addKeyOf(t, f.bob, "user key sign-in", rightRead, access.RightSignIn, access.RightBackups)
+	may := map[string][]string{
+		"key sign-in": {"sign_in_methods", "trusted_proxies", "secret_retarget"}, "key backups": {"keep_fewer_backups"},
+		"key all": nil, "user key sign-in": nil, "admin": nil,
+	}
+	for cred, want := range may {
+		c, path := bearer(cred), "/feed"
+		if cred == "admin" {
+			c, path = cookie(cred), "/me"
+		}
+		var got []string
+		f.ask = func(ctx context.Context) {
+			for _, action := range []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "keep_fewer_backups", "key_rotate", "admin_account", ""} {
+				if f.guard.KeyMay(ctx, action) {
+					got = append(got, action)
+				}
+			}
+		}
+		if f.do(t, path, c); f.ran == nil {
+			t.Fatalf("%s did not run as %s", path, cred)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s may take %q, want %q", cred, got, want)
+		}
+	}
+	if f.guard.KeyMay(t.Context(), "secret_retarget") {
+		t.Error("a context that no Guard admitted may take an action")
+	}
+}
+
+// TestTheirRows serves the two Accesses that take certain people and the API keys they
+// ticked it on: an owner's row and one of whoever manages users.
+func TestTheirRows(t *testing.T) {
+	f := newFixture(t, setup{edit: func(c *account.Config) {
+		c.Rights = append(slices.Clone(fixtureRights), account.Right{Name: access.RightUsers}, account.Right{Name: access.RightSignIn}, account.Right{Name: access.RightBackups})
+	}})
+	f.addKey(t, "key sign-in", access.RightSignIn)
+	f.addKey(t, "key backups", access.RightBackups)
+	carol := &access.User{Username: "carol", Rights: []string{rightRead, access.RightUsers}, Enabled: true}
+	if err := f.store.CreateUser(t.Context(), carol); err != nil {
+		t.Fatal(err)
+	}
+	f.addSession(t, "manager", carol.ID, time.Now(), time.Time{})
+	f.addKeyOf(t, carol.ID, "manager's key", access.RightSignIn, access.RightBackups)
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{
+		{Name: "reach.get", Method: http.MethodGet, Path: "/reach", Summary: "Read the reach", Description: "Reads the reach.", Access: accesswire.SignInAccess()},
+		{Name: "copies.get", Method: http.MethodGet, Path: "/copies", Summary: "Read the copies", Description: "Reads the copies.", Access: accesswire.BackupsAccess()},
+	}}
+	table.Areas = areas(table.Endpoints)
+	rate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("reach.get", f.handler("reach.get")), httpwire.Bind("copies.get", f.handler("copies.get"))},
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(rate),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.api = api
+	missing := access.CodeRightRequired
+	for cred, want := range map[string][2]errcode.Code{
+		"admin": {}, "admin stale": {ra, ra}, "admin stepped": {ra, ra}, "user": {missing, missing}, "manager": {missing, ""},
+		"key sign-in": {"", missing}, "key backups": {missing, ""}, "key all": {missing, missing}, "manager's key": {missing, ""},
+	} {
+		c := cookie(cred)
+		if strings.Contains(cred, "key") {
+			c = bearer(cred)
+		}
+		for i, path := range []string{"/reach", "/copies"} {
+			rec := f.do(t, path, c)
+			var got struct {
+				Code errcode.Code `json:"code"`
+			}
+			_ = json.Unmarshal(rec.Body.Bytes(), &got)
+			if got.Code != want[i] || (want[i] == "") != (rec.Code < 300) {
+				t.Errorf("%s on %s = %d %q, want %q", cred, path, rec.Code, got.Code, want[i])
+			}
+		}
+	}
 }
 
 // cookieOrKey is the fixture credential name: a Bearer key for a "key "

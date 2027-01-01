@@ -180,7 +180,7 @@ func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter
 	case !holder.Enabled:
 		return refuse(&PolicyError{Op: m.op, Reason: ReasonTargetNotEligible})
 	}
-	return onlyHeld(m.op, key.Rights, holder.May)
+	return onlyHeld(m.op, key.Rights, s.counted(holder).May)
 }
 
 // onlyHeld refuses the first of rights that held denies.

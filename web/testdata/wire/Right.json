@@ -1,1 +1,1 @@
-{"name":"commands","label":"Run commands","allows":"Run commands on this computer.","warning":true}
+{"name":"sign_in","label":"Set up the sign-in","allows":"Change how people sign in.","warning":true,"keys_only":true}

@@ -72,7 +72,7 @@ func Guard(t testing.TB, rights []account.Right) *accesswire.Guard {
 	for _, a := range fixtureAccounts {
 		u := &access.User{Username: a.name + "@home", Owner: a.owner, Enabled: true}
 		if a.every && !a.owner {
-			u.Rights = every
+			u.Rights = counting(every, false)
 		}
 		if err = store.CreateUser(ctx, u); err != nil {
 			t.Fatalf("accesswiretest: Guard: %v", err)
@@ -108,33 +108,47 @@ func names(rights []account.Right) []string {
 	return out
 }
 
+// counting is which of every, the names of the app's rights, count for the admin, who
+// was given them all and is no owner: access.RightSignIn is an owner's, and
+// access.RightBackups comes with access.RightUsers, to a session also in an app that
+// does not list it.
+func counting(every []string, session bool) []string {
+	out := slices.DeleteFunc(slices.Clone(every), func(r string) bool { return r == access.RightSignIn || r == access.RightBackups })
+	if slices.Contains(every, access.RightUsers) && (session || slices.Contains(every, access.RightBackups)) {
+		out = append(out, access.RightBackups)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Credentials are one httpwiretest.Credential per principal of a Guard
 // built with the same rights: no credential; the owner's, the admin's and
 // the user's sessions, Session past their recent sign-in, SessionStepUp
 // stepped up by a code since and SessionRecent signed in in full within
 // it; the admin's Key with every right and the one with none; the user's
 // Key; and the expired key, KeyInvalid. Its Scopes are the rights that count
-// for the credential: every one for the owner's and the admin's sessions, with
-// access.RightOwner for the owner's, and none for the user's session and key.
+// for the credential: every one for the owner's session, with access.RightOwner,
+// access.RightSignIn and access.RightBackups, every one but access.RightSignIn for the
+// admin's sessions and key, and none for the user's.
 func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential {
 	t.Helper()
 	every := names(rights)
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
-		counting := every
+		var counts []string
 		switch {
 		case a.owner:
-			counting = slices.Sorted(slices.Values(append(slices.Clone(every), access.RightOwner)))
-		case !a.every:
-			counting = nil
+			counts = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(every), access.RightOwner, access.RightSignIn, access.RightBackups))))
+		case a.every:
+			counts = counting(every, true)
 		}
 		out = append(out,
-			sessionCredential(a.name+" session", httpwiretest.Session, counting),
-			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, counting),
-			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, counting))
+			sessionCredential(a.name+" session", httpwiretest.Session, counts),
+			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, counts),
+			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, counts))
 	}
 	return append(out,
-		keyCredential(keyAll, httpwiretest.Key, every),
+		keyCredential(keyAll, httpwiretest.Key, counting(every, false)),
 		keyCredential(keyNone, httpwiretest.Key, nil),
 		keyCredential(keyUser, httpwiretest.Key, nil),
 		keyCredential(keyExpired, httpwiretest.KeyInvalid, nil))
@@ -183,12 +197,28 @@ func expectSession(ep *httpwire.Endpoint, c httpwiretest.Credential, row *policy
 		return access.CodeRightRequired
 	case !row.Sessions:
 		return access.CodeKeyRequired
+	case passes(c.Kind, a.RecentAuth) && a.PersonOnly && lacksFirst(ep.PersonActions, c):
+		return access.CodeRightRequired
 	case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
 		return !passes(c.Kind, personRecency(action))
 	}):
 		return access.CodeRecentAuthRequired
 	}
 	return ""
+}
+
+// lacksFirst reports whether the first of actions that Person refuses c is refused for
+// the right it takes.
+func lacksFirst(actions []string, c httpwiretest.Credential) bool {
+	for _, action := range actions {
+		if right := policy.ActionRight(action); right != "" && !slices.Contains(c.Scopes, right) {
+			return true
+		}
+		if !passes(c.Kind, personRecency(action)) {
+			return false
+		}
+	}
+	return false
 }
 
 // passes reports whether a session credential of kind passes a recent

@@ -45,7 +45,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	if err != nil {
 		return Actor{}, nil, err
 	}
-	if !found || !holder.Enabled || !holder.May(right) {
+	if !found || !holder.Enabled || !s.counted(holder).May(right) {
 		return Actor{}, nil, notCurrent
 	}
 	return As(access.Principal{
