@@ -302,4 +302,4 @@ These commands are for a try at a machine of your own. Whoever else uses it can 
 - **A proxy.** Behind one, set `access.Config.ClientAddr`, or everybody counts as one visitor ([Authenticator configuration](configuration.md#authenticator-configuration)).
 - **Backups.** The program makes none. sqlitestore has [nightly backups](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/nightly-backups.md), and [a command](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/commands.md) that checks the data, brings a backup back, and goes back to the version before an update. Its [conditions](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/conditions.md) say what helps when a disk is full.
 - **Passkeys.** They need an address with a name. Set `Rules.Passkeys` ([Passkeys](webauthn.md)).
-- **The rest.** Go through the checklist at the end of the [security standard for apps](app-security-standard.md).
+- **The rest.** Go through [the list of rules](app-security-standard.md#all-the-rules-in-one-list) at the end of the security standard for apps.

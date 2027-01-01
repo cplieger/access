@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The security standard is two pages
+
+No rule has gone. The [security standard](app-security-standard.md) keeps the rules about signing in, and binds everybody who builds on access. Those about certificates, backups, settings, logs and pages are [on a page of their own](our-apps-standard.md) now. They bind the author's own apps. Any other app should meet them too, and writes into its documentation where it departs from one and why. Every rule keeps its number, and [one list](app-security-standard.md#all-the-rules-in-one-list) says where each stands. It takes the place of the checklist for reviewers.
+
 ## A sign-in goes on while the key file is away
 
 Nothing to do. What `oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal ends by itself after ten minutes now, and is no longer sealed as if it lay in a store. So somebody can still sign in through a login service while the key file of a running app is gone. A key file opened with `sealed.WithLongestTTL` under ten minutes is refused for both at the start.

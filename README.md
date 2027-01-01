@@ -206,6 +206,7 @@ To run and judge it:
 - [The lines in your app's log](docs/log-lines.md)
 - [The security model](docs/security-model.md)
 - [Security standard for apps built on access](docs/app-security-standard.md)
+- [Security standard for our own apps](docs/our-apps-standard.md), advice for everybody else
 - [Non-goals](docs/non-goals.md)
 
 ## Contributing
