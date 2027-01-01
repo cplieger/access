@@ -10,16 +10,18 @@ Every plaintext credential the library hands you is a `masked.Secret` of [`core/
 
 ## What access seals
 
-access seals with the `sealed.Sealer` of [`core/sealed`](https://github.com/cplieger/go/tree/dev/core/sealed), AES-256-GCM under your app's key. Give it the one of your app's key file:
+access seals with the `sealed.Sealer` of [`core/sealed`](https://github.com/cplieger/go/tree/dev/core/sealed), AES-256-GCM under your app's key. Give it the one of your app's key file (`import "github.com/cplieger/go/core/sealed"`):
 
 ```go
 keys, err := sealed.OpenKeyFile(ctx, "/data/keys/sealing.key")
 if err != nil {
 	log.Fatal(err)
 }
-// Once, before anything is stored: keys.Create(ctx)
+// This makes no file. keys.Create(ctx) does, once, and only while nothing is sealed.
 sealer := keys.Sealer()
 ```
+
+[A whole small app](first-app.md) shows when to make the file, and what to do while it is missing.
 
 - **One key file is enough** for access and for your app's own secrets. Each value is bound to a purpose, and those of access begin with `access/`, so no value opens in the place of another.
 - **`TOTPConfig.Sealer` and `oidc.Config.LastingKeys` need the key file,** because what they seal lies in your store and has to open after a restart.
