@@ -102,6 +102,9 @@ const (
 	CodeMailInClear errcode.Code = "mail_password_needs_encryption"
 	// CodeMailNoPassword: there is a name, and no password beside it.
 	CodeMailNoPassword errcode.Code = "mail_password_missing"
+	// CodeMailNoAddress warns that mail is on in an app without an address, which a link
+	// begins with: nothing but the test goes out.
+	CodeMailNoAddress errcode.Code = "mail_needs_address"
 )
 
 const (
@@ -165,12 +168,32 @@ func refuseMail(f settings.Findings, field, text string, on bool) {
 	}
 }
 
-// mailRule judges what the section alone cannot see: whether the password is there.
-func (calls) mailRule(_ context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, _ *Mail, now Mail) error {
-	if now.Enabled && now.Username != "" && f.Secret(secretPassword) != settings.Usable {
+// mailRule judges what the section alone cannot see: whether the password is there, and
+// the app's address.
+func (c calls) mailRule(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *Mail, now Mail) error {
+	if !now.Enabled {
+		return nil
+	}
+	if now.Username != "" && f.Secret(secretPassword) != settings.Usable {
 		f.RefuseSecret(secretPassword, CodeMailNoPassword, "username", "enabled")
 	}
-	return nil
+	address, err := c.set.Address(ctx, q)
+	if err == nil && address.Address == "" {
+		f.Warn(CodeMailNoAddress)
+	}
+	return err
+}
+
+// mailWithout warns that an app that sends mail loses the address its links begin with.
+func (c calls) mailWithout(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings) error {
+	if c.set.mail == nil {
+		return nil
+	}
+	v, err := c.set.mail.section.Stored(ctx, q)
+	if err == nil && v.Value.Enabled {
+		f.Warn(CodeMailNoAddress)
+	}
+	return err
 }
 
 // mailer is what the section "mail" makes of an app: its Sender and its tests.
