@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -234,6 +235,7 @@ func TestFlow(t *testing.T) { //nolint:paralleltest // the outbound/hung_jwks ca
 	t.Run("discovery", flowDiscovery)
 	t.Run("key_rotation", flowKeyRotation)
 	t.Run("embedded_key", flowEmbeddedKey)
+	t.Run("ml_dsa", flowMLDSA)
 }
 
 func flowAccepted(t *testing.T) {
@@ -1251,7 +1253,7 @@ func flowDiscovery(t *testing.T) {
 
 // discoveryAlgorithms: the provider's set is its
 // id_token_signing_alg_values_supported (OpenID Connect Discovery 1.0 §3)
-// less every algorithm RFC 7518 §3 and RFC 8037 do not accept here, and
+// less every algorithm RFC 7518 §3, RFC 8037 and RFC 9964 do not accept here, and
 // NewProvider refuses one with nothing left with ErrOIDCProviderInvalid; an
 // absent list is RS256 (OpenID Connect Core 1.0 §3.1.3.7 step 7). An ES256
 // token verifies only under a set that holds ES256 (RFC 8725 §3.1).
@@ -1628,18 +1630,23 @@ func flowKeyRotation(t *testing.T) {
 }
 
 // forgeTransport swaps the id_token of every /token response for one the
-// test signs with key under kid, carrying key's public half in its jwk
-// header and claims the provider would accept.
+// test signs under alg, carrying jwk, its public key, in its header and claims
+// the provider would accept. edits change other answers, by the last part of
+// their path.
 type forgeTransport struct {
-	next http.RoundTripper
-	idp  *accesstest.IdP
-	key  *rsa.PrivateKey
-	kid  string
+	next  http.RoundTripper
+	idp   *accesstest.IdP
+	sign  func(input []byte) ([]byte, error)
+	jwk   map[string]string
+	edits map[string]func(map[string]any)
+	alg   string
 }
 
 func (ft *forgeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := ft.next.RoundTrip(r)
-	if err != nil || path.Base(r.URL.Path) != "token" {
+	name := path.Base(r.URL.Path)
+	edit := ft.edits[name]
+	if err != nil || name != "token" && edit == nil {
 		return resp, err
 	}
 	var body map[string]any
@@ -1648,24 +1655,30 @@ func (ft *forgeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if name == "token" {
+		if body["id_token"], err = ft.token(); err != nil {
+			return nil, err
+		}
+	} else {
+		edit(body)
+	}
+	out, _ := json.Marshal(body)
+	resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(out)), int64(len(out))
+	resp.Header.Del("Content-Length")
+	return resp, nil
+}
+
+func (ft *forgeTransport) token() (string, error) {
 	auths := ft.idp.Authorizations()
 	now := time.Now()
-	header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": ft.kid, "jwk": publicJWK(&ft.key.PublicKey, ft.kid)})
+	header, _ := json.Marshal(map[string]any{"alg": ft.alg, "typ": "JWT", "kid": ft.jwk["kid"], "jwk": ft.jwk})
 	payload, _ := json.Marshal(map[string]any{
 		"iss": ft.idp.Issuer(), "sub": accesstest.DefaultIdPSubject, "aud": ft.idp.ClientID(),
 		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": auths[len(auths)-1].Get("nonce"),
 	})
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
-	digest := sha256.Sum256([]byte(input))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, ft.key, crypto.SHA256, digest[:])
-	if err != nil {
-		return nil, err
-	}
-	body["id_token"] = input + "." + base64.RawURLEncoding.EncodeToString(sig)
-	out, _ := json.Marshal(body)
-	resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(out)), int64(len(out))
-	resp.Header.Del("Content-Length")
-	return resp, nil
+	sig, err := ft.sign([]byte(input))
+	return input + "." + base64.RawURLEncoding.EncodeToString(sig), err
 }
 
 func publicJWK(pub *rsa.PublicKey, kid string) map[string]string {
@@ -1715,7 +1728,13 @@ func flowEmbeddedKey(t *testing.T) {
 			t.Cleanup(jwks.Close)
 			idp.Store(accesstest.NewIdP(t, accesstest.IdPOptions{JWKSURI: jwks.URL + "/jwks"}))
 			cfg := configFor(idp.Load())
-			cfg.HTTPClient = &http.Client{Transport: &forgeTransport{next: idp.Load().Client().Transport, idp: idp.Load(), key: key, kid: kid}}
+			cfg.HTTPClient = &http.Client{Transport: &forgeTransport{
+				next: idp.Load().Client().Transport, idp: idp.Load(), alg: "RS256", jwk: publicJWK(&key.PublicKey, kid),
+				sign: func(input []byte) ([]byte, error) {
+					digest := sha256.Sum256(input)
+					return rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+				},
+			}}
 			f := newBrowser(t).run(idp.Load(), mustProvider(t, cfg), signIn)
 			if published {
 				if f.err != nil {
@@ -1730,6 +1749,32 @@ func flowEmbeddedKey(t *testing.T) {
 				t.Errorf("JWKS reads = %d, want 2: NewProvider's and one for the unknown kid", n)
 			}
 		})
+	}
+}
+
+// flowMLDSA: a provider that lists ML-DSA-65 alone signs a person in with it, from
+// its discovery document to the claims (RFC 9964).
+func flowMLDSA(t *testing.T) {
+	t.Parallel()
+	const alg = "ML-DSA-65"
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk := map[string]string{"kty": "AKP", "alg": alg, "use": "sig", "kid": "pq", "pub": base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())}
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	cfg := configFor(idp)
+	cfg.HTTPClient = &http.Client{Transport: &forgeTransport{
+		next: idp.Client().Transport, idp: idp, alg: alg, jwk: jwk,
+		sign: func(input []byte) ([]byte, error) { return key.Sign(nil, input, &mldsa.Options{}) },
+		edits: map[string]func(map[string]any){
+			"openid-configuration": func(doc map[string]any) { doc["id_token_signing_alg_values_supported"] = []string{alg} },
+			"jwks":                 func(set map[string]any) { set["keys"] = []any{jwk} },
+		},
+	}}
+	f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn)
+	if f.err != nil || f.claims.Identity.Subject != accesstest.DefaultIdPSubject {
+		t.Errorf("Finish over an ML-DSA-65 token = %+v, %v; want %s", f.claims, f.err, accesstest.DefaultIdPSubject)
 	}
 }
 

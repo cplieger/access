@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -19,15 +20,20 @@ import (
 )
 
 // fuzzKeys are fixed so a committed crasher replays: RFC 7515 A.3's P-256
-// key and an Ed25519 key from a zero seed.
-func fuzzKeys(f *testing.F) (ec, ed testKey) {
+// key, and an Ed25519 and an ML-DSA key from a zero seed.
+func fuzzKeys(f *testing.F) (ec, ed, akp testKey) {
 	f.Helper()
 	d, _ := base64.RawURLEncoding.DecodeString("jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI")
 	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d)
 	if err != nil {
 		f.Fatalf("RFC 7515 A.3 key: %v", err)
 	}
-	return ecFromPriv(f, "ec", "P-256", priv), edFromPriv("ed", ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	pq, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), make([]byte, mldsa.PrivateKeySize))
+	if err != nil {
+		f.Fatalf("ml-dsa key: %v", err)
+	}
+	akp = testKey{priv: pq, jwk: map[string]any{"kty": "AKP", "alg": "ML-DSA-44", "pub": b64(pq.PublicKey().Bytes())}}
+	return ecFromPriv(f, "ec", "P-256", priv), edFromPriv("ed", ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))), akp
 }
 
 // members reads a JSON object's top-level members with jsontext's token
@@ -90,7 +96,7 @@ func checkHeader(t *testing.T, header []byte) string {
 
 // verifiedBy reports whether one of the fuzz keys verifies sig over input
 // under alg, computed here with crypto/* directly.
-func verifiedBy(ec, ed testKey, alg, input string, sig []byte) bool {
+func verifiedBy(ec, ed, akp testKey, alg, input string, sig []byte) bool {
 	switch alg {
 	case "ES256":
 		if len(sig) != 64 {
@@ -101,6 +107,8 @@ func verifiedBy(ec, ed testKey, alg, input string, sig []byte) bool {
 		return ecdsa.Verify(pub, hashOf(a, input), new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:]))
 	case "EdDSA", "Ed25519":
 		return ed25519.Verify(ed.priv.(ed25519.PrivateKey).Public().(ed25519.PublicKey), []byte(input), sig)
+	case "ML-DSA-44":
+		return mldsa.Verify(akp.priv.(*mldsa.PrivateKey).PublicKey(), []byte(input), sig, nil) == nil
 	}
 	return false
 }
@@ -118,12 +126,13 @@ func wantClass(t *testing.T, err, class error) {
 // §7.1) and a header RFC 7515 §4 allows, whose signature a key of the set
 // verifies over the exact signing input; it never panics.
 func FuzzVerify(f *testing.F) {
-	ec, ed := fuzzKeys(f)
-	keys := set(f, ec, ed)
+	ec, ed, akp := fuzzKeys(f)
+	keys := set(f, ec, ed, akp)
 	for _, s := range []string{
 		mint(f, "ES256", ec, `{"alg":"ES256","kid":"ec"}`, payload),
 		mint(f, "EdDSA", ed, `{"alg":"EdDSA"}`, payload),
 		mint(f, "Ed25519", ed, `{"alg":"Ed25519","typ":"JWT"}`, ""),
+		mint(f, "ML-DSA-44", akp, `{"alg":"ML-DSA-44"}`, payload),
 		mint(f, "ES256", ec, `{"alg":"ES256","crit":[]}`, payload),
 		rfc7515A3, rfc7515A1, rfc7515A5, rfc8037A4,
 		"..", "a.b.c", strings.Repeat(".", 1000), "eyJhbGciOiJFUzI1NiJ9.e30.AA==",
@@ -155,7 +164,7 @@ func FuzzVerify(f *testing.F) {
 			t.Fatalf("payload %q is not the token's %q", got, dec[1])
 		}
 		alg := checkHeader(t, dec[0])
-		if !verifiedBy(ec, ed, alg, parts[0]+"."+parts[1], dec[2]) {
+		if !verifiedBy(ec, ed, akp, alg, parts[0]+"."+parts[1], dec[2]) {
 			t.Fatalf("accepted %q, which no key of the set verifies under %s", token, alg)
 		}
 	})
@@ -166,7 +175,7 @@ func FuzzVerify(f *testing.F) {
 // object meeting RFC 7515 §4.1's member rules for ES256, and a refused one
 // is ErrInvalid or ErrNoKey.
 func FuzzParse_header(f *testing.F) {
-	ec, _ := fuzzKeys(f)
+	ec, _, _ := fuzzKeys(f)
 	keys := set(f, ec)
 	for _, s := range []string{
 		`{"alg":"ES256"}`, `{"alg":"ES256","kid":"ec"}`, `{"alg":"ES256","kid":null}`,

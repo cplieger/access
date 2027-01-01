@@ -4,6 +4,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -33,7 +34,7 @@ func keyIDs(s jwk.Set) []string {
 	return ids
 }
 
-// RFC 7518 §3.1, RFC 8037 §3.1 and RFC 9864 §2.2: the accepted rows, each
+// RFC 7518 §3.1, RFC 8037 §3.1, RFC 9864 §2.2 and RFC 9964 §5: the accepted rows, each
 // with the hash and scheme its section defines; an ES row's signature is
 // R ‖ S at twice the curve's coordinate size (RFC 7518 §3.4).
 func TestParseAlg_Rows(t *testing.T) {
@@ -57,6 +58,9 @@ func TestParseAlg_Rows(t *testing.T) {
 		{"ES512", jwk.ES512, "ES512", crypto.SHA512, jwk.ECDSA, 132},
 		{"EdDSA", jwk.EdDSA, "EdDSA", 0, jwk.Ed25519, 0},
 		{"Ed25519", jwk.EdDSA, "EdDSA", 0, jwk.Ed25519, 0},
+		{"ML-DSA-44", jwk.MLDSA44, "ML-DSA-44", 0, jwk.MLDSA, 0},
+		{"ML-DSA-65", jwk.MLDSA65, "ML-DSA-65", 0, jwk.MLDSA, 0},
+		{"ML-DSA-87", jwk.MLDSA87, "ML-DSA-87", 0, jwk.MLDSA, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -76,15 +80,15 @@ func TestParseAlg_Rows(t *testing.T) {
 // outside the table name no row; JWS alg values are case-sensitive.
 func TestParseAlg_Refused(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"none", "HS256", "HS384", "HS512", "RS1", "ES256K", "Ed448", "rs256", "EDDSA", "ed25519", "RS256 ", "", "RSA-OAEP", "A128KW"} {
+	for _, name := range []string{"none", "HS256", "HS384", "HS512", "RS1", "ES256K", "Ed448", "rs256", "EDDSA", "ed25519", "ml-dsa-44", "ML-DSA", "MLDSA44", "HashML-DSA-44", "RS256 ", "", "RSA-OAEP", "A128KW"} {
 		if a, ok := jwk.ParseAlg(name); ok || a != 0 {
 			t.Errorf("ParseAlg(%q) = %v, %v; want no row", name, a, ok)
 		}
 	}
 }
 
-// RFC 7517 §4, §5; RFC 7518 §6.2.2, §6.3.2; RFC 8037 §2: a published
-// private member on an RSA, EC or OKP key refuses the whole set, before
+// RFC 7517 §4, §5; RFC 7518 §6.2.2, §6.3.2; RFC 8037 §2; RFC 9964 §3: a published
+// private member on an RSA, EC, OKP or AKP key refuses the whole set, before
 // any other check, whatever the key's crv, use or alg.
 func TestParse_PrivateMemberRefusesSet(t *testing.T) {
 	t.Parallel()
@@ -94,6 +98,8 @@ func TestParse_PrivateMemberRefusesSet(t *testing.T) {
 		"OKP":    okpJWK("okp", newEd25519(t)),
 		"X25519": {"kty": "OKP", "crv": "X25519", "x": b64(make([]byte, 32)), "use": "enc"},
 		"Ed448":  {"kty": "OKP", "crv": "Ed448", "x": b64(make([]byte, 57))},
+		"AKP":    akpJWK(t, "akp", "ML-DSA-65", mldsa.MLDSA65()),
+		"SLH":    {"kty": "AKP", "alg": "SLH-DSA-SHA2-128s", "pub": b64(make([]byte, 32))},
 	}
 	for kind, base := range bases {
 		for _, member := range []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"} {
@@ -587,4 +593,55 @@ func TestParse_ROCAFingerprint(t *testing.T) {
 	if s := mustParse(t, jwkSet(t, rsaJWK("ok", priv.N, int64(priv.E)))); s.Len() != 1 {
 		t.Errorf("a crypto/rsa 2048-bit key: Len = %d; want 1", s.Len())
 	}
+}
+
+// RFC 9964 §3 and §5: alg and pub are required, pub has the size of its set, and
+// the key verifies under its own alg alone.
+func TestParse_AKP(t *testing.T) {
+	t.Parallel()
+	for _, c := range akpParams {
+		t.Run(c.alg, func(t *testing.T) {
+			t.Parallel()
+			key := akpJWK(t, "k", c.alg, c.params)
+			s := mustParse(t, jwkSet(t, key, with(key, "kid", "sig", "use", "sig", "key_ops", []string{"verify"})))
+			if got := keyIDs(s); !slices.Equal(got, []string{"k", "sig"}) {
+				t.Fatalf("keys = %q; want [k sig]", got)
+			}
+			for k := range s.All() {
+				pub, ok := k.Public().(*mldsa.PublicKey)
+				if !ok || len(pub.Bytes()) != c.size {
+					t.Errorf("Public = %T; want an ML-DSA key of %d bytes", k.Public(), c.size)
+				}
+				for _, a := range allAlgs {
+					if k.Fits(a) != (a == c.row) {
+						t.Errorf("Fits(%v) = %v", a, k.Fits(a))
+					}
+				}
+			}
+			for name, bad := range map[string]map[string]any{
+				"no alg":            without(key, "alg"),
+				"no pub":            without(key, "pub"),
+				"alg not a string":  with(key, "alg", 44),
+				"alg of an EC key":  with(key, "alg", "ES256"),
+				"alg not accepted":  with(key, "alg", "SLH-DSA-SHA2-128s"),
+				"a byte short":      with(key, "pub", b64(make([]byte, c.size-1))),
+				"a byte more":       with(key, "pub", b64(make([]byte, c.size+1))),
+				"padded":            with(key, "pub", key["pub"].(string)+"="),
+				"encryption":        with(key, "use", "enc"),
+				"signing alone":     with(key, "key_ops", []string{"sign"}),
+				"kty of an OKP key": with(key, "kty", "OKP"),
+			} {
+				if s := mustParse(t, jwkSet(t, bad)); s.Len() != 0 {
+					t.Errorf("%s: kept the key", name)
+				}
+			}
+		})
+	}
+	t.Run("another set's alg", func(t *testing.T) {
+		t.Parallel()
+		key := akpJWK(t, "k", "ML-DSA-44", mldsa.MLDSA44())
+		if s := mustParse(t, jwkSet(t, with(key, "alg", "ML-DSA-65"))); s.Len() != 0 {
+			t.Error("kept an ML-DSA-44 key that says ML-DSA-65")
+		}
+	})
 }

@@ -1,6 +1,6 @@
 // Package jwk parses a JWK Set (RFC 7517) into the public keys oidc
-// verifies ID tokens with: RSA, EC on P-256, P-384 and P-521, and OKP
-// Ed25519 (RFC 7518 §6, RFC 8037 §2).
+// verifies ID tokens with: RSA, EC on P-256, P-384 and P-521, OKP Ed25519
+// and AKP ML-DSA (RFC 7518 §6, RFC 8037 §2, RFC 9964 §3).
 package jwk
 
 import (
@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -35,8 +36,7 @@ const (
 var ErrSet = errors.New("jwk: JWK Set refused")
 
 // privateMembers are the private parameters of RSA (RFC 7518 §6.3.2), EC
-// (§6.2.2) and OKP (RFC 8037 §2) keys, k (§6.4.1) and priv, which
-// draft-ietf-cose-dilithium's AKP keys use.
+// (§6.2.2), OKP (RFC 8037 §2) and AKP (RFC 9964 §3) keys, and k (§6.4.1).
 var privateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
 
 type family uint8
@@ -48,6 +48,9 @@ const (
 	familyP384
 	familyP521
 	familyEd25519
+	familyMLDSA44
+	familyMLDSA65
+	familyMLDSA87
 )
 
 func (f family) coordSize() int {
@@ -75,7 +78,8 @@ type Key struct {
 // KeyID is the key's kid, and whether it has one.
 func (k Key) KeyID() (string, bool) { return k.kid, k.hasKID }
 
-// Public is the key: *rsa.PublicKey, *ecdsa.PublicKey or ed25519.PublicKey.
+// Public is the key: *rsa.PublicKey, *ecdsa.PublicKey, ed25519.PublicKey or
+// *mldsa.PublicKey.
 func (k Key) Public() crypto.PublicKey { return k.pub }
 
 // Fits reports whether the key may verify under row a: its type and curve
@@ -91,7 +95,7 @@ type Set struct {
 
 // Parse classifies every JWK of a JWK Set. It refuses the whole set, with
 // ErrSet, when the document is not one, holds more than MaxKeys keys or an
-// entry that is not an object, or publishes a private RSA, EC or OKP key;
+// entry that is not an object, or publishes a private RSA, EC, OKP or AKP key;
 // it skips any other key it cannot use (RFC 7517 §5), so the Set may be
 // empty.
 func Parse(data []byte) (Set, error) {
@@ -134,7 +138,7 @@ func (s Set) All() iter.Seq[Key] { return slices.Values(s.keys) }
 // whatever the key's crv, use or key_ops.
 func classify(m map[string]jsontext.Value) (k Key, ok bool, err error) {
 	kty, _ := jsonmember.String(m["kty"])
-	if kty == "RSA" || kty == "EC" || kty == "OKP" {
+	if kty == "RSA" || kty == "EC" || kty == "OKP" || kty == "AKP" {
 		for _, name := range privateMembers {
 			if _, found := m[name]; found {
 				return Key{}, false, fmt.Errorf("a %s key publishes the private member %q", kty, name)
@@ -148,6 +152,8 @@ func classify(m map[string]jsontext.Value) (k Key, ok bool, err error) {
 		k.pub, k.family, ok = ecKey(m)
 	case "OKP":
 		k.pub, k.family, ok = okpKey(m)
+	case "AKP":
+		k.pub, k.family, ok = akpKey(m)
 	}
 	if !ok || !restrictsNothing(m) {
 		return Key{}, false, nil
@@ -273,6 +279,33 @@ func okpKey(m map[string]jsontext.Value) (crypto.PublicKey, family, bool) {
 	return ed25519.PublicKey(x), familyEd25519, true
 }
 
+// akpKey reads the public key its alg names, which RFC 9964 §3 requires and no
+// other member can stand in for.
+func akpKey(m map[string]jsontext.Value) (crypto.PublicKey, family, bool) {
+	name, _ := jsonmember.String(m["alg"])
+	var f family
+	var params mldsa.Parameters
+	switch a, _ := ParseAlg(name); a {
+	case MLDSA44:
+		f, params = familyMLDSA44, mldsa.MLDSA44()
+	case MLDSA65:
+		f, params = familyMLDSA65, mldsa.MLDSA65()
+	case MLDSA87:
+		f, params = familyMLDSA87, mldsa.MLDSA87()
+	default:
+		return nil, familyNone, false
+	}
+	b, ok := uintMember(m, "pub")
+	if !ok {
+		return nil, familyNone, false
+	}
+	pub, err := mldsa.NewPublicKey(params, b) // refuses any other size
+	if err != nil {
+		return nil, familyNone, false
+	}
+	return pub, f, true
+}
+
 var p25519 = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 255), big.NewInt(19))
 
 // smallOrderY is y mod p of edwards25519's eight points of order dividing
@@ -296,7 +329,7 @@ func smallOrder(x []byte) bool {
 	return slices.ContainsFunc(smallOrderY, func(s *big.Int) bool { return s.Cmp(y) == 0 })
 }
 
-// uintMember decodes a Base64urlUInt or a key's x (RFC 7518 §2): unpadded
+// uintMember decodes a Base64urlUInt or a key's x or pub (RFC 7518 §2): unpadded
 // base64url with zero trailing bits (RFC 4648 §3.5). The alphabet scan
 // comes first because base64's decoder skips CR and LF even when Strict.
 func uintMember(m map[string]jsontext.Value, name string) ([]byte, bool) {

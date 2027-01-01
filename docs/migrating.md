@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A login service may sign with ML-DSA
+
+Nothing to do. An ID token signed with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) is taken now. It is the kind of signature made to withstand quantum computers. Your login service chooses how it signs ([Accepted algorithms](oidc-checks.md#accepted-algorithms)).
+
 ## The security standard is two pages
 
 No rule has gone. The [security standard](app-security-standard.md) keeps the rules about signing in, and binds everybody who builds on access. Those about certificates, backups, settings, logs and pages are [on a page of their own](our-apps-standard.md) now. They bind the author's own apps. Any other app should meet them too, and writes into its documentation where it departs from one and why. Every rule keeps its number, and [one list](app-security-standard.md#all-the-rules-in-one-list) says where each stands. It takes the place of the checklist for reviewers.

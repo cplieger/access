@@ -4,6 +4,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	_ "crypto/sha256" // crypto.Hash.New panics for a hash not linked in
 	_ "crypto/sha512"
@@ -32,8 +33,9 @@ func (t *Token) Verify(keys jwk.Set) ([]byte, error) {
 }
 
 // verify checks sig over input under row a (RFC 7518 §3.3 to §3.5,
-// RFC 8037 §3.1). The RSA and Ed25519 calls refuse a signature of the wrong
-// length themselves (RFC 8017 §8.1.2 and §8.2.2 step 1, RFC 8032 §5.1.7).
+// RFC 8037 §3.1, RFC 9964 §5). The RSA, Ed25519 and ML-DSA calls refuse a
+// signature of the wrong length themselves (RFC 8017 §8.1.2 and §8.2.2 step 1,
+// RFC 8032 §5.1.7, FIPS 204 §3.6.2).
 func verify(a jwk.Alg, pub crypto.PublicKey, input string, sig []byte) bool {
 	switch a.Scheme() {
 	case jwk.PKCS1v15:
@@ -57,6 +59,10 @@ func verify(a jwk.Alg, pub crypto.PublicKey, input string, sig []byte) bool {
 	case jwk.Ed25519:
 		k, ok := pub.(ed25519.PublicKey)
 		return ok && ed25519.Verify(k, []byte(input), sig)
+	case jwk.MLDSA:
+		// Nil options are the empty context RFC 9964 §5 asks for.
+		k, ok := pub.(*mldsa.PublicKey)
+		return ok && mldsa.Verify(k, []byte(input), sig, nil) == nil
 	}
 	return false
 }

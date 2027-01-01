@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
@@ -17,7 +18,7 @@ import (
 )
 
 var (
-	allAlgs = []jwk.Alg{jwk.RS256, jwk.RS384, jwk.RS512, jwk.PS256, jwk.PS384, jwk.PS512, jwk.ES256, jwk.ES384, jwk.ES512, jwk.EdDSA}
+	allAlgs = []jwk.Alg{jwk.RS256, jwk.RS384, jwk.RS512, jwk.PS256, jwk.PS384, jwk.PS512, jwk.ES256, jwk.ES384, jwk.ES512, jwk.EdDSA, jwk.MLDSA44, jwk.MLDSA65, jwk.MLDSA87}
 	rsaAlgs = allAlgs[:6]
 )
 
@@ -33,6 +34,9 @@ func fuzzSeeds(f *testing.F) {
 	}
 	okp := okpJWK("okp", ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey))
 	f.Add(jwkSet(f, append([]any{rsaKey, okp}, ecKeys...)...))
+	akp := akpJWK(f, "akp", "ML-DSA-44", mldsa.MLDSA44())
+	f.Add(jwkSet(f, akp, with(akp, "alg", "ML-DSA-65")))
+	f.Add(jwkSet(f, with(akp, "priv", b64(make([]byte, mldsa.PrivateKeySize)))))
 	f.Add(jwkSet(f, with(rsaKey, "alg", "PS256", "key_ops", []string{"verify"})))
 	f.Add(jwkSet(f, with(rsaKey, "d", "AQAB")))
 	f.Add(jwkSet(f, map[string]any{"kty": "oct", "k": "c2VjcmV0"}, with(okp, "alg", "Ed25519")))
@@ -45,7 +49,7 @@ func fuzzSeeds(f *testing.F) {
 
 // go-jose CVE-2026-116586 and Nimbus CVE-2019-17195: any input either
 // refuses the set with ErrSet or yields keys that each satisfy their row
-// (RFC 7518 §6, RFC 8037 §2); it never panics.
+// (RFC 7518 §6, RFC 8037 §2, RFC 9964 §3); it never panics.
 func FuzzParseSet(f *testing.F) {
 	fuzzSeeds(f)
 	small := smallOrderEncodings(f)
@@ -148,6 +152,12 @@ func checkKeyForRow(t *testing.T, k jwk.Key, a jwk.Alg, small [][]byte) {
 		pub, ok := k.Public().(ed25519.PublicKey)
 		if !ok || len(pub) != ed25519.PublicKeySize || slices.ContainsFunc(small, func(s []byte) bool { return bytes.Equal(s, pub) }) {
 			t.Fatalf("row %v holds %T %x", a, k.Public(), k.Public())
+		}
+	case jwk.MLDSA:
+		pub, ok := k.Public().(*mldsa.PublicKey)
+		want := map[jwk.Alg]mldsa.Parameters{jwk.MLDSA44: mldsa.MLDSA44(), jwk.MLDSA65: mldsa.MLDSA65(), jwk.MLDSA87: mldsa.MLDSA87()}[a]
+		if !ok || pub.Parameters() != want {
+			t.Fatalf("row %v holds %T", a, k.Public())
 		}
 	default:
 		t.Fatalf("row %v has no scheme", a)

@@ -113,6 +113,7 @@ A token's header names one algorithm. The key that verifies it has to be of that
 | `PS256`, `PS384`, `PS512` | RSA | SHA-256, SHA-384, SHA-512 | RSASSA-PSS with a salt the size of the hash, as long as the modulus |
 | `ES256`, `ES384`, `ES512` | EC on P-256, P-384, P-521 | SHA-256, SHA-384, SHA-512 | `R` and `S` side by side, exactly 64, 96 or 132 bytes, never DER |
 | `EdDSA` or `Ed25519` | OKP on Ed25519 | none | 64 bytes |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | AKP, [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) | none | 2,420, 3,309 or 4,627 bytes, with an empty context |
 
 `EdDSA` and `Ed25519` name the same algorithm, so either verifies under a key that names the other. Every other name is refused, `none`, `HS256`, `HS384` and `HS512` among them, because a client secret is no signing key here. The provider's set is what its discovery document lists and this table has.
 
@@ -122,7 +123,7 @@ A token's header names one algorithm. The key that verifies it has to be of that
 
 | The key | Result |
 | --- | --- |
-| an `RSA`, `EC` or `OKP` key that carries a private member: `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv` | the whole set is refused |
+| an `RSA`, `EC`, `OKP` or `AKP` key that carries a private member: `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv` | the whole set is refused |
 | more than 100 keys, or an entry of `keys` that is not an object | the whole set is refused |
 | a key type or curve outside the table above, such as `oct`, Ed448, X25519 or secp256k1 | skipped |
 | a required member that is missing or of the wrong type | skipped |
@@ -132,6 +133,7 @@ A token's header names one algorithm. The key that verifies it has to be of that
 | RSA whose modulus has the fingerprint of the Infineon key generator flaw, CVE-2017-15361, whose private key can be recovered | skipped |
 | EC whose `x` or `y` is not exactly 32, 48 or 66 bytes for its curve, or whose point is not on the curve | skipped |
 | Ed25519 whose `x` is not 32 bytes, or encodes one of the curve's eight small-order points, under which one signature verifies any message | skipped |
+| ML-DSA without an `alg`, which names its kind, or whose `pub` is not exactly 1,312, 1,952 or 2,592 bytes for it | skipped |
 | any other key, one without `use` and `key_ops` too | usable |
 
 A refused set, or one left with no usable key, fails `NewProvider`.

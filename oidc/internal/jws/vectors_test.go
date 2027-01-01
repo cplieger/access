@@ -1,8 +1,12 @@
 package jws_test
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	json "encoding/json/v2"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access/oidc/internal/jwk"
@@ -83,6 +87,59 @@ func TestVector_Accepted(t *testing.T) {
 			t.Parallel()
 			wantPayload(t, c.token, allAlgs, rawSet(t, c.key), c.payload)
 		})
+	}
+}
+
+// RFC 9964 Appendix A.1, Figures 3 to 5: a JWS for each ML-DSA set, with the public key
+// beside it. webauthn holds the file, whose COSE half it reads.
+func TestVector_MLDSA(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("../../../webauthn/testdata/vectors/rfc9964-appendix-a.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Examples []struct {
+			Appendix  string `json:"appendix"`
+			Set       string `json:"parameter_set"`
+			Pub       string `json:"raw_public_key"`
+			Input     string `json:"raw_to_be_signed"`
+			Signature string `json:"raw_signature"`
+		} `json:"examples"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	unhex := func(s string) []byte {
+		b, err := hex.DecodeString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	seen := 0
+	for _, e := range file.Examples {
+		if e.Appendix != "A.1 JOSE" {
+			continue
+		}
+		seen++
+		t.Run(e.Set, func(t *testing.T) {
+			t.Parallel()
+			input := string(unhex(e.Input))
+			_, body, _ := strings.Cut(input, ".")
+			want, err := base64.RawURLEncoding.DecodeString(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pub := b64(unhex(e.Pub))
+			// The kid of the header is the key's thumbprint (§6, RFC 7638 §3).
+			kid := sha256.Sum256([]byte(`{"alg":"` + e.Set + `","kty":"AKP","pub":"` + pub + `"}`))
+			keys := rawSet(t, `{"kty":"AKP","kid":"`+b64(kid[:])+`","alg":"`+e.Set+`","pub":"`+pub+`"}`)
+			wantPayload(t, input+"."+b64(unhex(e.Signature)), allAlgs, keys, string(want))
+		})
+	}
+	if seen != 3 {
+		t.Errorf("read %d JOSE examples; RFC 9964 Appendix A.1 has 3", seen)
 	}
 }
 

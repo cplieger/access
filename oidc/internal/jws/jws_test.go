@@ -4,12 +4,14 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/hmac"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -450,7 +452,7 @@ func flipBit(sig []byte, i int) []byte {
 	return out
 }
 
-// RFC 7518 §3.3, §3.4, §3.5 and RFC 8037 §3.1: each accepted row verifies a
+// RFC 7518 §3.3, §3.4, §3.5, RFC 8037 §3.1 and RFC 9964 §5: each accepted row verifies a
 // token signed by a fresh key under its scheme and hash, and refuses one
 // whose signature or signing input changed by one bit.
 func TestVerify_EachRow(t *testing.T) {
@@ -463,6 +465,10 @@ func TestVerify_EachRow(t *testing.T) {
 		"ES512":   ecTestKey(t, "ec", "P-521"),
 		"EdDSA":   edTestKey(t, "ed"),
 		"Ed25519": edTestKey(t, "ed"),
+
+		"ML-DSA-44": akpTestKey(t, "akp", "ML-DSA-44", mldsa.MLDSA44()),
+		"ML-DSA-65": akpTestKey(t, "akp", "ML-DSA-65", mldsa.MLDSA65()),
+		"ML-DSA-87": akpTestKey(t, "akp", "ML-DSA-87", mldsa.MLDSA87()),
 	}
 	for alg, k := range keyFor {
 		t.Run(alg, func(t *testing.T) {
@@ -476,6 +482,31 @@ func TestVerify_EachRow(t *testing.T) {
 			}
 			other := b64s(`{"alg":"`+alg+`"}`) + "." + b64s(payload+" ")
 			wantErr(t, other+"."+b64(sig), allAlgs, keys, jws.ErrNoKey)
+		})
+	}
+}
+
+// RFC 9964 §5: the context is empty, the signature has the one size of its set, and a key
+// verifies under its own set alone.
+func TestVerify_MLDSASignatureForm(t *testing.T) {
+	t.Parallel()
+	k := akpTestKey(t, "akp", "ML-DSA-65", mldsa.MLDSA65())
+	keys := set(t, k)
+	input := b64s(`{"alg":"ML-DSA-65"}`) + "." + b64s(payload)
+	sig := signMLDSA(t, k, input, "")
+	if len(sig) != 3309 {
+		t.Fatalf("signature of %d bytes; RFC 9964 Table 1 has 3309", len(sig))
+	}
+	for name, token := range map[string]string{
+		"a context":      input + "." + b64(signMLDSA(t, k, input, "id_token")),
+		"a byte short":   input + "." + b64(sig[:len(sig)-1]),
+		"a byte more":    input + "." + b64(append(slices.Clip(sig), 0)),
+		"no signature":   input + ".",
+		"another header": mint(t, "ML-DSA-65", k, `{"alg":"ML-DSA-44"}`, payload),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wantErr(t, token, allAlgs, keys, jws.ErrNoKey)
 		})
 	}
 }

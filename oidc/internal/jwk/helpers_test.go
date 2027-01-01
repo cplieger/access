@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	json "encoding/json/v2"
@@ -12,6 +13,8 @@ import (
 	"math/big"
 	"slices"
 	"testing"
+
+	"github.com/cplieger/access/oidc/internal/jwk"
 )
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -96,6 +99,29 @@ func newEd25519(t testing.TB) ed25519.PublicKey {
 
 func okpJWK(kid string, pub ed25519.PublicKey) map[string]any {
 	return map[string]any{"kty": "OKP", "kid": kid, "crv": "Ed25519", "x": b64(pub)}
+}
+
+// akpParams are the sets of RFC 9964 §5 by their alg, each with the size its
+// Table 1 gives the public key.
+var akpParams = []struct {
+	alg    string
+	row    jwk.Alg
+	params mldsa.Parameters
+	size   int
+}{
+	{"ML-DSA-44", jwk.MLDSA44, mldsa.MLDSA44(), 1312},
+	{"ML-DSA-65", jwk.MLDSA65, mldsa.MLDSA65(), 1952},
+	{"ML-DSA-87", jwk.MLDSA87, mldsa.MLDSA87(), 2592},
+}
+
+// akpJWK is the public key of an all-zero seed, as in RFC 9964 Figure 1.
+func akpJWK(t testing.TB, kid, alg string, params mldsa.Parameters) map[string]any {
+	t.Helper()
+	priv, err := mldsa.NewPrivateKey(params, make([]byte, mldsa.PrivateKeySize))
+	if err != nil {
+		t.Fatalf("ml-dsa key: %v", err)
+	}
+	return map[string]any{"kty": "AKP", "kid": kid, "alg": alg, "pub": b64(priv.PublicKey().Bytes())}
 }
 
 // smallOrderEncodings derives, from the edwards25519 curve of RFC 8032 §5.1

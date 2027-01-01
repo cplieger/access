@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	_ "crypto/sha256"
@@ -21,7 +22,7 @@ import (
 	"github.com/cplieger/access/oidc/internal/jws"
 )
 
-var allAlgs = []jwk.Alg{jwk.RS256, jwk.RS384, jwk.RS512, jwk.PS256, jwk.PS384, jwk.PS512, jwk.ES256, jwk.ES384, jwk.ES512, jwk.EdDSA}
+var allAlgs = []jwk.Alg{jwk.RS256, jwk.RS384, jwk.RS512, jwk.PS256, jwk.PS384, jwk.PS512, jwk.ES256, jwk.ES384, jwk.ES512, jwk.EdDSA, jwk.MLDSA44, jwk.MLDSA65, jwk.MLDSA87}
 
 func b64(b []byte) string  { return base64.RawURLEncoding.EncodeToString(b) }
 func b64s(s string) string { return b64([]byte(s)) }
@@ -101,6 +102,15 @@ func edFromPriv(kid string, priv ed25519.PrivateKey) testKey {
 	}}
 }
 
+func akpTestKey(t testing.TB, kid, alg string, params mldsa.Parameters) testKey {
+	t.Helper()
+	priv, err := mldsa.GenerateKey(params)
+	if err != nil {
+		t.Fatalf("ml-dsa key: %v", err)
+	}
+	return testKey{priv: priv, jwk: map[string]any{"kty": "AKP", "kid": kid, "alg": alg, "pub": b64(priv.PublicKey().Bytes())}}
+}
+
 // Generating 2048-bit RSA keys is slow, so the tests share these.
 var (
 	rsaA = sync.OnceValue(func() testKey { return rsaTestKey("rsa-a") })
@@ -114,7 +124,7 @@ func hashOf(a jwk.Alg, input string) []byte {
 }
 
 // sign signs input under alg's scheme (RFC 7518 §3.3 to §3.5, RFC 8037
-// §3.1), an ES signature as the fixed-size R ‖ S of RFC 7518 §3.4.
+// §3.1, RFC 9964 §5), an ES signature as the fixed-size R ‖ S of RFC 7518 §3.4.
 func sign(t testing.TB, algName string, k testKey, input string) []byte {
 	t.Helper()
 	a, ok := jwk.ParseAlg(algName)
@@ -138,9 +148,20 @@ func sign(t testing.TB, algName string, k testKey, input string) []byte {
 		return rs(a.SignatureSize(), r, s)
 	case jwk.Ed25519:
 		return ed25519.Sign(k.priv.(ed25519.PrivateKey), []byte(input))
+	case jwk.MLDSA:
+		return signMLDSA(t, k, input, "")
 	}
 	t.Fatalf("sign: no scheme for %s", algName)
 	return nil
+}
+
+func signMLDSA(t testing.TB, k testKey, input, context string) []byte {
+	t.Helper()
+	sig, err := k.priv.(*mldsa.PrivateKey).Sign(nil, []byte(input), &mldsa.Options{Context: context})
+	if err != nil {
+		t.Fatalf("sign ml-dsa: %v", err)
+	}
+	return sig
 }
 
 func signPSS(t testing.TB, a jwk.Alg, k testKey, input string, salt int) []byte {
