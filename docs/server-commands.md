@@ -3,7 +3,7 @@
 One day nobody can sign in: the owner lost their password, or the login service is gone. Whoever runs the server then types one command, and it says what to do next. The package `access/accessadmin` brings eight such commands to your app, over a Unix socket that only your app's own user can reach.
 
 ```
-$ docker exec app app admin temporary-password alice@home
+$ docker exec app /app admin temporary-password alice@home
 Give this password to alice@home, in person or by phone. It works once, until 29 December 2026, 10:12 CET, at https://app.example. They then choose a password of their own. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.
 K7QF-3M9X-22TA-W8ZC
 ```
@@ -79,7 +79,7 @@ go func() {
 At each start, once the accounts are open, say in the log how the first person gets in. `LogSetup` writes one line with the address and the command that prints the code, and nothing once somebody has set the app up:
 
 ```go
-accessadmin.LogSetup(ctx, logger, accounts, "docker exec app app", "https://notes.example.org")
+accessadmin.LogSetup(ctx, logger, accounts, "docker exec app /app", "https://notes.example.org")
 ```
 
 In `main`, everything behind `app admin` is a command. `Run` takes it with its verb, and answers a wrong one with the list of commands and exit code 2:
@@ -91,7 +91,7 @@ if len(os.Args) > 1 && os.Args[1] == "admin" {
 }
 ```
 
-The command has to run as your app's own system user. Where a container starts as root and the app does not, that is `docker exec --user <uid> app app admin ...`. A command of another user is refused and says so.
+The command has to run as your app's own system user. Where a container starts as root and the app does not, that is `docker exec --user <uid> app /app admin ...`. A command of another user is refused and says so.
 
 `accessadmin.Verbs` gives each command with its arguments and one sentence, for your own help text.
 

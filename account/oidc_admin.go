@@ -66,7 +66,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 				}
 				named = idOf(u, found)
 				var lockErr error
-				if unlock, lockErr = s.lockAccount(ctx, failureName(s.failureMAC(), named, canonical)); lockErr != nil {
+				if unlock, lockErr = s.lockAccount(ctx, s.failureName(named, canonical)); lockErr != nil {
 					return busy(lockErr)
 				}
 			}

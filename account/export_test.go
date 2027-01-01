@@ -230,6 +230,9 @@ func LeaveAllowance(s *Service, n int) {
 	s.allowance.state.Store(st&^(1<<allowanceUsedBits-1) | uint64(MaxUntrustedCounts-n))
 }
 
+// StrangersKey is the key under which s hashes a name nobody has.
+func StrangersKey(s *Service) string { return s.strangers.Reveal() }
+
 // FailureName is the failure-record name s gives what a person types as
 // canonical: its user's, or the name's when no user holds it.
 func FailureName(s *Service, canonical string) string {
@@ -239,7 +242,7 @@ func FailureName(s *Service, canonical string) string {
 	if err != nil {
 		panic(err)
 	}
-	return failureName(s.failureMAC(), idOf(u, found), canonical)
+	return s.failureName(idOf(u, found), canonical)
 }
 
 // CurrentKeyActor runs the key-authority check inside tx, for a run of its
