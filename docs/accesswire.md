@@ -65,7 +65,7 @@ An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under 
 
 ## Person-only actions
 
-On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Five actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget`, `key_rotate` and `keep_fewer_backups`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those five. Any other caller gets `person_required`.
+On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Five actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget`, `key_rotate` and `keep_fewer_backups`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those five. `secret_retarget` does not ask who it is, and rule 7.3 of the security standard wants an owner, so the handler also refuses whoever lacks `access.RightOwner`. Any other caller gets `person_required`.
 
 ## A call of the first setup
 
