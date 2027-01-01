@@ -323,7 +323,7 @@ A third party's return to the app, such as the registration of an app at a forge
 - binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that is connected by a sign-in in the browser there. A person who renews the same account at the same destination needs only a session, and it is logged,
 - creating an API key, except by a key with the right `api_keys` (rule 3.4), and rotating one,
 - adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
-- in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, and changing whether and when backups are made, how many stay and where they lie (rule 8.4),
+- in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off and keeping fewer of them (rule 8.4),
 - erasing history the app keeps as a record. A key MAY erase the history of the app's jobs with a right of the app's own for exactly that, and never the security log or another record of who did what.
 
 A leaked key could otherwise make accounts, forge client addresses, send a secret to its own URL or erase the backups that would undo its damage ([ASVS 8.2.1][asvs-8], [7.5.1][asvs-7]). For a new authenticator, NIST [asks][nist-bind] for a sign-in at the lower of two levels: the highest the account can reach, and that of the new authenticator.
@@ -726,7 +726,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 8.1 | Accounts and security settings in a store of their own. | here |
 | 8.2 | A backup opens nothing. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.3 | A restore takes a name from the list, and refuses what is damaged or foreign. | [our own apps](our-apps-standard.md#backup-and-restore) |
-| 8.4 | Restoring, deleting and the settings of backups need an admin, and the log comes first. | [our own apps](our-apps-standard.md#backup-and-restore) |
+| 8.4 | Restoring, deleting and fewer backups need an admin, and the log comes first. A key may set the backups up. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.5 | A backup every night, read back, with a standing condition when one fails. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.6 | No store is replaced while it is open. All files come back, or none. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.7 | A restore lets nobody in and changes nobody's access. | here |
