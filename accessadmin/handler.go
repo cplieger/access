@@ -43,7 +43,8 @@ type Config struct {
 	// NewKey makes a new key file in place of one that is missing, for good, and answers
 	// how many stored values no longer open, the accounts' own included. It counts before it
 	// makes one, so data it cannot read is an error and no key. It never replaces a file:
-	// where one is there, or another call was faster, it answers [ErrKeyThere]. The app
+	// where the right one is there, or another call was faster, it answers [ErrKeyThere], and
+	// where one from before a change of the key is there, the app goes on with that one. The app
 	// seals with the new key from its next start. Nil is an app that keeps nothing sealed.
 	NewKey func(ctx context.Context) (sealed int, err error)
 	// Logger receives one line per command; nil is slog.Default().
@@ -155,7 +156,7 @@ var (
 	errNoKey      = errors.New("accessadmin: Config.NewKey is nil")
 )
 
-// ErrKeyThere is what Config.NewKey answers while the app has its key file.
+// ErrKeyThere is what Config.NewKey answers while the app has the key file it needs.
 var ErrKeyThere = errors.New("accessadmin: the key file is there")
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
@@ -264,7 +265,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		return done{}, errNoKey
 	}
 	sealed, err := h.cfg.NewKey(ctx)
-	say := "The app has a new key. Start it again before you do anything else."
+	say := "The app goes by the key file that is there now. Start it again before you do anything else."
 	if sealed > 0 {
 		say += fmt.Sprintf(" Stored values that no longer open: %d. After the start, enter the passwords and tokens on its settings page again.", sealed)
 	}
