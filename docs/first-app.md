@@ -96,7 +96,7 @@ func main() {
 		map[string]http.Handler{"me": http.HandlerFunc(me), "notes": readNotes(db)},
 	)))
 
-	serveCommands(svc, func(ctx context.Context) (int, error) { return newKey(ctx, set, keys) })
+	commands := serveCommands(svc, func(ctx context.Context) (int, error) { return newKey(ctx, set, keys) })
 	accessadmin.LogSetup(ctx, slog.Default(), svc, "./notes", origin) // until somebody has set the app up
 	server := &http.Server{Addr: "localhost:8443", Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
@@ -112,7 +112,7 @@ func main() {
 	}
 	end, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := errors.Join(server.Shutdown(end), svc.Shutdown(end), set.Close(end)); err != nil {
+	if err := errors.Join(server.Shutdown(end), commands.Shutdown(end), svc.Shutdown(end), set.Close(end)); err != nil {
 		log.Print("stopped with something still running: ", err)
 	}
 }
@@ -130,7 +130,7 @@ func openStore(ctx context.Context, first bool) *sqlitestore.Set {
 	case first && errors.Is(err, sqlitestore.ErrMissing):
 		set, err = sqlitestore.Create(ctx, cfg)
 	case errors.Is(err, sqlitestore.ErrMissing):
-		log.Fatalf("no data in %s: mount its disk, or begin anew with ./notes new", cfg.Dir)
+		log.Fatalf("no data in %s. If there was some, its disk is not mounted, or this is the wrong folder. A new app begins with ./notes new", cfg.Dir)
 	}
 	return must(set, err)
 }
@@ -183,7 +183,7 @@ func newKey(ctx context.Context, set *sqlitestore.Set, keys *sealed.KeyFile) (in
 }
 
 // serveCommands answers `notes admin ...` on a socket that only the app's own user reaches.
-func serveCommands(svc *account.Service, newKey func(context.Context) (int, error)) {
+func serveCommands(svc *account.Service, newKey func(context.Context) (int, error)) *http.Server {
 	listener := must(ownersock.Listen(ownersock.Config{Path: socket}))
 	server := &http.Server{
 		Handler: accessadmin.Handler(accessadmin.Config{
@@ -191,7 +191,12 @@ func serveCommands(svc *account.Service, newKey func(context.Context) (int, erro
 		}),
 		ConnContext: ownersock.ConnContext,
 	}
-	go func() { log.Fatal(server.Serve(listener)) }()
+	go func() {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+	return server
 }
 
 // me runs for a signed-in person alone.
@@ -281,7 +286,7 @@ curl --cacert cert.pem -H 'Authorization: Bearer THE KEY' https://localhost:8443
 
 That call has both `-b` and `-c` because the session gets a new cookie when a key is made. The one before it ends then.
 
-These commands are for a try at your own machine. Other users of it can see a password in a command line while it runs.
+These commands are for a try at a machine of your own. Whoever else uses it can see what stands in a command line while it runs, passwords and keys too.
 
 ## What each part is for
 
@@ -295,6 +300,6 @@ These commands are for a try at your own machine. Other users of it can see a pa
 
 - **Its address.** Change `origin`, the `Addr` of the server and the certificate to the name people open. The test certificate ends after a year, and the app reads a new one only when it starts. [httpserver](https://github.com/cplieger/go/tree/dev/httpserver), by the same author, opens the ports of an app with a certificate of its own, and takes one from outside without a restart.
 - **A proxy.** Behind one, set `access.Config.ClientAddr`, or everybody counts as one visitor ([Authenticator configuration](configuration.md#authenticator-configuration)).
-- **Backups.** The program makes none. sqlitestore has [nightly backups](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/nightly-backups.md) and [a command](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/commands.md) that brings one back.
+- **Backups.** The program makes none. sqlitestore has [nightly backups](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/nightly-backups.md), and [a command](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/commands.md) that checks the data, brings a backup back, and goes back to the version before an update. Its [conditions](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/conditions.md) say what helps when a disk is full.
 - **Passkeys.** They need an address with a name. Set `Rules.Passkeys` ([Passkeys](webauthn.md)).
 - **The rest.** Go through the checklist at the end of the [security standard for apps](app-security-standard.md).
