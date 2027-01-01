@@ -19,6 +19,7 @@ var remedies = map[errcode.Code]string{
 	CodeHTTPSRequired:           "Use the app's https address. If a password or an API key was sent without https, replace it first. Behind a proxy that has https, the app's owner adds the proxy to those the app trusts.",
 	CodeForbidden:               "Read the reason, if there is one, and change what it names. Use another account or API key only where this one may not do it.",
 	CodeRateLimited:             "Wait, for as long as Retry-After says if it is there. Then try again once.",
+	CodeTaskRequired:            "Get a task at /login/task, below the path of the app's sign-in calls, solve it, and send the same sign-in again with solved_task. A script sends an API key instead, which needs no task.",
 	CodeHeldLimit:               "End an open stream or a request that still runs, then repeat this one.",
 	CodeBusy:                    "Wait, for as long as Retry-After says. Then try again, a few times at most.",
 	CodeMailBusy:                "Wait, for as long as Retry-After says. If it goes on, the app's owner checks the mail server.",
