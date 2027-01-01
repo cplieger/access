@@ -110,7 +110,7 @@ const (
 )
 
 const (
-	secretPassword = "password" //nolint:gosec // G101: a field's name
+	secretPassword = "password"
 )
 
 func defaultMail() Mail {
