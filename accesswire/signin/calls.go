@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
@@ -20,7 +21,6 @@ import (
 	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -90,26 +90,26 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 	save := accesswire.SignInAccess()
 	rows := []settingsapi.Row{
 		&settingsapi.Section[Address, settingsapi.NoSecrets]{
-			Section: s.address, Title: "Address", Rule: c.address, Saved: noted[Address](c, "address_changed"),
+			Section: s.address, Title: "Address", Rule: c.address,
 			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
 			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeMailNoAddress}, Owners: []*httpwire.Owner{owner.Owner},
 		},
 		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
-			Section: s.factors, Title: "How people sign in", Rule: c.factors, Saved: noted[Factors](c, "factors_changed"),
+			Section: s.factors, Title: "How people sign in", Rule: c.factors,
 			Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
 		},
-		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in", Saved: noted[Stay](c, "stay_changed")},
+		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 	}
 	if s.mail != nil {
 		if !s.mail.given.Load() { // an owner who switches mail on would shut everybody out
 			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
 		}
 		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
-			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Saved: noted[Mail](c, "mail_changed"), Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword}, Warns: []errcode.Code{CodeMailNoAddress},
+			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword}, Warns: []errcode.Code{CodeMailNoAddress},
 		})
 	}
 	a, err := settingsapi.Adapter(append([]settingsapi.Set{{
-		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
+		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Noted: c.noted, Landed: s.landed,
 		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
 		Save: save,
@@ -156,15 +156,20 @@ func who(ctx context.Context) string {
 	return p.User.Username
 }
 
-// noted writes into the security log, in the step of the save, who changed which fields. A
-// save that changes none writes nothing.
-func noted[T any](c calls, what string) func(context.Context, *sqlitestore.Tx, settings.Stored[T]) error {
-	return func(ctx context.Context, tx *sqlitestore.Tx, st settings.Stored[T]) error {
-		if len(st.Changed) == 0 {
-			return nil
-		}
-		return c.log(ctx, tx, what, strings.Join(st.Changed, ", "))
+// noted writes into the security log, in the step of the save, who changed which fields, a
+// row of the app's own among them.
+func (c calls) noted(ctx context.Context, tx *sqlitestore.Tx, section string, changed []string) error {
+	return c.log(ctx, tx, section+"_changed", fieldNames(changed))
+}
+
+// fieldNames is changed as one line of the security log, which takes 256 printable bytes. A
+// section of the app's own can have any number of fields, and a map in it any key.
+func fieldNames(changed []string) string {
+	line := strings.Join(changed, ", ")
+	if len(line) > 256 || strings.ContainsFunc(line, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return fmt.Sprintf("fields: %d", len(changed))
 	}
+	return line
 }
 
 func (c calls) log(ctx context.Context, tx *sqlitestore.Tx, what, detail string) error {

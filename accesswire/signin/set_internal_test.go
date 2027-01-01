@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,5 +78,24 @@ func TestTheAppsOwnLanding(t *testing.T) {
 	s, _ := openSet(t, Config{Landed: func(context.Context) error { ran++; return nil }})
 	if err := s.landed(t.Context()); err != nil || ran != 1 {
 		t.Errorf("landed = %v, the app's own ran %d times; want once", err, ran)
+	}
+}
+
+// What a section of the app's own can be called, and a key that somebody typed into a map of
+// it, never makes a line that the security log refuses, which would take the save back.
+func TestFieldNames(t *testing.T) {
+	many := strings.Split(strings.Repeat("a_long_name_of_a_field ", 20), " ")[:20]
+	for name, tc := range map[string]struct {
+		changed []string
+		want    string
+	}{
+		"two":          {[]string{"host", "secrets.password (kept)"}, "host, secrets.password (kept)"},
+		"many":         {many, "fields: 20"},
+		"a_line_break": {[]string{"servers[one\ntwo]"}, "fields: 1"},
+		"turned":       {[]string{"servers[\u202eeno]", "port"}, "fields: 2"},
+	} {
+		if got := fieldNames(tc.changed); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
