@@ -13,7 +13,6 @@ import (
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
-	"github.com/cplieger/access/internal/plainkey"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/core/urlform"
@@ -141,7 +140,7 @@ func (h *Handler) methodChecked(next http.Handler, s *routeSpec, d *Descriptor) 
 // for API keys alone.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.Class == ClassKey && s.serves(r.Method) && plainkey.Taken(h.acct.Authenticator(), r) {
+		if d.Class == ClassKey && s.serves(r.Method) && h.acct.Authenticator().TakesPlainKey(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
