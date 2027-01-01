@@ -498,7 +498,7 @@ const (
 	PurposeSetup  TokenPurpose = "setup"
 	PurposeInvite TokenPurpose = "invite"
 	// PurposePasswordLink is a link by mail for a new password.
-	PurposePasswordLink TokenPurpose = "password_link" //nolint:gosec // G101: a purpose's name, not a credential
+	PurposePasswordLink TokenPurpose = "password_link"
 )
 
 // OneTimeToken is the stored record of a single-use token.
