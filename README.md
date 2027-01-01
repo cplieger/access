@@ -122,9 +122,9 @@ go run .
 In a second terminal, be the first person with that token, and ask who you are:
 
 ```sh
-curl -k -c cookies -H 'Sec-Fetch-Site: same-origin' https://localhost:8443/api/auth/setup/password \
+curl --cacert cert.pem -c cookies -H 'Sec-Fetch-Site: same-origin' https://localhost:8443/api/auth/setup/password \
   --json '{"token":"THE TOKEN","username":"alice@example.com","password":"seven green kettles sing"}'
-curl -k -b cookies https://localhost:8443/api/me
+curl --cacert cert.pem -b cookies https://localhost:8443/api/me
 ```
 
 The last answer is `{"user":"alice@example.com"}`. Without the cookie it is `auth_required`.
