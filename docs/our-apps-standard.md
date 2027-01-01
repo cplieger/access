@@ -91,20 +91,20 @@ The documentation tells the operator to publish the HTTPS port under its own num
 
 **7.3. A secret MUST be bound to where it is sent. Its approved destination is a scheme, host, port and the beginning of a path. Saving another destination for a stored secret needs an owner's recent full sign-in, or an API key with `sign_in` (rule 4.2), and seals the secret again in the same write. That holds for every setting that changes it: scheme, host, port, path or proxy. The app MUST check each request's target against it, through a proxy too.** A key that could turn a credential elsewhere could steal it ([ASVS 13.2.4 and 13.2.5][asvs-13]). A save or a test that brings the secret along with its destination is no such change, since it sends nothing stored. What is saved is sealed and each target checked all the same.
 
-*A connection test* MAY send a stored secret to a destination that the caller supplies.
+_A connection test_ MAY send a stored secret to a destination that the caller supplies.
 
 - It needs what a save of that destination needs. Whoever has that could save the destination anyway.
 - It MUST be a POST, from a page a same-origin one (rule 11.3). The destination passes every check of a save, and is approved for that test alone. The test writes no setting and seals nothing.
 - Before the call the app MUST commit an entry in its security log, in a transaction of its own (rule 10.4), and MUST NOT send when that fails. The entry names the owner, or the key and its owner, and the destination's scheme, host and port. It never names the path, the secret or a raw URL, since a path can hold a credential. A host or port that holds one, or does not fit the 256 bytes of the entry, is named by a fixed marker.
 
-*The target* is the address the app dials, and with a proxy the one it asks the proxy to connect to. Where a person or a setting supplied it, the app resolves the name itself, checks every address, and dials the checked one or asks the proxy for it. So nobody can change the address of the name in between.
+_The target_ is the address the app dials, and with a proxy the one it asks the proxy to connect to. Where a person or a setting supplied it, the app resolves the name itself, checks every address, and dials the checked one or asks the proxy for it. So nobody can change the address of the name in between.
 
-*A proxy* is a destination of its own, and MUST NOT be the way around a check.
+_A proxy_ is a destination of its own, and MUST NOT be the way around a check.
 
 - A host on a fixed list that a library ships MAY be asked for by name.
 - The password of a proxy URL is a secret (rule 7.6). It reaches only the proxy and is never logged. The app's documentation says that Docker's client configuration copies it into the environment of every container.
 
-*A redirect* of a call that carries a credential MUST be followed only when its resolved target is shown to stay inside the destination.
+_A redirect_ of a call that carries a credential MUST be followed only when its resolved target is shown to stay inside the destination.
 
 - A write MUST NOT follow one that changes its method, since a 301, 302 or 303 makes it a GET without a body, and the write is lost while the call can still succeed.
 - A request whose URL carries a credential MUST send no `Referer` on a redirect.
@@ -125,20 +125,20 @@ API, in `cplieger/go`: `RedirectPolicy` of `httpclient` with `WithSameOrigin(tru
 
 **7.11. The app's key files and their directories follow rules 5.2 and 7.5, and a certificate and key that another program keeps follow rule 5.2. Every other path the app writes MUST be either its own data or a delivery path, and the app's documentation MUST name which for each.** No setting changes what a path is.
 
-*The app's own data* is a store, a cache, its state, a log or a lock. Another local user must not read a hash, a sealed value or a log line by a mode the app chose.
+_The app's own data_ is a store, a cache, its state, a log or a lock. Another local user must not read a hash, a sealed value or a log line by a mode the app chose.
 
 - It MUST be created as files of mode 0600 in directories of mode 0700, owned by the app's OS user.
 - Before the app reads or adds to such a file, it MUST check that the opened handle is the intended regular file and owned by that user, and refuse a link, another file type or another owner.
 - A wider mode, a grant by an access control list, or a reach the app cannot establish MUST be reported as a warning condition the owner sees, or as a line in the log at the start in an app with no API. The app keeps running, since a grant that the operator made is their call.
 
-*A delivery path* is one the app writes for other programs or people to read, such as the backup folder (rule 8.10) or the root's certificate (rule 5.2).
+_A delivery path_ is one the app writes for other programs or people to read, such as the backup folder (rule 8.10) or the root's certificate (rule 5.2).
 
 - It MUST hold none of the app's own data and none of its key files. A key that the app delivers to other programs, such as that of a converted certificate, is a delivered file.
 - Who owns and who can reach its folder and those below is the owner's part, and no condition reports it. A file the app leaves to the defaults of its folder is the owner's part too.
 - A file that the app delivers with access of its own choosing gets its mode with the inherited grants dropped where the filesystem allows, as `WithMode` does. It MUST be reported in the same way when it is found wider or of unproven reach, and a backup as rule 8.10 says.
 - What the app reads from there is untrusted, names included. A read that takes it as the app's own state MUST first check that nobody but root and the app's OS user can change the file, its folder or one above it. A restore trusts nothing of a backup but what rule 8.3 has checked.
 
-*Links.* Whatever the path is, a link or another file type at the folder the app writes into, at any folder below it, or at a path the app reads back as trusted MUST be refused. There is one exception. A root that the operator names in a setting or an environment value MAY itself be a link. The app follows it and judges the folder it leads to like any other. It warns when anybody but root and the app's OS user can change the link, a folder above it or a folder on the way, or when that cannot be shown. Nothing below that root may lead out of it. A key file, its folder and the folder of the admin socket stay as rules 7.5 and 9.2 say, and are never such a root.
+_Links._ Whatever the path is, a link or another file type at the folder the app writes into, at any folder below it, or at a path the app reads back as trusted MUST be refused. There is one exception. A root that the operator names in a setting or an environment value MAY itself be a link. The app follows it and judges the folder it leads to like any other. It warns when anybody but root and the app's OS user can change the link, a folder above it or a folder on the way, or when that cannot be shown. Nothing below that root may lead out of it. A key file, its folder and the folder of the admin socket stay as rules 7.5 and 9.2 say, and are never such a root.
 
 API, in `cplieger/go/filesafe`: `EnsurePrivateDir` for a directory of the app's own data, and `WithMode` for a new write. On a directory that exists, `EnsurePrivateDir` answers `ErrModeTooOpen` only once it has proved the directory the app's own and no link, so the app reports that one as the condition and refuses on every other. Neither checks a file that already exists when the app opens it, so the app checks the handle itself until the library does.
 
