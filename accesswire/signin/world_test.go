@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -117,7 +118,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"},
+		Rights: []account.Right{{Name: "settings"}, {Name: access.RightUsers}, {Name: access.RightSignIn}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"},
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	w.api = must(w.table(must(w.set.Adapter(w.accounts))))
@@ -145,12 +146,21 @@ func setUp(t *testing.T, from opened) *world {
 	w.enter(t, "owner elsewhere", w.owner, time.Now())
 	w.enter(t, "owner, old sign-in", w.owner, time.Now().Add(-time.Hour))
 	w.enter(t, "admin", w.person(t, "admin@example.org", "settings", access.RightUsers), time.Now())
+	w.key(t, "key", w.owner.ID, "settings", access.RightUsers)
+	w.key(t, "key, sign-in", w.owner.ID, "settings", access.RightSignIn)
+	return w
+}
+
+func (w *world) key(t *testing.T, name string, user int64, rights ...string) (id int64) {
+	t.Helper()
 	key := must(access.GenerateAPIKey("no_"))
 	w.update(t, func(ctx context.Context, tx account.Tx) error {
-		return tx.CreateAPIKey(ctx, &access.Key{UserID: w.owner.ID, Label: "k", Rights: []string{"settings"}, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, KeySuffix: key.DisplaySuffix, CreatedAt: time.Now()})
+		k := &access.Key{UserID: user, Label: name + strconv.Itoa(len(w.tokens)), Rights: rights, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, KeySuffix: key.DisplaySuffix, CreatedAt: time.Now()}
+		defer func() { id = k.ID }()
+		return tx.CreateAPIKey(ctx, k)
 	})
-	w.tokens["key"] = key.Plaintext.Reveal()
-	return w
+	w.tokens[name] = key.Plaintext.Reveal()
+	return id
 }
 
 // setUpFrom is the first setup from the page from, which signs its owner in.
@@ -348,13 +358,13 @@ func (w *world) sendBody(t *testing.T, who string, from opened, method, path, ta
 	if tag != "" {
 		r.Header.Set("If-Match", `"`+tag+`"`)
 	}
-	if who == "key" {
+	if strings.HasPrefix(who, "key") {
 		r.Header.Set("Authorization", "Bearer "+w.tokens[who])
 	} else if who != "" {
 		c := w.authn.Cookie()
 		r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: w.tokens[who]})
 	}
-	if h := w.hint[who]; h != "" && method != http.MethodGet {
+	if h := w.hint[who]; h != "" && method != http.MethodGet && !strings.HasPrefix(who, "key") {
 		r.Header.Set("Account-Expect", h)
 	}
 	rec := httptest.NewRecorder()

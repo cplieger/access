@@ -28,7 +28,7 @@ A request is taken then when all of this holds:
 
 - It comes straight from a machine of the home network ([Local clients](configuration.md#local-clients)), not through a proxy and not from the internet.
 - It carries the key as `Authorization: Bearer`, and no cookie of access beside it, the session's and its companions'.
-- The key may manage neither people nor API keys. One with `users` or `api_keys` gets 403 `auth_https_required` with the reason `key_manages`. It has crossed the network in clear by then, so its owner deletes it and makes a new one. Only the script sees this answer: the log names the key in a WARN, `access.api_key.sent_in_clear`.
+- The key may manage neither people nor API keys, and may not set up the sign-in. One with `users`, `api_keys` or `sign_in` gets 403 `auth_https_required` with the reason `key_manages`. It has crossed the network in clear by then, so its owner deletes it and makes a new one. Only the script sees this answer: the log names the key in a WARN, `access.api_key.sent_in_clear`.
 - The call takes no secret. On a row of your [httpwire table](accesswire.md) whose request can hold one, such as a provider's password, the key gets 403 `auth_https_required` with the reason `secret_in_clear`. httpwire finds such a row by its types. Set `Access.TakesSecret` by hand where no type shows the secret, as in an upload or a plain string, and on a row whose answer shows a new credential, such as a feed's. An app that guards its calls with [`gate`](gate.md) alone answers such a call itself: where `Principal.Secure` is false, pass `access.ErrSecretNeedsHTTPS` through `access.ErrorFor` to `gate.Refuse`.
 - The call asks people for no recent sign-in. Such a row of your httpwire table takes keys over HTTPS alone.
 

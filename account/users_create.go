@@ -35,7 +35,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	if err != nil {
 		return nil, err
 	}
-	rights, err := s.pickRights(in.Rights)
+	rights, err := s.pickPeoplesRights(in.Rights)
 	if err != nil {
 		return nil, err
 	}

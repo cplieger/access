@@ -14,23 +14,37 @@ const (
 	RightAPIKeys     = "api_keys"    // make API keys with at most one's own rights
 )
 
+// The rights that are ticked on an API key alone, for what the app leaves to
+// certain people. A person is given neither: an owner has both, and whoever has
+// [RightUsers] has RightBackups. A key has them as it has any other, when it is
+// ticked and its person could do it too. A row names one in place of taking
+// sessions alone.
+const (
+	RightSignIn  = "sign_in" // how people sign in and how the app is reached, and where a stored secret goes
+	RightBackups = "backups" // bring a backup back, delete one, keep fewer or none
+)
+
 // RightOwner is what only an owner has, in a session of their own. It is no
 // right anybody is given: no list of an app names it, no form shows it, and no
 // API key has it. A row asks for it for a change that only an owner makes, such
 // as the app's address.
 const RightOwner = "owner"
 
-// May reports whether u has right: an owner has every one, anybody else those
-// in Rights but never [RightOwner]. A nil user has none, and nobody has the
-// empty right.
+// May reports whether u has right: an owner has every one, and anybody else those
+// in Rights, but never [RightOwner] or [RightSignIn], and [RightBackups] with
+// [RightUsers]. A nil user has none, and nobody has the empty right.
 func (u *User) May(right string) bool {
 	switch {
 	case u == nil || right == "":
 		return false
 	case u.Owner:
 		return true
+	case right == RightOwner, right == RightSignIn:
+		return false
+	case right == RightBackups:
+		right = RightUsers
 	}
-	return right != RightOwner && slices.Contains(u.Rights, right)
+	return slices.Contains(u.Rights, right)
 }
 
 // May reports whether p may do what right names, by p as Authenticate read it

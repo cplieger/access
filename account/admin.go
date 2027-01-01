@@ -209,7 +209,7 @@ func (s *Service) canonicalChange(ch UserChange) (UserChange, error) {
 		return ch, ErrNoChange
 	}
 	if ch.Rights != nil {
-		rights, err := s.pickRights(*ch.Rights)
+		rights, err := s.pickPeoplesRights(*ch.Rights)
 		if err != nil {
 			return ch, err
 		}

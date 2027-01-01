@@ -484,7 +484,7 @@ A dormant method is kept, never deleted, and a looser mode brings it back. A loc
 | `KeyRotationOverlap` | How long `RotateAPIKey` lets a key's superseded secret keep working while the new one is unused; below 1m or above 24h is invalid | 1h |
 | `Breach` | The breached-password check: `BreachOff`, `BreachFailOpen` or `BreachFailClosed` | `BreachOff` |
 | `Registration` | Who may create their own account: `RegistrationOff`, `RegistrationOpen` (an enabled regular account) or `RegistrationApproval` (a regular account that waits, disabled, until an admin enables it), through `RegisterPassword` and `RegisterPasskeyBegin`/`Finish`, over HTTPS only. Registration opens once owner setup is done: while the store holds no user, both registrations and their finishes answer `ErrRegistrationClosed` and `Service.State` reports registration off, so the first account is always setup's owner. Under `RequireSecondFactor` a password registration creates nothing until the second factor is bound. A single-user Policy refuses either mode at every operation as a `*RulesError` for `Registration`, `CheckRules` refuses either mode while the stored SSO mode is `SSOOnly`, and the registration operations refuse it there at use with `ErrSSOOnly` | `RegistrationOff` |
-| `RegistrationRights` | The rights of an account a sign-up creates: at least one while `Registration` is on, and never `users` or `api_keys` | none |
+| `RegistrationRights` | The rights of an account a sign-up creates: at least one while `Registration` is on, and never `users`, `api_keys` or a right for API keys alone | none |
 | `MaxWaitingRegistrations` | The most accounts waiting for approval; at it, a registration under `RegistrationApproval` answers `ErrRegistrationFull`, which `accesshttp` answers 403 `auth_registration_closed` with reason `full`. The sweep deletes an account that has waited 30 days, freeing its name; negative is invalid | 50 |
 | `MaxSessionsPerUser` | The most sessions per user; a new one past it ends the user's least recently active | 50 |
 | `OwnerPasswordsOnly` | Leaves passwords to the owners; everybody else signs in with a passkey or single sign-on ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)) | false: a password for everybody |
@@ -499,10 +499,10 @@ An app may refuse a sign-in method in its own gate before `account` sees the att
 
 ### Saving rules from a settings page
 
-The address, the times, the second factor and the login service are for an owner alone ([security standard](app-security-standard.md), rules 1.4 and 2.4). Put `access.RightOwner` and a recent full sign-in on the row that saves them, and make three calls around the save:
+The address, the times, the second factor and the login service are an owner's, and an API key's on which an owner ticked `sign_in` ([security standard](app-security-standard.md), rule 4.2). Put `access.RightSignIn` and a recent full sign-in on the row that saves them, as `accesswire.SignInAccess()` does, and make three calls around the save:
 
 1. **`Service.RulesImpact(ctx, tx, next)` counts what the save takes from people,** for the page to show before it: `Passkeys` that enabled people lose because the address is another then, and `LockedOut`, the enabled people who can sign in now and could not afterwards. It refuses nothing. Whom the provider will still admit under another `OIDCAdmission` it cannot count, since only the provider knows a person's groups.
-2. **`Service.RequireOwnerIn(ctx, tx, p)` inside your write asks again who saves.** The write may have waited while the owner was signed out or stopped being one. It refuses with `access.ErrRecentAuthRequired`, reason `full_sign_in`, when the session is gone or its sign-in too old, and with a `*RightError` for `owner`. Both answer 403, so a page opens its dialog to sign in again.
+2. **`Service.RequireRightIn(ctx, tx, p, access.RightSignIn)` inside your write asks again who saves.** The write may have waited while the owner was signed out or stopped being one, or while the key was revoked. It refuses with `access.ErrRecentAuthRequired`, reason `full_sign_in`, when the session is gone or its sign-in too old, and with a `*RightError`. Both answer 403, so a page opens its dialog to sign in again. An API key is asked for no sign-in.
 3. **`Service.CheckRules(ctx, tx, next)` inside the same write** refuses rules under which nobody could help the app any more.
 
 ### Rights
@@ -519,17 +519,31 @@ Rights: []account.Right{
 },
 ```
 
-access names six rights that mean the same in every app and brings their labels, so leave `Label` empty for them: `view`, `settings`, `connections` (addresses and keys of other services), `commands` (run programs on the machine, always with a warning), `users` and `api_keys`. List those your app has a use for. `account.New` refuses a name that is not a lowercase letter followed by at most 31 lowercase letters, digits or underscores, a name listed twice, and a right of your own without a label or a sentence.
+access names eight rights that mean the same in every app and brings their labels, so leave `Label` empty for them: `view`, `settings`, `connections` (addresses and keys of other services), `commands` (run programs on the machine, always with a warning), `users`, `api_keys`, and [two for API keys alone](#rights-for-api-keys-alone), `sign_in` and `backups`. List those your app has a use for. `account.New` refuses a name that is not a lowercase letter followed by at most 31 lowercase letters, digits or underscores, a name listed twice, and a right of your own without a label or a sentence.
 
 - An owner has every right. Everybody else, and every key, has what was ticked for them and nothing more. A new account, an invite and a key need at least one right (`no_rights`), and a right your list does not name is refused with `auth_unknown_right`.
 - A key does something only while its user has the right too, read again at every request.
 - Nobody gives a right they do not have (`right_not_held`). Only an owner's session gives or takes `users`, and only an owner's session changes somebody who has it. In these pages an admin is a user with `users`.
 - A right you take out of the list counts for nobody from the next start on. It stays stored with a person until their rights are next changed, by hand or by `SyncRights`. A right you add is given to nobody but owners.
 - The first owner is stored with every right of your list, so whoever gives the owner flag away stays an admin. Giving or taking the flag ends the person's sessions when it gives them `users` or takes it.
-- **`access.RightOwner` (`owner`) is what only an owner has,** in a session of their own. Nobody is given it: it stands in no list (`account.New` refuses one that names it), no form shows it, and no API key has it, an owner's included. Ask for it on a `Session` row for a change that only an owner makes, such as your app's address or its mail server.
+- **`access.RightOwner` (`owner`) is what only an owner has,** in a session of their own. Nobody is given it: it stands in no list (`account.New` refuses one that names it), no form shows it, and no API key has it, an owner's included. Ask for it on a `Session` row for what no program may ever do for an owner. For the settings of the sign-in ask for `sign_in`.
 - `Principal.May(right)` is the one question to ask, in a handler too. `gate` asks it for a row with a `Right`. A refusal is `auth_right_required`, and it names the right that is missing.
 
 Give a right of its own to what is gone for good, and to what costs money or shows private things. Keep the rest together: a list of five to ten lines is one a person reads.
+
+### Rights for API keys alone
+
+Some changes an app leaves to certain people: an owner, or whoever manages users. Their API key makes such a change too, once they have ticked it there. So a program can set the whole app up.
+
+| Right | What it allows | Who has it in their own session |
+| --- | --- | --- |
+| `access.RightSignIn` (`sign_in`) | change the login service, the mail server, the app's address, the trusted proxies and the second factor, and send a stored password to a new address | an owner |
+| `access.RightBackups` (`backups`) | bring a backup back, delete backups, and keep fewer or none | an owner, and whoever has `users` |
+
+- **List both in `Config.Rights`,** so that the form for an API key offers them. In an app that leaves one out no key has it, and the people above go on as before.
+- **`keys_only` marks them in `authRights`.** A form for people leaves them out, and access refuses them there with `auth_unknown_right`. `authMe` names them among a person's rights when that person may tick them.
+- **Ask for the right in the row,** with both schemes and a recent full sign-in, which asks people alone. `accesswire.SignInAccess()` and `accesswire.BackupsAccess()` are such an `Access`. In a gate of your own it is an `Either` row with the `Right`, and your handler calls `RequireRecentFullAuth` for a session.
+- **A key with `sign_in` is as good as its owner.** Whoever has it can enter a mail server of their own and ask for a new password. The sentence in the form says so, and that is the whole warning: what a key may do is for its person to decide. Such a key works over HTTPS alone ([An API key at home](plain-http.md#an-api-key-at-home)).
 
 ### What a key can ask about itself
 
@@ -537,7 +551,7 @@ A program asks `GET {Prefix}/apikeys/self` (`authKeySelf`, `Service.KeySelf`) wh
 
 ### Keys that manage people or keys
 
-A key does only what was ticked for it when it was made, and only while its user has the same right. `users` and `api_keys` on a key let a program manage people or keys:
+A key does only what is ticked on it, and only while its user may do it too. In your form tick `view` at first, give it one button for all of them, and let the person choose when the key ends, or never. `users` and `api_keys` on a key let a program manage people or keys:
 
 - A key with `users` creates, changes and deletes accounts, invites people, withdraws the invites it or a key below it issued, and unlinks their single sign-on identity, each act that adds a way in only with the key's current secret. It recovers no one: `SetTemporaryPassword`, `ResetSecondFactor` and `AdminRelinkOIDC` run only on the admin channel ([The admin's reset](totp.md#the-admins-reset)). It never reaches an owner or somebody who has `users`, it gives nobody `users`, and it gives only rights it has itself. A person's own changes need that person's session, never a key: `SetPassword`, `RemovePassword`, `BeginTOTP` and `FinishTOTP`, `RemoveTOTP`, `RegenerateRecoveryCode`, `PasskeyRegisterBegin` and its finish, `RenamePasskey`, `RemovePasskey`, `RevokeSession`, `RevokeOtherSessions`, `OIDCStartLink` and `UnlinkOIDC`.
 - A key with `api_keys` mints, lists, renames and revokes keys of its own user only, itself included, each under the `Policy`'s `OpCreateOwnKey`. Each key it mints has at most its rights and expires no later than it does. No key rotates a key: rotation needs a session under a recent full sign-in, since a stolen key that could rotate itself would keep the attacker in and lock the key's user out.
@@ -552,7 +566,7 @@ A key does only what was ticked for it when it was made, and only while its user
 - The accounts the key or any key below it created or invited stay, with their credentials. Each keeps the way it came in `User.MadeBy`, with every key of that lineage, a revoked one included. After a leaked key, delete it together with the accounts below it ([Who made or invited whom](identity.md#who-made-or-invited-whom)). What it switched on or off stands in the security log, by `actor_key`.
 - A key's lineage holds at most `account.MaxKeyLineage` IDs, 8: a root key and seven generations of keys minted by keys. Minting below a full lineage is refused with the reason `lineage_too_deep`.
 
-Every key-authorized write re-reads the key and its user inside its own transaction, so a key revoked or expired, or its user disabled, deleted or demoted, authorises nothing that commits after the change. A write an admin makes from a session re-reads the session and its user the same way. Such writes are an invite, a change of a user or of an owner, and a change of the single sign-on mode. A request an admin sent before being disabled, demoted or deleted writes nothing after it. A key without `users` and `api_keys` does none of this.
+Every key-authorized write re-reads the key and its user inside its own transaction, so a key revoked or expired, or its user disabled, deleted or demoted, authorises nothing that commits after the change. A write an admin makes from a session re-reads the session and its user the same way. Such writes are an invite, a change of a user or of an owner, and a change of the single sign-on mode. A request an admin sent before being disabled, demoted or deleted writes nothing after it. A change of the single sign-on mode is open to a key with `sign_in` too. A key without `users`, `api_keys` and `sign_in` does none of this.
 
 ### Local clients
 

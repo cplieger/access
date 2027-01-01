@@ -28,6 +28,11 @@ func ssoScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{readiness, access.CodeRightRequired}] = scenario{arrange: byAlice(readiness, "")}
 	out[scenarioKey{readiness, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpListUsers)}, arrange: byRoot(readiness, "")}
 	out[scenarioKey{apply, access.CodeForbidden}] = scenario{arrange: byAlice(apply, body)}
+	out[scenarioKey{apply, access.CodeRightRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})
+		return withBearer(e.at(t, apply, "", body), k.Plaintext)
+	}}
 	for name, b := range map[string]string{readiness: "", apply: body} {
 		out[scenarioKey{name, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(name, b))
 		out[scenarioKey{name, access.CodeOIDCUnavailable}] = scenario{opts: unwired, arrange: byRoot(name, b)}

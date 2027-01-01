@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
@@ -353,7 +354,7 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 	var server mailsend.Server
 	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 		p, _ := accesswire.Principal(ctx)
-		if ownErr := c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p); ownErr != nil {
+		if ownErr := c.accounts.RequireRightIn(ctx, accessdb.In(tx), p, access.RightSignIn); ownErr != nil {
 			return ownErr
 		}
 		address, readErr := c.set.Address(ctx, tx)

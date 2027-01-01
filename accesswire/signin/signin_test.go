@@ -80,11 +80,11 @@ func TestSetupKeepsAnAddress(t *testing.T) {
 	}
 }
 
-// An owner saves, in their own session and after a recent full sign-in.
-// Everybody else changes nothing.
+// An owner saves, in their own session and after a recent full sign-in, and so does an API
+// key they ticked it on. Everybody else changes nothing.
 func TestWhoMaySave(t *testing.T) {
 	for who, want := range map[string]string{
-		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "person_required", "": "auth_required",
+		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "auth_right_required", "key, sign-in": "", "": "auth_required",
 	} {
 		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true}} {
 			w := setUp(t, at(home))
@@ -97,6 +97,33 @@ func TestWhoMaySave(t *testing.T) {
 				t.Errorf("%q saves %s: %d %s, want %s and nothing changed", who, section, got.code, got.says(), want)
 			}
 		}
+	}
+}
+
+// A program enters an address that no page is open at, and asks for a second factor
+// without one of its own. What locks an owner out is refused it all the same, and so is a
+// save that drops the name from before.
+func TestAProgramSetsTheSignInUp(t *testing.T) {
+	const number, key = "https://192.0.2.7", "key, sign-in"
+	w := setUp(t, at(home))
+	id := w.key(t, key, w.owner.ID, "settings", access.RightSignIn)
+	put := func(section string, value any) reply {
+		return w.send(t, key, at(number), http.MethodPut, section, w.tag(t, section), value)
+	}
+	if got := put("/address", names(moved)); got.says() != "value.aliases=address_old_name_missing" {
+		t.Errorf("an address that drops the old one = %d %s, want it refused", got.code, got.says())
+	}
+	if got := put("/address", names(moved, home)); got.code != http.StatusOK || w.stored(t) != moved {
+		t.Errorf("a new address = %d %s, stored %q", got.code, got.raw, w.stored(t))
+	}
+	if got := put("/factors", map[string]any{"second_factor": true, "owner_passwords_only": false}); got.says() != "value.second_factor=factors_owner_needs_one" {
+		t.Errorf("a second factor no owner has = %d %s, want it refused for them", got.code, got.says())
+	}
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.DeleteAPIKey(ctx, access.KeyRef{ID: id, UserID: w.owner.ID})
+	})
+	if got := put("/stay", map[string]any{"trusted_days": 14, "other_minutes": 60}); got.code != http.StatusUnauthorized {
+		t.Errorf("a revoked key = %d %s, want 401", got.code, got.raw)
 	}
 }
 

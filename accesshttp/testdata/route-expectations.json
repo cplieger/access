@@ -10,7 +10,7 @@
   {"name":"authAdminKeys","class":"key_right","right":"users","resend":"","person_only":false,"others":true},
   {"name":"authAdminOIDCUnlink","class":"recent_or_key_right","right":"users","resend":"converging","person_only":false,"others":true},
   {"name":"authAdminOwner","class":"recent_auth","right":"","resend":"converging","person_only":true,"others":true},
-  {"name":"authAdminSSOApply","class":"recent_auth","right":"","resend":"converging","person_only":true},
+  {"name":"authAdminSSOApply","class":"recent_or_key_right","right":"sign_in","resend":"converging","person_only":false},
   {"name":"authAdminSSOReadiness","class":"key_right","right":"users","resend":"","person_only":false},
   {"name":"authAdminSecurityLog","class":"key_right","right":"users","resend":"","person_only":false},
   {"name":"authAdminTemporaryPassword","class":"recent_auth","right":"","resend":"replaces_secret","person_only":true,"others":true},

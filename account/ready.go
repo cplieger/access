@@ -12,11 +12,16 @@ import (
 // gets RequireRecentFullAuth's refusal. It answers nil only for a full session p
 // whose user holds a usable TOTP or a usable passkey by the current Rules,
 // and ErrEnableWithoutSecondFactor for any other p, a dormant factor
-// counting for nothing. It writes nothing.
+// counting for nothing. An API key with access.RightSignIn passes: nobody stands at a
+// page who could lock themselves out of it, and CheckRules asks about every owner. It
+// writes nothing.
 func (s *Service) CheckSecondFactorReady(ctx context.Context, tx Tx, p access.Principal) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
+	}
+	if p.IsAPIKey() && p.May(access.RightSignIn) {
+		return nil
 	}
 	if _, sessErr := requireSession(p); sessErr != nil {
 		return ErrEnableWithoutSecondFactor

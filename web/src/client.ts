@@ -439,7 +439,7 @@ export interface AuthClient {
   adminRemoveFactors(id: number, r: LostRequest): Promise<Settled<WayBackResponse>>;
   /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
-  /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
+  /** An owner under recent auth, or a key with the right sign_in: answers exactly the refusal adminSSOReadiness showed. */
   adminApplySSO(mode: SSOMode): Promise<Settled<void>>;
   /**
    * Deletes the listed users and keys, all of them or none. belowUser and belowKey show what stands

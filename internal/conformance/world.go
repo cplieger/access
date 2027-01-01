@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,7 @@ const rightRead = "read"
 var (
 	userRights  = []string{rightRead, access.RightAPIKeys}
 	adminRights = []string{rightRead, access.RightUsers, access.RightAPIKeys}
+	everyRight  = append(slices.Clone(adminRights), access.RightSignIn, access.RightBackups) // on an owner's key
 )
 
 var quiet = slog.New(slog.DiscardHandler)
@@ -152,6 +154,8 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 			{Name: rightRead, Label: "Read", Allows: "Read everything."},
 			{Name: access.RightUsers},
 			{Name: access.RightAPIKeys},
+			{Name: access.RightSignIn},
+			{Name: access.RightBackups},
 		},
 		Logger: quiet,
 	})

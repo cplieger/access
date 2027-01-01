@@ -80,9 +80,15 @@ func init() {
 	}
 }
 
+// knowsRight reports whether a row may ask for right: one of the app's list, or
+// one that people have without a list.
 func (a *Authenticator) knowsRight(right string) bool {
+	return right == RightOwner || right == RightSignIn || right == RightBackups || a.listsRight(right)
+}
+
+func (a *Authenticator) listsRight(right string) bool {
 	known := a.rights.Load()
-	return known == nil || right == RightOwner || slices.Contains(*known, right)
+	return known == nil || slices.Contains(*known, right)
 }
 
 // New builds the one session configuration (cookie, timeouts, throttle) and
@@ -376,16 +382,22 @@ func (a *Authenticator) grant(p Principal) (Principal, error) {
 	if err := refuseGrant(&p); err != nil {
 		return Principal{}, err
 	}
-	if p.source == sourceAPIKey && !p.Secure && (slices.Contains(p.Rights, RightUsers) || slices.Contains(p.Rights, RightAPIKeys)) {
+	if p.source == sourceAPIKey && !p.Secure && slices.ContainsFunc(p.Rights, opensTheApp) {
 		return Principal{}, ErrKeyNeedsHTTPS
 	}
 	p.User = p.User.Clone()
 	p.Rights = slices.Clone(p.Rights)
 	if p.source == sourceSession || p.source == sourceAPIKey {
-		unknown := func(right string) bool { return !a.knowsRight(right) }
+		unknown := func(right string) bool { return !a.listsRight(right) }
 		p.User.Rights, p.Rights = slices.DeleteFunc(p.User.Rights, unknown), slices.DeleteFunc(p.Rights, unknown)
 	}
 	return p, nil
+}
+
+// opensTheApp reports whether a key with right can let somebody else in, so that
+// it never crosses a network in clear.
+func opensTheApp(right string) bool {
+	return right == RightUsers || right == RightAPIKeys || right == RightSignIn
 }
 
 // bypassPrincipal is the principal a bypassed request acts as, its User a

@@ -36,7 +36,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 
 `temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
 
-`create-key` makes a key for an owner. Name the owner when there are several. The key has only the rights you name, and never `users` or `api_keys`. The security log says that the server made it.
+`create-key` makes a key for an owner. Name the owner when there are several. The key has the rights you name and no other. With `--right` for each right of the app, `users`, `api_keys` and `sign_in` among them, a program can set the whole app up. The security log says that the server made it.
 
 `set-address` works where your app keeps its address in the [settings of the sign-in](signin-settings.md). It says how many passkeys stop working and how many people have no way in left. The old address stays among the names the app answers to.
 

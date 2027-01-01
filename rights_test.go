@@ -33,6 +33,17 @@ func TestMay(t *testing.T) {
 		"owner_right_stored":      {p: Principal{source: sourceSession, User: &User{Rights: []string{RightOwner}}}, right: RightOwner},
 		"owner's_key":             {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightOwner}}, right: RightOwner},
 		"bypass_is_no_owner":      {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: RightOwner},
+		"owner_signs_up":          {p: Principal{source: sourceSession, User: owner}, right: RightSignIn, want: true},
+		"sign_in_stored":          {p: Principal{source: sourceSession, User: &User{Rights: []string{RightSignIn, RightUsers}}}, right: RightSignIn},
+		"owner's_key_sign_in":     {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightSignIn}}, right: RightSignIn, want: true},
+		"owner's_key_without":     {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightUsers}}, right: RightSignIn},
+		"admin's_key_sign_in":     {p: Principal{source: sourceAPIKey, User: &User{Rights: adminRights}, Rights: []string{RightSignIn}}, right: RightSignIn},
+		"owner_backups":           {p: Principal{source: sourceSession, User: owner}, right: RightBackups, want: true},
+		"admin_backups":           {p: Principal{source: sourceSession, User: &User{Rights: adminRights}}, right: RightBackups, want: true},
+		"backups_stored":          {p: Principal{source: sourceSession, User: &User{Rights: []string{"read", RightBackups}}}, right: RightBackups},
+		"admin's_key_backups":     {p: Principal{source: sourceAPIKey, User: &User{Rights: adminRights}, Rights: []string{RightBackups}}, right: RightBackups, want: true},
+		"admin's_key_without":     {p: Principal{source: sourceAPIKey, User: &User{Rights: adminRights}, Rights: adminRights}, right: RightBackups},
+		"user's_key_backups":      {p: Principal{source: sourceAPIKey, User: user, Rights: []string{RightBackups}}, right: RightBackups},
 		"custom_posing":           {p: Principal{Method: MethodAPIKey, KeyID: 1, User: owner, Rights: []string{"read"}}, right: "read"},
 	} {
 		if got := tc.p.May(tc.right); got != tc.want {

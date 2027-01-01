@@ -50,7 +50,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 			if checkErr := checks(); checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
 			}
-			return s.newAccount(username, s.orderRights(r.RegistrationRights)), draftOf{via: ViaRegistration}, nil
+			return s.newAccount(username, s.orderPeoplesRights(r.RegistrationRights)), draftOf{via: ViaRegistration}, nil
 		})
 		return RegistrationResult{Pending: out.Pending}, draftErr
 	}
@@ -63,7 +63,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 				return breachErr
 			}
 			hash, hashErr := (&draftOf{via: ViaRegistration}).hash(ctx, s.hashes, in.Password.Reveal())
-			base = s.newAccount(username, s.orderRights(r.RegistrationRights))
+			base = s.newAccount(username, s.orderPeoplesRights(r.RegistrationRights))
 			base.PasswordHash = hash
 			return hashErr
 		},
@@ -101,7 +101,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	return s.beginNewcomersPasskey(ctx, r, &set, c, purposeRegistration, pending{user: s.newAccount(username, s.orderRights(r.RegistrationRights))})
+	return s.beginNewcomersPasskey(ctx, r, &set, c, purposeRegistration, pending{user: s.newAccount(username, s.orderPeoplesRights(r.RegistrationRights))})
 }
 
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
@@ -235,7 +235,7 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 // finish: ErrRegistrationClosed while the mode is off, then the Policy on the
 // rights r gives now.
 func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
-	u.Rights = s.orderRights(r.RegistrationRights)
+	u.Rights = s.orderPeoplesRights(r.RegistrationRights)
 	if r.Registration == RegistrationOff || s.noneLeft(r.RegistrationRights) {
 		return refuse(ErrRegistrationClosed)
 	}

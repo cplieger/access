@@ -256,8 +256,9 @@ func previewOwner(a Actor, users []access.User) *access.User {
 	return nil
 }
 
-// ApplySSO stores mode for a, an out-of-band actor or an owner's secure
-// session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Rules.OIDC.
+// ApplySSO stores mode for a, an out-of-band actor, an owner's secure session within a
+// recent full sign-in (RequireRecentFullAuth) or an API key with access.RightSignIn, in one
+// Update after reading Rules.OIDC.
 // It refuses, writing nothing, a session that has ended (ErrSessionGone), a
 // principal that is no owner (ReasonNotOwner) and the state refusal
 // SSOReadiness reports to a; else it ends each non-owner session the mode
@@ -271,6 +272,13 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 	var dormant []int64
 	err := s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		dormant = nil
+		actor := a
+		if p, _ := a.Principal(); a.isKey() && p.User != nil {
+			var keyErr error
+			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpApplySSO, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightSignIn); keyErr != nil {
+				return keyErr
+			}
+		}
 		cur, set, txErr := tx.SSOMode(ctx)
 		if txErr != nil {
 			return txErr
@@ -282,7 +290,7 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 			return refuse(txErr)
 		}
 		ch := ssoChange{from: cur, to: mode}
-		rd, txErr := s.changeReadinessIn(ctx, tx, now, a, ch)
+		rd, txErr := s.changeReadinessIn(ctx, tx, now, actor, ch)
 		switch {
 		case txErr != nil:
 			return txErr
@@ -294,10 +302,10 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 		if setErr := tx.SetSSOMode(ctx, mode); setErr != nil {
 			return setErr
 		}
-		if dormant, txErr = s.applyModeIn(ctx, tx, j, a, ch); txErr != nil {
+		if dormant, txErr = s.applyModeIn(ctx, tx, j, actor, ch); txErr != nil {
 			return txErr
 		}
-		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(a)})
+		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(actor)})
 		return nil
 	})
 	if err != nil {
@@ -328,10 +336,12 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) error {
 	if !p.Secure {
 		return access.ErrHTTPSRequired
 	}
-	if _, err := requireSession(p); err != nil {
-		return err
-	}
-	return s.recentFullAuth(r, p)
+	return admitKey(p, access.RightSignIn, func() error {
+		if _, err := requireSession(p); err != nil {
+			return err
+		}
+		return s.recentFullAuth(r, p)
+	})
 }
 
 // ssoChange is a change of the stored mode.
@@ -424,9 +434,11 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 // *PolicyError with ReasonNotOwner, which is no state refusal), and the
 // state refusal is that owner's.
 func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) {
-	a, err := s.recentActorIn(ctx, tx, r, a, s.recentFullAuth)
-	if err != nil {
-		return Readiness{}, err
+	if !a.isKey() { // ApplySSO has read a key already
+		var err error
+		if a, err = s.recentActorIn(ctx, tx, r, a, s.recentFullAuth); err != nil {
+			return Readiness{}, err
+		}
 	}
 	users, err := tx.ListUsers(ctx)
 	if err != nil {

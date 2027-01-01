@@ -65,7 +65,19 @@ An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under 
 
 ## Person-only actions
 
-On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Five actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget`, `key_rotate` and `keep_fewer_backups`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those five. `secret_retarget` does not ask who it is, and rule 7.3 of the security standard wants an owner, so the handler also refuses whoever lacks `access.RightOwner`. Any other caller gets `person_required`.
+A row can take API keys and still have an action inside it that is not every key's: a save that would send a stored password to a new address, or one that keeps fewer backups. List the action in `PersonActions`, and ask `httpwire.RequirePerson(ctx, action)` in the handler when the request really does it. httpwire then asks the guard.
+
+| Action | A person may take it | An API key may take it |
+| --- | --- | --- |
+| `sign_in_methods`, `trusted_proxies`, `secret_retarget` | an owner, after a recent full sign-in | with the right `sign_in` |
+| `keep_fewer_backups` | an owner or whoever manages users, after a recent full sign-in | with the right `backups` |
+| `key_rotate` | anybody who may make API keys, after a recent full sign-in | never |
+| any other | anybody, after a recent sign-in | never |
+
+- A full sign-in is one with a password, a passkey or the login service. A step-up by the code of an authenticator app is none.
+- A session of somebody else gets `auth_right_required`, which names the right. One whose sign-in is too old gets `auth_recent_auth_required`, with the reason `full_sign_in` where a full one is needed. A key without the right gets `person_required`.
+- On a `PersonOnly` row httpwire asks about each listed action before the handler runs, and no key gets that far.
+- **A row that is one such action as a whole** needs no `PersonActions`. Give it `accesswire.SignInAccess()` or `accesswire.BackupsAccess()` as its `Access`.
 
 ## A call of the first setup
 

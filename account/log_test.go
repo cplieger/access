@@ -448,7 +448,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, rights ...str
 
 // keyRightsOf is the right a key principal needs for an operation of each
 // class that admits one.
-var keyRightsOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {access.RightAPIKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {access.RightAPIKeys, "read"}}
+var keyRightsOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {access.RightAPIKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {access.RightAPIKeys, "read"}, classSignIn: {access.RightSignIn}}
 
 // labeledActorFor is opWorld.actorFor with a labeled session.
 func labeledActorFor(t *testing.T, w *opWorld, class opClass) access.Principal {

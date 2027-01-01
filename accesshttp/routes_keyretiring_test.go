@@ -44,6 +44,7 @@ var (
 		"authAdminInviteRevoke": "withdrawing an invite removes a way in",
 		"authKeyRevoke":         "revoking the caller's own key removes access",
 		"authKeyRename":         "a label is no authentication state",
+		"authAdminSSOApply":     "it says which ways in count, and gives nobody a new one",
 	}
 	keyReads = []string{"authKeys", "authKeySelf", "authAdminUsers", "authAdminUserFactors", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
 )
