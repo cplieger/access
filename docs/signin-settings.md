@@ -134,7 +134,7 @@ While `second_factor` is off, show every admin that the app belongs into the hom
 | --- | --- | --- |
 | `mail_password_needs_encryption` | A name and `none` | Another encryption, or no name |
 | `mail_password_missing` | A name and no password | Type it |
-| `mail_needs_address` | A warning. Mail is on, and the app has no address, or this save of the address takes it away | Give the app an address. Each link begins with it, so nothing but the test goes out without one |
+| `mail_needs_address` | A warning. Mail is on, and the app has no address, or this save leaves it without one | Give the app an address. Each link begins with it, so nothing but the test goes out without one |
 
 `signin.mail.test` (`POST /signin/mail/test`) takes `value` and `secrets` like a save, and `to`, the address the test goes to. It saves nothing and answers within half a minute:
 
