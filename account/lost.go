@@ -199,7 +199,7 @@ func (s *Service) takeCodesIn(ctx context.Context, tx Tx, u *access.User, lost *
 	if len(gone) == 0 {
 		return nil
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), gone)
+	return tx.DeleteAuthFailures(ctx, s.failureName(u.ID, u.Username), gone)
 }
 
 // dropBrowsersIn forgets every browser the account of userID knows.

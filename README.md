@@ -68,7 +68,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"os"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -104,7 +103,6 @@ func main() {
 		Hasher:        hasher,
 		Limiter:       limiter,
 		Rules:         func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil },
-		FailureKey:    loadKey("failure.key"),
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -147,15 +145,6 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 		Reason string             `json:"reason,omitempty"`
 		Fields []access.FieldView `json:"fields,omitempty"`
 	}{e.Code, e.Detail, e.Reason, access.FieldViews(e.Fields)})
-}
-
-// loadKey reads the 32 random bytes the app made once, with crypto/rand.
-func loadKey(path string) []byte {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return b
 }
 ```
 

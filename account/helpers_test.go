@@ -19,9 +19,6 @@ import (
 	"github.com/cplieger/go/core/masked"
 )
 
-// testFailureKey is a fixed 32-byte failure key.
-var testFailureKey = []byte("account-test-failure-key-32bytes")
-
 // testHTTPSOrigin is the Rules.HTTPSOrigin of every test that declares one.
 const testHTTPSOrigin = "https://grelot.example"
 
@@ -92,7 +89,6 @@ func newFixture(t testing.TB, o options) *fixture {
 		Rules:         answering(rules),
 		OnEvent:       f.events.record,
 		Logger:        logger,
-		FailureKey:    slices.Clone(testFailureKey),
 		Rights:        appRights,
 	}
 	if o.edit != nil {

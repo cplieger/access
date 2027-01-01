@@ -147,8 +147,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 			{Name: access.RightUsers},
 			{Name: access.RightAPIKeys},
 		},
-		FailureKey: []byte("conformance-test-failure-key-32b"),
-		Logger:     quiet,
+		Logger: quiet,
 	})
 	if err != nil {
 		t.Fatalf("account.New: %v", err)
