@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
@@ -49,6 +50,9 @@ func (v *Address) move(to Origin) {
 	}
 }
 
+// byServer is who a command on the server is, in the history and in the security log.
+const byServer = "server"
+
 // SetAddress is the way back from the server, for an app that nobody can open
 // under its address any more, or a network that cannot reach its own public
 // name: it saves to as the address without a page that was opened by it, empty
@@ -91,7 +95,7 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	if err := s.catchUp(ctx, tx); err != nil {
 		return account.RulesImpact{}, err
 	}
-	st, err := s.address.Repair(ctx, tx, "server", func(v *Address) error { v.move(to); return nil }, "address")
+	st, err := s.address.Repair(ctx, tx, byServer, func(v *Address) error { v.move(to); return nil }, "address")
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
@@ -109,6 +113,11 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	}
 	if refused := accounts.CheckRules(ctx, accessdb.In(tx), rules); refused != nil {
 		return account.RulesImpact{}, refused
+	}
+	if len(st.Changed) != 0 {
+		if err := appendLog(ctx, tx, accounts, account.OutOfBand(byServer), "address_changed", strings.Join(st.Changed, ", ")); err != nil {
+			return account.RulesImpact{}, err
+		}
 	}
 	return accounts.RulesImpact(ctx, accessdb.In(tx), rules)
 }
