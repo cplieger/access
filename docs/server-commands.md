@@ -31,7 +31,7 @@ The secret alone goes to the standard output, and every other word to the error 
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there, or one of another installation, which you take away first. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there, or a file that is damaged or of another installation. If there is no good copy of the right one, stop the app, move that file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
