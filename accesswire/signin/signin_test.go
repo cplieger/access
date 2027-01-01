@@ -851,7 +851,7 @@ func TestTheProxiesOfTheApp(t *testing.T) {
 	w := newWorld(t)
 	reach := must(reachapi.New(&reachapi.Config{
 		File: func() (*sqlitestore.DB, error) { return w.db, nil },
-		Save: httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}, Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+		Save: accesswire.SignInAccess(),
 	}))
 	set := must(signin.New(signin.Config{
 		App: "notes", Title: "Notes", ReadRight: "settings", Landed: reach.Apply,
