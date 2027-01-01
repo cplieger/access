@@ -75,7 +75,7 @@ Register `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` 
 
 ### What the log says
 
-Each save that changes something writes a line into the [security log](security-log.md), in the same step: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` or `signin.provider_changed`, with the names of the fields and never their values. `signin.mail_tested` comes before a test mail goes out, with the server, its port and the encryption, and `signin.provider_tested` before the login service is asked, with its scheme, name and port. Each names who did it, and the API key if it was one. A row of your own in `Rows` does the same in its `Saved`, with `Service.AppendLog`.
+Each save that changes something writes a line into the [security log](security-log.md), in the same step: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` or `signin.provider_changed`, with the names of the fields and never their values. `signin.mail_tested` comes before a test mail goes out, with the server, its port and the encryption, and `signin.provider_tested` before the login service is asked, with its scheme, name and port. Each names who did it, and the API key if it was one. The command `set-address` writes `signin.address_changed` too, as done by `server`. A row of your own in `Rows` does the same in its `Saved`, with `Service.AppendLog`.
 
 The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/dev/storewire).
 
@@ -229,7 +229,7 @@ accessadmin.Config{
 
 ## Backups
 
-All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
+All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. The command `store restore` shows them with your own if `backup.Config.Settings` names `set.Settings()` for the file they lie in. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
 
 ## When the settings cannot be read
 
