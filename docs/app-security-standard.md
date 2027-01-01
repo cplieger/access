@@ -315,22 +315,22 @@ A third party's return to the app, such as the registration of an app at a forge
 
 **4.2. These actions MUST be for certain people, and for an API key on which one of them ticked the right that is named here. A key without that right MUST be refused.**
 
-*With `sign_in`, for an owner within a recent full sign-in, or an owner's API key:*
+_With `sign_in`, for an owner within a recent full sign-in, or an owner's API key:_
 
 - changing how anyone signs in or recovers: the sign-in methods, the single sign-on mode and provider, the rule for the second factor, the limits of a session, and the host of every public URL the app is configured with (a passkey origin, an OIDC redirect URL, a public address),
 - changing who the app believes a client is: the trusted proxies and the host allowlist,
 - changing the mail server, which carries the links for a new password (rule 6.1),
 - moving a stored secret to a new destination, changing the app's own setting for the proxy of outbound calls or whom the app accepts at a stored secret's destination (rule 7.3), or replacing a secret the app verifies others with (a webhook secret, a signing key).
 
-*With `backups`, for an admin within a recent full sign-in, or their API key:*
+_With `backups`, for an admin within a recent full sign-in, or their API key:_
 
 - in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off and keeping fewer of them (rule 8.4).
 
-*With the right the app names for it, for a person within a recent sign-in, or an API key:*
+_With the right the app names for it, for a person within a recent sign-in, or an API key:_
 
 - connecting another service or changing its address (`connections`, rule 4.6), creating an API key (`api_keys`, rule 3.4), and erasing the history of the app's jobs (a right of the app's own). Nobody erases the security log or another record of who did what.
 
-*For people alone, whatever a key has:*
+_For people alone, whatever a key has:_
 
 - adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), rotating an API key or changing what one may do, and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
 - giving somebody a temporary password, and taking a lost factor away (rule 6.4),
