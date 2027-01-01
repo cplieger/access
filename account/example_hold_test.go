@@ -45,7 +45,6 @@ func Example_heldStream() {
 		Limiter:       limiter,
 		Rules:         func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil },
 		Rights:        []account.Right{{Name: "read", Label: "Read", Allows: "Read everything."}},
-		FailureKey:    []byte("32 random bytes the app has kept"),
 		OnEvent: func(ev account.Event) {
 			select { // OnEvent must not block: a full feed drops the event
 			case events <- ev:

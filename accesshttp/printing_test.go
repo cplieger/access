@@ -30,7 +30,6 @@ import (
 const (
 	printingSealerKey    = "printing-inventory-sealer-key-32"
 	printingClientSecret = "printing-inventory-oidc-client-secret"
-	printingFailureKey   = "printing-inventory-failure-key-3"
 	printingPassword     = "printing-inventory-known-password"
 	printingToken        = "printing-inventory-known-token-text"
 )
@@ -184,7 +183,7 @@ func inventory(t *testing.T) []inventoryRow {
 	if _, err := sealer.Seal("printing", []byte("payload"), time.Hour); err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
-	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.FailureKey = []byte(printingFailureKey) }})
+	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: "Inventory"} }})
 	setupToken, err := e.svc.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
 	if err != nil {
 		t.Fatalf("IssueSetupToken: %v", err)
@@ -283,7 +282,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home", SolvedTask: tok}, printingPassword, printingToken),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice@home"}, printingPassword, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
-		row("account.Service", e.svc, printingFailureKey),
+		row("account.Service", e.svc, printingSealerKey),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),
 		row("CreateInvite", &invite, invite.Plaintext.Reveal()),
 		row("NewOneTimeToken plaintext", &otPlain, otPlain.Reveal()),
