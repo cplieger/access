@@ -19,7 +19,7 @@ The secret alone goes to the standard output, and every other word to the error 
 | `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. For an owner it is `temporary-password` with `--reset-second-factor`. |
 | `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
-| `new-key` | The app's key file is lost for good, so what it had sealed opens no more. The page of the app has a button for it too, for whoever still gets in. |
+| `new-key` | The app's key file is lost for good, or only one from before a change of the key is left. What was sealed with the lost one opens no more. The page of the app has a button for it too, for whoever still gets in. |
 | `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. With `--proxy <address>` the app trusts the proxy in front of it too. |
 | `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. It forgets all of them. The app then answers by its number, at its HTTPS port. |
 
@@ -31,7 +31,7 @@ The secret alone goes to the standard output, and every other word to the error 
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file is there. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -62,7 +62,7 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	// With the section of storewire's reachapi, so that --proxy and reset-reach work:
 	AddProxy:   reach.AddProxy,
 	ResetReach: reach.Reset,
-	// So that new-key works: counts with Set.CheckKey what is sealed, makes a key where no file is, and tells the store with Set.NewKey:
+	// So that new-key works: counts with Set.CheckKey what is sealed, makes a key where no file is, or takes the one from before that is there, and tells the store with Set.NewKey:
 	NewKey: app.newKey,
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
