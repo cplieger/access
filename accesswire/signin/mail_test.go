@@ -221,6 +221,9 @@ func TestMailNeedsTheAddress(t *testing.T) {
 	if rules := must(w.set.Rules(t.Context(), nil)); rules.HTTPSOrigin != "" {
 		t.Errorf("the app has the address %q", rules.HTTPSOrigin)
 	}
+	if got, check := w.save(t, at(number), "/address", names("", moved)); got.code != http.StatusOK || !hears(check) {
+		t.Errorf("another name for it = %d %s, warned %v", got.code, got.raw, warned(check))
+	}
 	if got, check := w.save(t, at(number), "/mail", with(atHome(587), map[string]any{"enabled": false})); got.code != http.StatusOK || hears(check) {
 		t.Errorf("mail switched off = %d %s, warned %v", got.code, got.raw, warned(check))
 	}
