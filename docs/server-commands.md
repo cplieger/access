@@ -4,7 +4,7 @@ One day nobody can sign in: the owner lost their password, or the login service 
 
 ```
 $ docker exec app /app admin temporary-password alice@home
-Give this password to alice@home, in person or by phone. It works once, until 29 December 2026, 10:12 CET, at https://app.example. They then choose a password of their own. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.
+Give this password to alice@home, in person or by phone. It works once, until 29 December 2026, 10:12 CET, at https://app.example. They then choose how they sign in from then on. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.
 K7QF-3M9X-22TA-W8ZC
 ```
 
@@ -54,7 +54,7 @@ Offer a way to switch the password sign-in on again if your app has a setting th
 
 ## Add them to your app
 
-On the server, mount the handler on your admin socket. The socket comes from [`ownersock`](https://github.com/cplieger/go/tree/main/ownersock), which asks the kernel who is on the other side of each connection. Put it at `admin/admin.sock` below your app's data folder, `/data/admin/admin.sock` in most containers. `ownersock` creates that folder, for your app's user alone.
+On the server, mount the handler on your admin socket. The socket comes from [`ownersock`](https://github.com/cplieger/go/tree/main/ownersock), which asks the kernel who is on the other side of each connection. Put it at `admin/admin.sock` below your app's data folder, `/data/admin/admin.sock` in most containers. `ownersock` creates that folder, for your app's user alone. [A whole small app](first-app.md) has the least an app needs. `Program`, `Accounts` and `Logger` are enough to begin with. Leave out what your app does not have: its command then says so.
 
 ```go
 ln, err := ownersock.Listen(ownersock.Config{Path: socket, Logger: logger})
