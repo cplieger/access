@@ -4,11 +4,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
-	"hash"
 	"log/slog"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -247,11 +246,10 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		mac := s.failureMAC()
 		keep := make([]string, 0, len(users))
 		userOf := make(map[string]int64, len(users))
 		for i := range users {
-			name := failureName(mac, users[i].ID, "")
+			name := s.failureName(users[i].ID, "")
 			keep = append(keep, name)
 			userOf[name] = users[i].ID
 		}
@@ -357,22 +355,16 @@ func (s *Service) pruneLog(ctx context.Context, p LogPrune) error {
 	}
 }
 
-// failureMAC is a fresh HMAC-SHA256 under the failure key, for one caller's
-// names only: a cached one would hold the key's pads (RFC 2104 §2).
-func (s *Service) failureMAC() hash.Hash {
-	return hmac.New(sha256.New, []byte(s.failureKey.Reveal()))
-}
-
-// failureName is the record name of the user whose ID is userID, or, for
-// userID 0, of canonical, a name no user holds: the hex of an HMAC under
-// mac's key, so no name is ever stored. A user's records follow its ID, so
-// a rename keeps them and a new user given a freed name inherits none.
-func failureName(mac hash.Hash, userID int64, canonical string) string {
-	mac.Reset()
+// failureName is the record name of the user whose ID is userID: the ID, so that it outlives
+// a restart, a rename keeps the records, and a new user given a freed name inherits none. For
+// userID 0 it is that of canonical, a name no user holds, which can be a password typed into
+// the wrong field: the hex of an HMAC under a key of this run alone. The sweep prunes those
+// records, that of the next start too.
+func (s *Service) failureName(userID int64, canonical string) string {
 	if userID != 0 {
-		mac.Write(binary.BigEndian.AppendUint64([]byte{'u'}, uint64(userID))) //nolint:gosec // G115: the ID's bits, not its value
-	} else {
-		mac.Write(append([]byte{'n'}, canonical...))
+		return strconv.FormatInt(userID, 10)
 	}
+	mac := hmac.New(sha256.New, []byte(s.strangers.Reveal()))
+	mac.Write([]byte(canonical))
 	return hex.EncodeToString(mac.Sum(nil))
 }

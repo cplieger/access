@@ -153,8 +153,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 			{Name: access.RightUsers},
 			{Name: access.RightAPIKeys},
 		},
-		FailureKey: []byte("conformance-test-failure-key-32b"),
-		Logger:     quiet,
+		Logger: quiet,
 	})
 	if err != nil {
 		return nil, err

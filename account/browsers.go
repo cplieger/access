@@ -220,7 +220,7 @@ type tally struct {
 // userID 0 on canonical, a name nobody has.
 func (s *Service) tallyOf(res *ratelimit.Reservation, userID int64, canonical string, m access.Method) tally {
 	return tally{
-		ref:     FailureRef{Name: failureName(s.failureMAC(), userID, canonical), Method: m},
+		ref:     FailureRef{Name: s.failureName(userID, canonical), Method: m},
 		browser: access.BrowserRef{ID: res.Binding().Browser(), UserID: userID},
 	}
 }

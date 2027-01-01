@@ -345,7 +345,7 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
 		return err
 	}
-	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP}); err != nil {
+	if err := tx.DeleteAuthFailures(ctx, s.failureName(u.ID, u.Username), []access.Method{access.MethodTOTP}); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventTOTPRemoved, At: s.now(), UserID: u.ID, Actor: actor})

@@ -141,7 +141,7 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, r Rules, row *List
 	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
 	}
-	rec, err := failureIn(ctx, tx, FailureRef{Name: failureName(s.failureMAC(), id, row.User.Username), Method: access.MethodPassword})
+	rec, err := failureIn(ctx, tx, FailureRef{Name: s.failureName(id, row.User.Username), Method: access.MethodPassword})
 	if err != nil {
 		return err
 	}

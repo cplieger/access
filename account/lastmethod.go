@@ -261,7 +261,7 @@ func browserOf(known bool) browsers {
 // unlockedIn is the browsers u can try m in: a new one unless m is locked for
 // them, and a known one while u has any, since each has its own tries.
 func (s *Service) unlockedIn(ctx context.Context, tx Tx, u *access.User, m access.Method) (browsers, error) {
-	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m})
+	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: s.failureName(u.ID, u.Username), Method: m})
 	if err != nil {
 		return 0, err
 	}
