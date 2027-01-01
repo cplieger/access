@@ -756,6 +756,19 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
 	}
+	page, err := w.accounts.SecurityLog(t.Context(), w.principal(t, "admin"), account.LogFilter{OldestFirst: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for i := range page.Entries {
+		if e := &page.Entries[i]; e.Event.Kind == "signin.address_changed" {
+			lines = append(lines, e.Event.Actor.OutOfBand+": "+e.Detail)
+		}
+	}
+	if want := []string{"server: address, aliases", "server: address, aliases", "server: address, aliases"}; !slices.Equal(lines, want) {
+		t.Errorf("the security log has %q, want %q", lines, want)
+	}
 	w.stuck = errors.New("the ports are busy")
 	_, err = w.set.SetAddress(t.Context(), w.accounts, home)
 	if e, ok := errors.AsType[interface {

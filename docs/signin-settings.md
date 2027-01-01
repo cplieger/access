@@ -72,7 +72,7 @@ Register `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` 
 
 ### What the log says
 
-Each save that changes something writes a line into the [security log](security-log.md), in the same step: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed` or `signin.mail_changed`, with the names of the fields and never their values. `signin.mail_tested` comes before a test mail goes out, with the server, its port and the encryption. Each names who did it, and the API key if it was one. A row of your own in `Rows` does the same in its `Saved`, with `Service.AppendLog`.
+Each save that changes something writes a line into the [security log](security-log.md), in the same step: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed` or `signin.mail_changed`, with the names of the fields and never their values. `signin.mail_tested` comes before a test mail goes out, with the server, its port and the encryption. Each names who did it, and the API key if it was one. The command `set-address` writes `signin.address_changed` too, as done by `server`. A row of your own in `Rows` does the same in its `Saved`, with `Service.AppendLog`.
 
 The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/dev/storewire).
 
