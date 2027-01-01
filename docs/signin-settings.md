@@ -46,10 +46,10 @@ adapter, err := set.Adapter(accounts, own) // for the Adapters of your table; ow
 
 - **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
-- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
+- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. For these take the section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`: `reach.Definition()` in `Sections`, `reach.Row()` in `Rows` and `reach.Apply` as `Landed`. In this file it still counts on the day when the file with your other settings is damaged. The sign-in has to know the same proxies: give `access.Config.ClientAddr` a function that asks the ports for them, `ports.TrustedProxies().Live()`, or everybody behind the proxy counts as one visitor, and ten wrong passwords of one hold up all others ([Authenticator configuration](configuration.md#authenticator-configuration) has the function). An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered, and after `SetAddress` too. Without it they take effect a moment later, by the store's `OnSaved`.
 - **`Adapter`** answers for your app's own settings too. Give it your `settingsapi.Set` in place of calling `settingsapi.Adapter` yourself: a table takes one adapter of that package.
-- **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
+- **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`. Put `signin.import` and `signin.import.check` into `Skip`, since a file changes nothing of these settings.
 
 A file that you close and open again needs `stop` in between and `Open` afterwards.
 
@@ -85,11 +85,14 @@ An address is saved only from the page it names. The browser of an owner has jus
 
 | Code at the field | When | What helps |
 | --- | --- | --- |
+| `pattern` | The text is no address: a slash or a path stands behind it, or `https://` is missing | `https://notes.example.org`, with nothing behind it |
 | `address_opened_elsewhere` | The page was opened by another name | Open the app by the new one and save there |
 | `address_hidden_by_proxy` | The browser has the name, and the app was called by another | The proxy has to pass on the `Host` header, with its port. nginx does not do that by itself |
 | `address_needs_number` | The address is taken away on a page that was opened by a name | Open the app by its number at home |
 | `address_old_name_missing` | The old address is not among the other names | Keep it there, and remove it with a later save |
 | `address_shuts_this_page` | The app would no longer answer to the name this page was opened by | Keep that name, or remove it from another one |
+
+Whoever opens the app by another of its names is offered "Make it the app's address" by the page of `@cplieger/ui`. That fills in the form and saves nothing yet.
 
 A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in. The `count` of each says how many.
 
