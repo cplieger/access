@@ -85,7 +85,7 @@ func main() {
 	)))
 
 	code := must(svc.IssueSetupToken(ctx, account.OutOfBand("first start"), 0))
-	fmt.Println("Setup token:", code.Reveal()) // an app of yours prints it by a command on the server
+	fmt.Println("Setup token:", code.Reveal()) // here alone: your app prints it by a command on the server
 	log.Fatal(http.ListenAndServeTLS("localhost:8443", "cert.pem", "key.pem", mux))
 }
 
@@ -131,11 +131,9 @@ The last answer is `{"user":"alice@example.com"}`. Without the cookie it is `aut
 
 What most apps add next:
 
-- Accounts that stay: [access/accessdb](accessdb/README.md) keeps them in an SQLite file. In the example they end with the app.
+- Accounts that stay, API keys, authenticator apps and commands on the server: [A whole small app](docs/first-app.md) has them in one program to copy. In the example above the people end with the app, so each start is a first one.
 - Pages: the [browser client](web/README.md) has a call for each route, and for passkeys.
-- Commands on the server: one prints the setup token, and others help on the day nobody can sign in. You add them to your app in a few lines ([Commands on the server](docs/server-commands.md)).
 - Passkeys, single sign-on and a required second factor: set them in the `account.Rules` you return ([Account service](docs/configuration.md#account-service)).
-- Authenticator apps: set `account.Config.TOTP` with your app's key file ([Second factors](docs/totp.md)).
 - A reverse proxy in front: set `access.Config.ClientAddr`, so that access knows who asks and whether they came by HTTPS ([Authenticator configuration](docs/configuration.md#authenticator-configuration)).
 
 ## API
@@ -182,6 +180,7 @@ Nobody from outside has audited the cryptography. [The security model](docs/secu
 
 To build with it:
 
+- [A whole small app](docs/first-app.md)
 - [Configuration](docs/configuration.md)
 - [Guarding your own routes](docs/gate.md)
 - [Guarding an httpwire table](docs/accesswire.md)
