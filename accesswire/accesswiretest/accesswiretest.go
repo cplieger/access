@@ -291,10 +291,9 @@ func service(t testing.TB, store accesstest.DirectStore, authn *access.Authentic
 		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
-	failureKey := sha256.Sum256([]byte("accesswiretest failure key"))
 	svc, err := account.New(t.Context(), account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil }, Logger: logger, Rights: rights, FailureKey: failureKey[:],
+		Rules: func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil }, Logger: logger, Rights: rights,
 	})
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)

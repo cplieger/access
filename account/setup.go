@@ -412,7 +412,7 @@ func (s *Service) clearRestored(ctx context.Context, tx Tx, was *access.User) er
 	if err := tx.DeleteTemporaryPassword(ctx, was.ID); err != nil {
 		return err
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), was.ID, was.Username), []access.Method{access.MethodPassword})
+	return tx.DeleteAuthFailures(ctx, s.failureName(was.ID, was.Username), []access.Method{access.MethodPassword})
 }
 
 // holdsUsers reports whether tx holds a user, which in an app to set up is one

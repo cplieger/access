@@ -163,7 +163,7 @@ func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.U
 	if _, known, err := s.knownIn(ctx, tx, c, u.ID); err != nil || known {
 		return err
 	}
-	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m})
+	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: s.failureName(u.ID, u.Username), Method: m})
 	switch {
 	case err != nil:
 		return err
