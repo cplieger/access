@@ -2,7 +2,9 @@ package account_test
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -158,10 +160,9 @@ func TestFailureNames(t *testing.T) {
 		alice := passwordUser(t, p.mem, nil, "alice@home", "")
 		p.failN(t, localClient, "alice@home", 1)
 		p.failN(t, localClient, "ghost", 1)
-		ghost := account.FailureName(p.svc, "ghost")
-		if len(ghost) != 2*sha256.Size || strings.Contains(ghost, "ghost") {
-			t.Errorf("a name nobody has is stored as %q, want a hash", ghost)
-		}
+		mac := hmac.New(sha256.New, []byte(account.StrangersKey(p.svc)))
+		mac.Write([]byte("ghost"))
+		ghost := hex.EncodeToString(mac.Sum(nil))
 		for _, name := range []string{strconv.FormatInt(alice.ID, 10), ghost} {
 			if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: name, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
 				t.Errorf("record under %s = %+v, %t, %v; want count 1", name, rec, found, err)
@@ -178,6 +179,8 @@ func TestFailureNames(t *testing.T) {
 		p := newPW(t, pwOptions{})
 		mustOwner(t, p.mem, "root@home")
 		passwordUser(t, p.mem, nil, "alice@home", "")
+		bob := passwordUser(t, p.mem, nil, "bob@home", "")
+		lockPassword(t, p.mem, p.svc, bob)
 		p.failN(t, localClient, "alice@home", 3)
 		p.failN(t, localClient, "ghost", 3)
 		ghost := account.FailureName(p.svc, "ghost")
@@ -188,6 +191,9 @@ func TestFailureNames(t *testing.T) {
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
 		if rec, found := record(t, p.mem, other, "alice@home"); !found || rec.Count != 3 {
 			t.Errorf("alice's record after a restart = %+v, %t; want her three tries", rec, found)
+		}
+		if rec, found := record(t, p.mem, other, "bob@home"); !found || !rec.Locked {
+			t.Errorf("bob's record after a restart = %+v, %t; want his password locked", rec, found)
 		}
 		if _, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: ghost, Method: access.MethodPassword}); err != nil || found {
 			t.Errorf("the record of a name nobody has after a restart: found %t, %v; want it gone", found, err)

@@ -253,9 +253,9 @@ type SessionPolicyStore interface {
 // FailureRef names one failure record. The tries of a known browser are not in
 // it ([access.Browser.Failures]).
 type FailureRef struct {
-	// Name is the ID of the user the attempts were on. Where no user has the typed
-	// username it is a hash of it under a key of this run, since such a name can be a
-	// password in the wrong field. No name is stored in the clear.
+	// Name is the ID of the user the attempts were on, in decimal digits. Where no user has
+	// the typed username it is a hash of it under a key of this run, 64 hex digits, since
+	// such a name can be a password in the wrong field. No name is stored in the clear.
 	Name   string
 	Method access.Method
 }

@@ -10,7 +10,9 @@ An app on `httpserver` that maps the answer of `ResolveClient` to an `access.Cli
 
 ## Failed sign-ins are counted without a key of your app
 
-**Take `FailureKey` out of `account.Config`,** and the place where your app kept it. A count is stored under the number of the account, which needs no key. For a name that nobody has access makes a key itself at each start, and those counts never outlived one. So no count and no lock goes when your app's key changes or is lost.
+**Take `FailureKey` out of `account.Config`,** and the place where your app kept it. A count is stored under the number of the account, which needs no key. For a name that nobody has access makes a key itself at each start, and those counts never outlived one. From now on no count and no lock goes when your app's key changes or is lost.
+
+The first start with this version begins every count at zero and ends every lock, with no entry in the security log. Somebody whose password or authenticator app was locked can use it again. A store of your own keeps `FailureRef.Name` as text: the number of an account in decimal digits, or 64 hexadecimal digits for a name nobody has.
 
 ## One type for a secret and one key for all of them
 
