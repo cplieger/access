@@ -104,13 +104,15 @@ func TestKeyMay(t *testing.T) {
 }
 
 // TestTheirRows serves the two Accesses that take certain people and the API keys they
-// ticked it on: an owner's row and one of whoever manages users.
+// ticked it on, an owner's row and one of whoever manages users, and a row that everybody
+// may use and that moves a stored password.
 func TestTheirRows(t *testing.T) {
 	f := newFixture(t, setup{edit: func(c *account.Config) {
 		c.Rights = append(slices.Clone(fixtureRights), account.Right{Name: access.RightUsers}, account.Right{Name: access.RightSignIn}, account.Right{Name: access.RightBackups})
 	}})
 	f.addKey(t, "key sign-in", access.RightSignIn)
 	f.addKey(t, "key backups", access.RightBackups)
+	f.addKey(t, "key reads and signs in", rightRead, access.RightSignIn)
 	carol := &access.User{Username: "carol", Rights: []string{rightRead, access.RightUsers}, Enabled: true}
 	if err := f.store.CreateUser(t.Context(), carol); err != nil {
 		t.Fatal(err)
@@ -124,20 +126,40 @@ func TestTheirRows(t *testing.T) {
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{
 		{Name: "reach.get", Method: http.MethodGet, Path: "/reach", Summary: "Read the reach", Description: "Reads the reach.", Access: accesswire.SignInAccess()},
 		{Name: "copies.get", Method: http.MethodGet, Path: "/copies", Summary: "Read the copies", Description: "Reads the copies.", Access: accesswire.BackupsAccess()},
+		{
+			Name: "password.move", Method: http.MethodPost, Path: "/password/move", Summary: "Move a password", Description: "Sends a stored password to a new address.",
+			Access: httpwire.Access{Class: httpwire.Scoped, Schemes: accesswire.SignInAccess().Schemes, Scope: rightRead}, PersonActions: []string{"secret_retarget"},
+		},
 	}}
 	table.Areas = areas(table.Endpoints)
 	rate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("reach.get", f.handler("reach.get")), httpwire.Bind("copies.get", f.handler("copies.get"))},
+	move := func(ctx context.Context, _ call) (httpwire.None, error) {
+		return httpwire.None{}, httpwire.RequirePersonOrKey(ctx, "secret_retarget")
+	}
+	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("reach.get", f.handler("reach.get")), httpwire.Bind("copies.get", f.handler("copies.get")), httpwire.Bind("password.move", move)},
 		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(rate),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.api = api
 	missing := access.CodeRightRequired
+	for cred, want := range map[string]errcode.Code{
+		"admin": "", "admin stale": ra, "user": missing, "manager": missing,
+		"key all": access.CodePersonRequired, "key reads and signs in": "", "key sign-in": missing,
+	} {
+		rec := f.postPerson(t, api, "/password/move", cred)
+		var got struct {
+			Code errcode.Code `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if got.Code != want || (want == "") != (rec.Code < 300) {
+			t.Errorf("%s moves a password = %d %q, want %q", cred, rec.Code, got.Code, want)
+		}
+	}
+	f.api = api
 	for cred, want := range map[string][2]errcode.Code{
 		"admin": {}, "admin stale": {ra, ra}, "admin stepped": {ra, ra}, "user": {missing, missing}, "manager": {missing, ""},
 		"key sign-in": {"", missing}, "key backups": {missing, ""}, "key all": {missing, missing}, "manager's key": {missing, ""},

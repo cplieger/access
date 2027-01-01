@@ -178,6 +178,11 @@ func New(cfg Config) (*Set, error) { //nolint:gocritic // a configuration is giv
 // accounts, beside accessdb.Part: one save writes both.
 func (s *Set) Part() sqlitestore.Part { return s.all.Part() }
 
+// Settings is the set itself, for a command that shows what a file holds after a restore
+// (backup.Config.Settings). It is for reading: a save through it asks nobody, and can lock
+// every owner out.
+func (s *Set) Settings() *settings.Settings { return s.all }
+
 // Open reads the settings from db and follows them until stop, which a file that
 // is closed and opened again needs in between.
 func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err error) {
