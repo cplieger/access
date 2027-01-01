@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -302,22 +301,12 @@ func issued(u *access.User, iss *account.IssuedTemporaryPassword, req *request) 
 	return b.String()
 }
 
-// managing are the rights a key made on the server never has: it is there for
-// work, and people and keys are managed by people.
-var managing = []string{access.RightUsers, access.RightAPIKeys}
-
-var (
-	errNoOwner  = errors.New("accessadmin: the user is no owner")
-	errManaging = errors.New("accessadmin: a right to manage people or keys")
-)
+var errNoOwner = errors.New("accessadmin: the user is no owner")
 
 func makeKey(ctx context.Context, s *account.Service, u *access.User, req *request) (done, error) {
 	d := done{user: u}
-	switch {
-	case !u.Owner || !u.Enabled:
+	if !u.Owner || !u.Enabled {
 		return d, errNoOwner
-	case slices.ContainsFunc(req.Rights, func(r string) bool { return slices.Contains(managing, r) }):
-		return d, errManaging
 	}
 	made, err := s.CreateAPIKey(ctx, account.OutOfBand(channel), u.ID, account.NewKey{Label: req.Label, Rights: req.Rights})
 	d.secret, d.key = made.Plaintext, made.Key.ID
@@ -330,9 +319,7 @@ func (h *handler) keyRights() string {
 	var names []string
 	if s := h.cfg.Accounts(); s != nil {
 		for _, r := range s.Rights() {
-			if !slices.Contains(managing, r.Name) {
-				names = append(names, r.Name)
-			}
+			names = append(names, r.Name)
 		}
 	}
 	return strings.Join(names, ", ")

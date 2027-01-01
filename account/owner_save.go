@@ -8,18 +8,25 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 )
 
-// RequireOwnerIn asks again, inside the app's own write tx, what a row with
-// access.RightOwner asked before it: that p's session still stands, that its
-// full sign-in is within Rules.RecentAuth, and that its user is an owner. A save
-// that waited for the store then changes nothing for somebody who was signed out
-// or is an owner no more. Its refusals are a page's to act on:
+// RequireRightIn asks again, inside the app's own write tx, what a row with right
+// asked before it, such as access.RightSignIn. A save that waited for the store then
+// changes nothing for somebody who was signed out, or for a key that was revoked.
+//
+// Of a session it asks that it still stands, that its full sign-in is within
+// Rules.RecentAuth, and that its user has right. Its refusals are a page's to act on:
 // access.ErrRecentAuthRequired with the reason full_sign_in while the session is
-// gone or its sign-in too old, and a *RightError for access.RightOwner. Any
-// principal but a session is ErrSessionRequired.
-func (s *Service) RequireOwnerIn(ctx context.Context, tx Tx, p access.Principal) error {
+// gone or its sign-in too old, and a *RightError. An API key needs right on itself
+// and on its user, and is asked for no sign-in: one that is gone, paused or without it
+// is a *RightError too, and so is one whose secret has been replaced. That counts at once
+// for a right that stands on keys alone, and for any other when the overlap ends. Any
+// other principal is ErrSessionRequired.
+func (s *Service) RequireRightIn(ctx context.Context, tx Tx, p access.Principal, right string) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
+	}
+	if p.IsAPIKey() {
+		return s.keyHasRightIn(ctx, tx, p, right)
 	}
 	if _, sessErr := requireSession(p); sessErr != nil {
 		return sessErr
@@ -32,10 +39,30 @@ func (s *Service) RequireOwnerIn(ctx context.Context, tx Tx, p access.Principal)
 	if err != nil {
 		return err
 	}
-	if u, ok := a.user(); !ok || !isOwner(u) {
-		return &RightError{Right: access.RightOwner}
+	if !a.may(right) {
+		return &RightError{Right: right}
 	}
 	return nil
+}
+
+func (s *Service) keyHasRightIn(ctx context.Context, tx Tx, p access.Principal, right string) error {
+	if p.User == nil || right == access.RightOwner {
+		return &RightError{Right: right}
+	}
+	_, key, err := s.keyAuthority(ctx, tx, OpCreateOwnKey, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, right)
+	_, refused := errors.AsType[*PolicyError](answer(err))
+	if refused || err == nil && !s.secretStands(key, p.KeyHash(), right) {
+		return &RightError{Right: right}
+	}
+	return answer(err)
+}
+
+// secretStands reports whether the secret of sent still opens key for right.
+func (s *Service) secretStands(key *access.Key, sent access.Hash, right string) bool {
+	if sent.Equal(key.KeyHash) {
+		return true
+	}
+	return s.forPeople(right) && key.PreviousSecretUsable(s.now()) && sent.Equal(key.PreviousHash)
 }
 
 // RulesImpact is what a save of rules takes from people.

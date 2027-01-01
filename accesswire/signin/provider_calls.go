@@ -3,10 +3,12 @@ package signin
 import (
 	"context"
 	"errors"
+	"net/url"
 	"reflect"
 	"slices"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
@@ -126,14 +128,17 @@ func (c calls) rightsFit(f *settingsapi.Findings, v *Provider) {
 	for i, g := range v.GroupRights {
 		unknown(entry("group_rights", i)+".rights", "group_rights", g.Rights)
 	}
-	if v.NewAccounts && len(v.Rights) == 0 && len(c.accounts.Rights()) > 0 {
+	if v.NewAccounts && len(v.Rights) == 0 && slices.ContainsFunc(c.accounts.Rights(), forPeople) {
 		f.Refuse("rights", errcode.FieldRequired, "rights", "new_accounts", "enabled")
 	}
 }
 
 func (c calls) has(name RightName) bool {
-	return slices.ContainsFunc(c.accounts.Rights(), func(r account.Right) bool { return r.Name == string(name) })
+	return slices.ContainsFunc(c.accounts.Rights(), func(r account.Right) bool { return r.Name == string(name) && forPeople(r) })
 }
+
+// forPeople reports whether somebody from a login service can be given r.
+func forPeople(r account.Right) bool { return !r.KeysOnly }
 
 // counting is v without the rights that an update of the app took away. They give
 // nobody anything, and a save of the address or the factors is not refused for them.
@@ -157,6 +162,7 @@ func (c calls) providerRow() settingsapi.Row {
 	if one := c.set.login.one; one != nil {
 		return &settingsapi.Section[OwnProvider, ProviderSecrets]{
 			Section: one, Title: title, Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded}, Warns: []errcode.Code{CodeProviderLockedOut}, Owners: owners,
+			Saved: noted[OwnProvider](c, "provider_changed"),
 			Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *OwnProvider, now OwnProvider) error {
 				next := now.whole()
 				return c.provider(ctx, q, f, &next)
@@ -166,6 +172,7 @@ func (c calls) providerRow() settingsapi.Row {
 	return &settingsapi.Section[Provider, ProviderSecrets]{
 		Section: c.set.login.many, Title: title, Owners: owners,
 		Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded, CodeProviderUsersForAll}, Warns: []errcode.Code{CodeProviderLockedOut, CodeProviderEverybody},
+		Saved: noted[Provider](c, "provider_changed"),
 		Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *Provider, now Provider) error {
 			return c.provider(ctx, q, f, &now)
 		},
@@ -284,19 +291,10 @@ func (c calls) providerTestRow(a *httpwire.Adapter, save httpwire.Access) {
 }
 
 func testProvider[T any](ctx context.Context, c calls, section *settings.Section[T], body T, v Provider, typed ProviderSecrets) (ProviderTested, error) {
+	ctx, cancel := context.WithTimeout(ctx, testTime)
+	defer cancel()
 	l := c.set.login
 	db, err := c.set.file()
-	if err != nil {
-		return ProviderTested{}, err
-	}
-	var w *wantedProvider
-	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
-		w, err = wantedToTest(ctx, tx, c, section, body, &v, typed)
-		return err
-	})
-	if bad, is := errors.AsType[errcode.FieldErrors](err); is {
-		return ProviderTested{}, inValue(bad)
-	}
 	if err != nil {
 		return ProviderTested{}, err
 	}
@@ -305,8 +303,21 @@ func testProvider[T any](ctx context.Context, c calls, section *settings.Section
 		return ProviderTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: wait}
 	}
 	defer leave()
-	ctx, cancel := context.WithTimeout(ctx, testTime)
-	defer cancel()
+	var w *wantedProvider
+	// Who asks, the secret, and the line that says where it goes are one step of the store.
+	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		if w, err = wantedToTest(ctx, tx, c, section, body, &v, typed); err != nil || w.cannot != "" {
+			return err
+		}
+		return c.log(ctx, tx, "provider_tested", issuerAt(w.key.issuer))
+	})
+	if bad, is := errors.AsType[errcode.FieldErrors](err); is {
+		return ProviderTested{}, inValue(bad)
+	}
+	if err != nil {
+		return ProviderTested{}, err
+	}
+	l.tests.count(time.Now())
 	out := l.try(ctx, w, string(v.GroupsClaim))
 	c.set.log().InfoContext(ctx, "access.oidc.provider_tested", "issuer", w.key.issuer, "outcome", string(out.Outcome))
 	if out.Outcome == ProviderWorks || out.Outcome == ProviderUnclear {
@@ -315,10 +326,20 @@ func testProvider[T any](ctx context.Context, c calls, section *settings.Section
 	return out, nil
 }
 
-// wantedToTest is the login service on the page, for an owner alone.
+// issuerAt is a login service in the security log: its path can hold what is nobody's to
+// read, and the log takes 256 bytes.
+func issuerAt(issuer string) string {
+	u, err := url.Parse(issuer)
+	if err != nil || len(u.Scheme)+len("://")+len(u.Host) > 256 {
+		return "an address that cannot stand here"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// wantedToTest is the login service on the page, for whoever may save it.
 func wantedToTest[T any](ctx context.Context, tx *sqlitestore.Tx, c calls, section *settings.Section[T], body T, v *Provider, typed ProviderSecrets) (*wantedProvider, error) {
 	p, _ := accesswire.Principal(ctx)
-	if err := c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p); err != nil {
+	if err := c.accounts.RequireRightIn(ctx, accessdb.In(tx), p, access.RightSignIn); err != nil {
 		return nil, err
 	}
 	address, err := c.set.Address(ctx, tx)

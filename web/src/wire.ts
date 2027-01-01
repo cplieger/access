@@ -608,12 +608,15 @@ export interface Right {
   readonly allows: string;
   /** Whoever has it can in effect do everything the app can: a form warns about it. */
   readonly warning?: boolean;
+  /** It is ticked on an API key and never on a person: leave it out of a form for people. */
+  readonly keys_only?: boolean;
 }
 export const parseRight: Validator<Right> = object({
   name: req(nonEmpty),
   label: req(str),
   allows: req(str),
   warning: opt(bool),
+  keys_only: opt(bool),
 });
 
 /**

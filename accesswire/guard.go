@@ -67,8 +67,10 @@ func New(cfg Config) (*Guard, error) {
 	for _, r := range cfg.Accounts.Rights() {
 		g.rights = append(g.rights, r.Name)
 	}
-	g.rights = append(g.rights, access.RightOwner) // a session's of an owner, in no app's list
+	// What certain people have in a session of their own, whatever the app lists.
+	g.rights = append(g.rights, access.RightOwner, access.RightSignIn, access.RightBackups)
 	slices.Sort(g.rights)
+	g.rights = slices.Compact(g.rights)
 	return g, nil
 }
 

@@ -11880,8 +11880,8 @@
     "method": "POST",
     "path": "{prefix}/sso/apply",
     "kind": "json",
-    "class": "recent_auth",
-    "right": "",
+    "class": "recent_or_key_right",
+    "right": "sign_in",
     "resend": "converging",
     "doc": "Applies a single sign-on mode to the app.",
     "params": [],
@@ -11925,6 +11925,13 @@
         "open": false
       },
       {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
         "code": "auth_https_required",
         "reasons": [
           ""
@@ -11934,6 +11941,8 @@
       {
         "code": "auth_forbidden",
         "reasons": [
+          "key_not_current",
+          "key_retiring",
           "not_owner",
           "owner_needs_break_glass",
           "registration_enabled",
@@ -12013,7 +12022,7 @@
     "response_headers": [],
     "status": 204,
     "array": false,
-    "person_only": true,
+    "person_only": false,
     "plain_http": false,
     "full_sign_in": true,
     "trusts_device": false,

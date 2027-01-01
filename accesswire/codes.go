@@ -16,13 +16,14 @@ import (
 // its 405, which httpwire answers for its rows, then auth_key_required
 // on a row taking no session, auth_forbidden on a row taking both kinds, for
 // a principal that is neither, and auth_recent_auth_required on a RecentAuth
-// row that takes a session.
+// row that takes a session. An Access without Schemes, by which httpwire asks for a
+// row's PersonActions, has auth_right_required too.
 //
 // A [SetupAccess] row has accounts_unavailable and CodeSetupRefused, and Codes
 // panics where a row takes the setup code beside anything else.
 //
 // It panics on a Scope that account.Config.Rights does not list, but for
-// access.RightOwner on a Session row: httpwire.New asks for each row's codes, so
+// access.RightOwner on a Session row, access.RightSignIn and access.RightBackups: httpwire.New asks for each row's codes, so
 // a misspelt right stops the start and never refuses a caller later.
 func (g *Guard) Codes(a httpwire.Access) []errcode.Code {
 	switch {
@@ -56,6 +57,9 @@ func codes(a httpwire.Access) []errcode.Code {
 	}
 	if a.RecentAuth != 0 && row.Sessions {
 		can = append(can, access.CodeRecentAuthRequired)
+	}
+	if a.RecentAuth != 0 && len(a.Schemes) == 0 { // asked for a row's PersonActions, as Person answers them
+		can = append(can, access.CodeRightRequired)
 	}
 	var out []errcode.Code
 	for _, c := range access.Codes() {
