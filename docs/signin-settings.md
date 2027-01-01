@@ -161,7 +161,7 @@ accessadmin.Config{
 
 ## Backups
 
-All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
+All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. The command `store restore` shows them with your own if `backup.Config.Settings` names `set.Settings()` for the file they lie in. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
 
 ## When the settings cannot be read
 

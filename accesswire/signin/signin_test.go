@@ -771,6 +771,9 @@ func TestBesideTheAppsOwnSettings(t *testing.T) {
 	if _, err := w.table(adapter); err != nil {
 		t.Fatalf("one table with both = %v", err)
 	}
+	if all := w.set.Settings(); all == own.Settings || all.Part().Name != w.set.Part().Name {
+		t.Error("Settings is not the set whose tables Part names")
+	}
 	names := map[string]bool{}
 	for i := range adapter.Endpoints {
 		names[adapter.Endpoints[i].Name] = true
