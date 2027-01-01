@@ -1113,6 +1113,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// peoplesRights is app without what stands on API keys alone. A form sends back the
+// rights that a UserView has, and nobody is given those.
+func peoplesRights(app []account.Right) []account.Right {
+	return slices.DeleteFunc(slices.Clone(app), func(r account.Right) bool { return r.KeysOnly })
+}
+
 // personRights is u's rights on the wire, in the order of the app's list.
 func personRights(app []account.Right, u *access.User) []RightView {
 	out := []RightView{}
@@ -1157,7 +1163,7 @@ func userView(app []account.Right, u *access.User) UserView {
 		ID:               Number(u.ID),
 		Username:         u.Username,
 		DisplayName:      u.DisplayName,
-		Rights:           personRights(app, u),
+		Rights:           personRights(peoplesRights(app), u),
 		Enabled:          u.Enabled,
 		OIDCLinked:       !u.OIDC.IsZero(),
 		OIDCName:         u.OIDCName,

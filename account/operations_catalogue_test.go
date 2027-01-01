@@ -31,7 +31,7 @@ var notOperations = map[string]string{
 	"RelyingParty":            "answers the passkey relying party from the Rules and wiring alone; reads no store and asks no Policy (TestRelyingPartyRead)",
 	"CheckSecondFactorReady":  "a read of the principal's own factors through the caller's Tx, asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":           "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
-	"RequireOwnerIn":          "asks again who saves, through the caller's Tx inside the app's own transaction, asking no Policy (TestRequireOwnerIn)",
+	"RequireRightIn":          "asks again who saves, through the caller's Tx inside the app's own transaction, asking no Policy (TestRequireRightIn)",
 	"RulesImpact":             "counts through the caller's Tx what a save of rules takes, asking no Policy (TestRulesImpact)",
 	"BreakGlass":              "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"AdmitSetup":              "verifies the setup token in a View while nobody has set the app up, spending nothing, taking no Actor and asking no Policy (TestAdmitSetup)",

@@ -256,7 +256,7 @@ func fixtures() []fixture {
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
-		{name: "Right", value: account.Right{Name: "commands", Label: "Run commands", Allows: "Run commands on this computer.", Warning: true}},
+		{name: "Right", value: account.Right{Name: "sign_in", Label: "Set up the sign-in", Allows: "Change how people sign in.", Warning: true, KeysOnly: true}},
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{

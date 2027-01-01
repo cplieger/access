@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
@@ -201,9 +204,8 @@ type mailer struct {
 	given   atomic.Bool // the app has asked for the Sender
 	sender  *mailsend.Sender
 	section *settings.Section[Mail]
-	tests   []time.Time // of the last hour
+	tests   []time.Time // of the last hour, for whoever holds busy
 	busy    sync.Mutex  // one test at a time
-	mu      sync.Mutex
 }
 
 // Mailer is account.Config.Mailer; nil for an app that names no [Config.Pages].
@@ -345,15 +347,45 @@ func (c calls) testRow(a *httpwire.Adapter, save httpwire.Access) {
 }
 
 func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
+	ctx, cancel := context.WithTimeout(ctx, testTime)
+	defer cancel()
+	if !mailsend.Sendable(string(in.To)) {
+		return MailTested{}, invalid(errcode.Field{Path: "to", Code: errcode.FieldPattern})
+	}
 	m := c.set.mail
-	db, err := c.set.file()
+	if !m.busy.TryLock() {
+		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: testTime}
+	}
+	defer m.busy.Unlock()
+	if wait := m.full(time.Now()); wait > 0 {
+		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: wait}
+	}
+	server, err := c.approved(ctx, in)
+	if bad, is := errors.AsType[errcode.FieldErrors](err); is {
+		return MailTested{}, inValue(bad)
+	}
 	if err != nil {
 		return MailTested{}, err
 	}
-	var server mailsend.Server
-	err = db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+	m.tests = append(m.tests, time.Now())
+	out := tested(mailsend.Try(ctx, &server, c.set.cfg.Title, string(in.To)))
+	c.set.log().InfoContext(ctx, "access.mail.tested", "host", server.Host, "port", server.Port, "outcome", out.Outcome, "reply", out.Reply)
+	if out.Outcome == mailSent {
+		m.sender.Passed(&server)
+	}
+	return out, nil
+}
+
+// approved is the server of in with its password, once the security log says where that
+// goes: who asks, the password and the line are one step of the store.
+func (c calls) approved(ctx context.Context, in *MailTest) (server mailsend.Server, err error) {
+	db, err := c.set.file()
+	if err != nil {
+		return server, err
+	}
+	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 		p, _ := accesswire.Principal(ctx)
-		if ownErr := c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p); ownErr != nil {
+		if ownErr := c.accounts.RequireRightIn(ctx, accessdb.In(tx), p, access.RightSignIn); ownErr != nil {
 			return ownErr
 		}
 		address, readErr := c.set.Address(ctx, tx)
@@ -363,40 +395,26 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 		v := in.Value
 		v.Enabled = true // what a test needs is what mail needs
 		change := map[string]settings.SecretChange{secretPassword: settings.Replace(in.Secrets.Password.Secret.Secret)}
-		_, secrets, tryErr := m.section.Try(ctx, tx, settings.Input[Mail]{Value: v, Secrets: change})
+		_, secrets, tryErr := c.set.mail.section.Try(ctx, tx, settings.Input[Mail]{Value: v, Secrets: change})
 		if tryErr != nil {
 			return tryErr
 		}
 		server = v.server(secrets[secretPassword], address.Address)
-		return nil
+		if server.Username != "" && server.Password.IsZero() {
+			return invalid(errcode.Field{Path: "secrets." + secretPassword, Code: errcode.FieldRequired})
+		}
+		return c.log(ctx, tx, "mail_tested", serverAt(&v))
 	})
-	if bad, is := errors.AsType[errcode.FieldErrors](err); is {
-		return MailTested{}, inValue(bad)
+	return server, err
+}
+
+// serverAt is a mail server in the security log, which takes 256 bytes.
+func serverAt(v *Mail) string {
+	at := net.JoinHostPort(string(v.Host), strconv.Itoa(int(v.Port))) + " (" + string(v.Encryption) + ")"
+	if len(at) > 256 {
+		return "a name too long to stand here"
 	}
-	if err != nil {
-		return MailTested{}, err
-	}
-	if !mailsend.Sendable(string(in.To)) {
-		return MailTested{}, invalid(errcode.Field{Path: "to", Code: errcode.FieldPattern})
-	}
-	if server.Username != "" && server.Password.IsZero() {
-		return MailTested{}, invalid(errcode.Field{Path: "secrets." + secretPassword, Code: errcode.FieldRequired})
-	}
-	if !m.busy.TryLock() {
-		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: testTime}
-	}
-	defer m.busy.Unlock()
-	if wait := m.next(time.Now()); wait > 0 {
-		return MailTested{}, &httpwire.Error{Code: httpwire.CodeRateLimited, RetryAfter: wait}
-	}
-	ctx, cancel := context.WithTimeout(ctx, testTime)
-	defer cancel()
-	out := tested(mailsend.Try(ctx, &server, c.set.cfg.Title, string(in.To)))
-	c.set.log().InfoContext(ctx, "access.mail.tested", "host", server.Host, "port", server.Port, "outcome", out.Outcome, "reply", out.Reply)
-	if out.Outcome == mailSent {
-		m.sender.Passed(&server)
-	}
-	return out, nil
+	return at
 }
 
 func tested(err error) MailTested {
@@ -410,15 +428,12 @@ func tested(err error) MailTested {
 	return out
 }
 
-// next counts a test at now, or answers how long there is none.
-func (m *mailer) next(now time.Time) time.Duration {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// full answers how long there is no test at now, and 0 when there is one.
+func (m *mailer) full(now time.Time) time.Duration {
 	m.tests = slices.DeleteFunc(m.tests, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
 	if len(m.tests) >= testsAnHour {
 		return m.tests[0].Add(time.Hour).Sub(now)
 	}
-	m.tests = append(m.tests, now)
 	return 0
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/go/core/urlform"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -79,31 +80,32 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 
 // Adapter answers the calls, for the Adapters of the app's table: signin.address,
 // signin.factors, signin.stay and, with [Config.Pages], signin.mail, each to read, to
-// save and to check a save before it, and signin.mail.test. An owner saves, in a session of their own, after a recent full
-// sign-in. others are the app's own sets of settings: a table takes one adapter of
+// save and to check a save before it, and signin.mail.test. An owner saves, in a session of
+// their own after a recent full sign-in, or by an API key they ticked access.RightSignIn
+// on ([accesswire.SignInAccess]). others are the app's own sets of settings: a table takes one adapter of
 // [settingsapi] alone, so this one answers for them too.
 func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
-	save := httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn}
+	save := accesswire.SignInAccess()
 	rows := []settingsapi.Row{
 		&settingsapi.Section[Address, settingsapi.NoSecrets]{
-			Section: s.address, Title: "Address", Rule: c.address,
+			Section: s.address, Title: "Address", Rule: c.address, Saved: noted[Address](c, "address_changed"),
 			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
 			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeMailNoAddress}, Owners: []*httpwire.Owner{owner.Owner},
 		},
 		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
-			Section: s.factors, Title: "How people sign in", Rule: c.factors,
+			Section: s.factors, Title: "How people sign in", Rule: c.factors, Saved: noted[Factors](c, "factors_changed"),
 			Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
 		},
-		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
+		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in", Saved: noted[Stay](c, "stay_changed")},
 	}
 	if s.mail != nil {
 		if !s.mail.given.Load() { // an owner who switches mail on would shut everybody out
 			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
 		}
 		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
-			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword}, Warns: []errcode.Code{CodeMailNoAddress},
+			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Saved: noted[Mail](c, "mail_changed"), Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword}, Warns: []errcode.Code{CodeMailNoAddress},
 		})
 	}
 	a, err := settingsapi.Adapter(append([]settingsapi.Set{{
@@ -111,13 +113,7 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
 		Save: save,
-		Who: func(ctx context.Context) string {
-			p, _ := accesswire.Principal(ctx)
-			if p.User == nil {
-				return ""
-			}
-			return p.User.Username
-		},
+		Who:  who,
 		May: func(ctx context.Context, right string) bool {
 			p, ok := accesswire.Principal(ctx)
 			return ok && p.May(right)
@@ -131,8 +127,8 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 		c.testRow(a, save)
 	}
 	for i := range a.Endpoints {
-		if e := &a.Endpoints[i]; strings.HasPrefix(e.Name, name+".") && e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
-			return nil, fmt.Errorf("signin: %s asks for the right %q; an owner alone saves on this page, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
+		if e := &a.Endpoints[i]; strings.HasPrefix(e.Name, name+".") && e.Method != http.MethodGet && e.Access.Scope != access.RightSignIn && e.Access.Scope != access.RightOwner {
+			return nil, fmt.Errorf("signin: %s asks for the right %q; this page is an owner's, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
 		}
 	}
 	specs := codeSpecs()
@@ -147,13 +143,43 @@ type calls struct {
 	accounts *account.Service
 }
 
+// who is the name in the history of the settings. A key stands there beside its person, who
+// may have several.
+func who(ctx context.Context) string {
+	p, _ := accesswire.Principal(ctx)
+	switch {
+	case p.User == nil:
+		return ""
+	case p.IsAPIKey():
+		return p.User.Username + " (API key " + p.KeyLabel + ")"
+	}
+	return p.User.Username
+}
+
+// noted writes into the security log, in the step of the save, who changed which fields. A
+// save that changes none writes nothing.
+func noted[T any](c calls, what string) func(context.Context, *sqlitestore.Tx, settings.Stored[T]) error {
+	return func(ctx context.Context, tx *sqlitestore.Tx, st settings.Stored[T]) error {
+		if len(st.Changed) == 0 {
+			return nil
+		}
+		return c.log(ctx, tx, what, strings.Join(st.Changed, ", "))
+	}
+}
+
+func (c calls) log(ctx context.Context, tx *sqlitestore.Tx, what, detail string) error {
+	p, _ := accesswire.Principal(ctx)
+	_, err := c.accounts.AppendLog(ctx, accessdb.In(tx), account.AppEntry{Kind: name + "." + what, Detail: detail, Actor: account.As(p)})
+	return err
+}
+
 // owner asks again, inside the save and before it changes anything, who saves.
 func (c calls) owner(ctx context.Context, tx *sqlitestore.Tx) error {
 	if err := c.set.catchUp(ctx, tx); err != nil {
 		return err
 	}
 	p, _ := accesswire.Principal(ctx)
-	return c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p)
+	return c.accounts.RequireRightIn(ctx, accessdb.In(tx), p, access.RightSignIn)
 }
 
 // address judges a save of the address by the request that brings it, and by
@@ -267,7 +293,9 @@ func (c calls) turnsOn(ctx context.Context, in account.Tx, f *settingsapi.Findin
 	return err == nil, err
 }
 
-// opened judges now by the name its page was opened by.
+// opened judges now by the name its page was opened by. A program has no page: what it
+// enters is its person's to know, as with the command on the server, but it too keeps the
+// name that it calls by and the one from before.
 func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Address) {
 	r, ok := caller.Of(ctx)
 	if !ok {
@@ -278,8 +306,10 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 	// has to go on answering to both.
 	at, _ := urlform.ParseOrigin("https://" + r.Host)
 	sent := r.Header.Get("Origin")
+	p, _ := accesswire.Principal(ctx)
 	if now.Address != old.Address {
 		switch {
+		case p.IsAPIKey():
 		case now.Address == "" && !(Address{}).admits(r):
 			f.Refuse("address", CodeAddressByName, "address")
 		case now.Address != "" && sent != string(now.Address):
