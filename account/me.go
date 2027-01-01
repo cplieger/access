@@ -115,7 +115,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		StepUp:            stepUp,
 		StepUpWithCode:    withCode,
 	}
-	name := failureName(s.failureMAC(), u.ID, u.Username)
+	name := s.failureName(u.ID, u.Username)
 	for _, method := range countedMethods {
 		rec, lockErr := failureIn(ctx, tx, FailureRef{Name: name, Method: method})
 		if lockErr != nil {

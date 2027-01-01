@@ -8,12 +8,16 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.
 
+## Failed sign-ins are counted without a key of your app
+
+**Take `FailureKey` out of `account.Config`,** and the place where your app kept it. A count is stored under the number of the account, which needs no key. For a name that nobody has access makes a key itself at each start, and those counts never outlived one. So no count and no lock goes when your app's key changes or is lost.
+
 ## One type for a secret and one key for all of them
 
 access had a type of its own for a secret and one for what seals. Both are gone, and it takes those of `github.com/cplieger/go/core`, which your app has for its own secrets already.
 
 1. **Write `masked.Secret` for `access.Secret`** and `masked.NewSecret` for `access.NewSecret`, from `github.com/cplieger/go/core/masked`. Both do the same as before. `access.Hash` stays.
-2. **Give access the sealer of your key file** ([What access seals](primitives.md#what-access-seals)): `keys.Sealer()` in `account.TOTPConfig.Sealer` and in `oidc.Config.LastingKeys`. A key file that you kept for access alone is not needed any more. `sealed.NewEphemeral()` takes the place of `access.NewEphemeralSealer()`, and `crypto/rand` that of `access.GenerateSealerKey()` for `FailureKey`.
+2. **Give access the sealer of your key file** ([What access seals](primitives.md#what-access-seals)): `keys.Sealer()` in `account.TOTPConfig.Sealer` and in `oidc.Config.LastingKeys`. A key file that you kept for access alone is not needed any more. `sealed.NewEphemeral()` takes the place of `access.NewEphemeralSealer()`.
 3. **Change the key with `sealed.RunRotateKey`** and `account.ResealHook(store)` ([Changing the key](totp.md#changing-the-key)), in place of `Service.ResealTOTP` with two keys in a ring.
 4. **Start with empty accounts,** or have everybody with an authenticator app set it up again: what was sealed before does not open.
 

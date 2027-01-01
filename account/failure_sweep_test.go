@@ -2,14 +2,12 @@ package account_test
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/core/masked"
 )
 
 func sweepFailures(t *testing.T, svc *account.Service) {
@@ -154,49 +151,49 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 
 func TestFailureNames(t *testing.T) {
 	t.Parallel()
-	t.Run("hmac_of_the_user_id_or_a_free_name", func(t *testing.T) {
+	t.Run("the_user_id_or_nothing_to_read", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
 		alice := passwordUser(t, p.mem, nil, "alice@home", "")
 		p.failN(t, localClient, "alice@home", 1)
 		p.failN(t, localClient, "ghost", 1)
-		for who, input := range map[string][]byte{
-			"alice's ID": binary.BigEndian.AppendUint64([]byte{'u'}, uint64(alice.ID)),
-			"ghost":      append([]byte{'n'}, "ghost"...),
-		} {
-			mac := hmac.New(sha256.New, testFailureKey)
-			mac.Write(input)
-			want := hex.EncodeToString(mac.Sum(nil))
-			if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: want, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
-				t.Errorf("record under hex(HMAC-SHA256(FailureKey, %s)) = %+v, %t, %v; want count 1", who, rec, found, err)
+		ghost := account.FailureName(p.svc, "ghost")
+		if len(ghost) != 2*sha256.Size || strings.Contains(ghost, "ghost") {
+			t.Errorf("a name nobody has is stored as %q, want a hash", ghost)
+		}
+		for _, name := range []string{strconv.FormatInt(alice.ID, 10), ghost} {
+			if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: name, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
+				t.Errorf("record under %s = %+v, %t, %v; want count 1", name, rec, found, err)
 			}
 		}
 		for _, c := range fs.recorded() {
-			if c.name != "UserByUsername" && strings.Contains(c.arg, "alice@home") {
+			if c.name != "UserByUsername" && (strings.Contains(c.arg, "alice@home") || strings.Contains(c.arg, "ghost")) {
 				t.Errorf("%s carried the typed name %q", c.name, c.arg)
 			}
 		}
 	})
-	t.Run("another_key_starts_at_zero", func(t *testing.T) {
+	t.Run("a_restart_keeps_a_user's_count_alone", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
+		mustOwner(t, p.mem, "root@home")
+		passwordUser(t, p.mem, nil, "alice@home", "")
 		p.failN(t, localClient, "alice@home", 3)
-		cfg := otherProcess(t, p.cfg)
-		cfg.FailureKey = []byte("another-failure-key-of-32-bytes!")
-		other, err := account.New(t.Context(), cfg)
+		p.failN(t, localClient, "ghost", 3)
+		ghost := account.FailureName(p.svc, "ghost")
+		other, err := account.New(t.Context(), otherProcess(t, p.cfg))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if rec, found := record(t, p.mem, other, "alice@home"); found {
-			t.Errorf("a Service under another key reads %+v, want no record", rec)
+		if rec, found := record(t, p.mem, other, "alice@home"); !found || rec.Count != 3 {
+			t.Errorf("alice's record after a restart = %+v, %t; want her three tries", rec, found)
 		}
-		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: masked.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("PasswordLogin: %v", err)
+		if _, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: ghost, Method: access.MethodPassword}); err != nil || found {
+			t.Errorf("the record of a name nobody has after a restart: found %t, %v; want it gone", found, err)
 		}
-		if rec, _ := record(t, p.mem, other, "alice@home"); rec.Count != 1 {
-			t.Errorf("the other key's count = %d, want 1", rec.Count)
+		if account.FailureName(other, "ghost") == ghost {
+			t.Error("the next start hashes a name nobody has the same")
 		}
 	})
 	t.Run("creation_starts_fresh", func(t *testing.T) {

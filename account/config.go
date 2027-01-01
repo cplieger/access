@@ -71,13 +71,6 @@ type Config struct {
 	// access.RightAPIKeys makes API keys of their own. Empty is an app without
 	// rights: a row asks for none, and only an owner manages users.
 	Rights []Right
-	// FailureKey is the HMAC-SHA256 key that names failure records: exactly
-	// 32 bytes, required, persisted by the app beside its device-cookie key
-	// ring. A new key orphans every record, which the next sweep prunes, so
-	// rotating it resets every count and clears every lock with no
-	// EventMethodLocked or EventMethodReenabled for them; keep it for the
-	// store's lifetime. New copies it and keeps no reference to the slice.
-	FailureKey []byte
 	// CleanupInterval is how often expired sessions, tokens, pending
 	// ceremonies, failure records of names that are not users and
 	// security-log entries past LogMaxAge are swept, and locks reported;
@@ -137,5 +130,4 @@ func (t TOTPConfig) validate() error {
 
 const (
 	defaultCleanupInterval = 5 * time.Minute
-	failureKeySize         = 32
 )
