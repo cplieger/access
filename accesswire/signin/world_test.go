@@ -402,11 +402,10 @@ func (w *world) save(t *testing.T, from opened, section string, value any) (save
 	return saved, check
 }
 
-// behind saves 14 days as who, after the guard has let it in and while another write, end,
-// has the store.
-func (w *world) behind(t *testing.T, who string, end func(context.Context, account.Tx) error) reply {
+// behind asks as who, after the guard has let it in and while another write, end, has the
+// store.
+func (w *world) behind(t *testing.T, who string, end func(context.Context, account.Tx) error, ask func() reply) reply {
 	t.Helper()
-	tag := w.tag(t, "/stay")
 	w.send(t, who, at(home), http.MethodGet, "/stay", "", nil) // or the guard notes the use of a key, and waits too
 	<-w.admitted
 	held, let, done := make(chan struct{}), make(chan struct{}), make(chan reply)
@@ -418,12 +417,19 @@ func (w *world) behind(t *testing.T, who string, end func(context.Context, accou
 		})
 	}()
 	<-held
-	go func() {
-		done <- w.send(t, who, at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
-	}()
+	go func() { done <- ask() }()
 	<-w.admitted
 	close(let)
 	return <-done
+}
+
+// fortnight is a save of 14 days as who.
+func (w *world) fortnight(t *testing.T, who string) func() reply {
+	t.Helper()
+	tag := w.tag(t, "/stay")
+	return func() reply {
+		return w.send(t, who, at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
+	}
 }
 
 func names(address string, aliases ...string) map[string]any {

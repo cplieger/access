@@ -152,7 +152,7 @@ func TestTheLogNamesTheKey(t *testing.T) {
 		}
 		return got
 	}
-	relayAt := fmt.Sprintf("127.0.0.1:%d", r.port())
+	relayAt := fmt.Sprintf("127.0.0.1:%d (none)", r.port())
 	want := []string{
 		fmt.Sprintf("signin.stay_changed [other_minutes, trusted_days] owner@example.org %d", id),
 		fmt.Sprintf("signin.mail_changed [enabled, encryption, from, host, port, secrets.password] owner@example.org %d", id),
@@ -200,12 +200,22 @@ func TestAKeyEndsWhileItsSaveWaits(t *testing.T) {
 		},
 	} {
 		t.Run(how, func(t *testing.T) {
-			w := setUp(t, at(home))
+			w, r := setUp(t, at(home)), newRelay(t)
 			ref := access.KeyRef{ID: w.key(t, name, w.owner.ID, "settings", access.RightSignIn), UserID: w.owner.ID}
-			got := w.behind(t, name, func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, ref) })
+			got := w.behind(t, name, func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, ref) }, w.fortnight(t, name))
 			if got.says() != "auth_right_required" {
 				t.Errorf("the save says %d %s, want auth_right_required, which only the check inside the write answers", got.code, got.says())
 			}
+			w = setUp(t, at(home))
+			ref = access.KeyRef{ID: w.key(t, name, w.owner.ID, "settings", access.RightSignIn), UserID: w.owner.ID}
+			test := asJSON(t, map[string]any{"value": atHome(r.port()), "to": "owner@example.org"})
+			got = w.behind(t, name, func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, ref) }, func() reply {
+				return w.sendBody(t, name, at(home), http.MethodPost, "/mail/test", "", test)
+			})
+			if r.mu.Lock(); got.says() != "auth_right_required" || len(r.mails) != 0 {
+				t.Errorf("the test mail says %d %s, and %d went out, want auth_right_required and none", got.code, got.says(), len(r.mails))
+			}
+			r.mu.Unlock()
 			if now := w.send(t, "admin", at(home), http.MethodGet, "/stay", "", nil); now.body["value"].(map[string]any)["trusted_days"] == 14.0 {
 				t.Error("the save went through")
 			}
@@ -333,7 +343,7 @@ func TestASessionEndsWhileItsSaveWaits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t, at(home))
-			got := w.behind(t, "owner", func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, w.owner) })
+			got := w.behind(t, "owner", func(ctx context.Context, tx account.Tx) error { return end(ctx, tx, w.owner) }, w.fortnight(t, "owner"))
 			if want := map[string]string{"signed_out": "auth_recent_auth_required", "owner_no_more": "auth_right_required"}[name]; want != "" && got.says() != want {
 				t.Errorf("the save says %s, want %s, which only the check inside the write answers", got.says(), want)
 			}
