@@ -87,7 +87,7 @@ func (s *Set) Adapter(accounts *account.Service, others ...settingsapi.Set) (*ht
 	save := httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn}
 	rows := []settingsapi.Row{
 		&settingsapi.Section[Address, settingsapi.NoSecrets]{
-			Section: s.address, Title: "Address", Rule: c.address,
+			Section: s.address, Title: "Address", Rule: c.addressRule,
 			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
 			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeMailNoAddress}, Owners: []*httpwire.Owner{owner.Owner},
 		},
@@ -155,6 +155,14 @@ func (c calls) owner(ctx context.Context, tx *sqlitestore.Tx) error {
 	return c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p)
 }
 
+// addressRule is address, and what the save leaves of the mails.
+func (c calls) addressRule(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Address, now Address) error {
+	if err := c.mailWithout(ctx, q, f, now.Address); err != nil {
+		return err
+	}
+	return c.address(ctx, q, f, was, now)
+}
+
 // address judges a save of the address by the request that brings it, and by
 // what it takes from people.
 func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Address, now Address) error {
@@ -167,11 +175,6 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	now.Aliases = now.usable().Aliases // the section's own check refuses a new one that is none
 	c.opened(ctx, f, old, now)
-	if now.Address == "" {
-		if err := c.mailWithout(ctx, q, f); err != nil {
-			return err
-		}
-	}
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name
 	}

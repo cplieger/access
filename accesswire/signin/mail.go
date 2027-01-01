@@ -186,8 +186,8 @@ func (c calls) mailRule(ctx context.Context, q sqlitestore.Queryer, f *settingsa
 }
 
 // mailWithout warns that an app that sends mail is left without the address its links begin with.
-func (c calls) mailWithout(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings) error {
-	if c.set.mail == nil {
+func (c calls) mailWithout(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, address Origin) error {
+	if c.set.mail == nil || address != "" {
 		return nil
 	}
 	v, err := c.set.mail.section.Stored(ctx, q)
