@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key may connect a service
+
+The [security standard](app-security-standard.md) changed in four rules. No code of access changes.
+
+1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may change an address in a call that brings every secret for it. Until now only a person could. Take `PersonOnly` and the recent sign-in off the rows that do this. A stored secret that would go to another address still needs an owner who has just signed in: ask `httpwire.RequirePerson(ctx, "secret_retarget")` in that case alone. So does the proxy for outbound calls, and so does switching a certificate check off while a stored secret goes there. Log each new connection with the name of the key, and show your admins an address that a key has chosen.
+2. **History (rule 4.2).** A key may erase it where your app has a right of its own for exactly that.
+3. **Programs (rule 3.5)** have no accounts. A program uses an API key that a person makes for it.
+4. **Limits (rule 1.17).** Do not count the sign-in tries of all clients together. A limit for each client address stays.
+
 ## Every admin hears that the second factor is off
 
 Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has used the app from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
