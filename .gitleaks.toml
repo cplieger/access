@@ -12,13 +12,16 @@ useDefault = true
 # Level 3 §16, RFC 9964 Appendix A, NIST ACVP) name members such as
 # credential_private_key and private_key, which generic-api-key matches. The
 # values are the specifications' own example keys, published to reproduce
-# their signatures. Only that rule is relaxed, only for those files, so every
+# their signatures. Under webauthn/testdata/recorded/ is what a browser's
+# software device answered at a made-up host: its member authenticatorData, which
+# the same rule matches, is a hash of the host's name, a flags octet and a counter.
+# Only that rule is relaxed, only for those files, so every
 # provider rule still scans them.
 [[allowlists]]
-description = "Published WebAuthn, RFC 9964 and ACVP test vectors: example keys named *_private_key in the specifications, not credentials."
+description = "Published WebAuthn, RFC 9964 and ACVP test vectors, with example keys named *_private_key in the specifications, and recorded answers of a software passkey: no credentials."
 targetRules = ["generic-api-key"]
 paths = [
-  '''^webauthn/testdata/vectors/[^/]+\.json$''',
+  '''^webauthn/testdata/(vectors|recorded)/[^/]+\.json$''',
 ]
 
 [[allowlists]]
