@@ -100,7 +100,7 @@ The documentation tells the operator to publish the HTTPS port under its own num
 *The target* is the address the app dials, and with a proxy the one it asks the proxy to connect to. Where a person or a setting supplied it, the app resolves the name itself, checks every address, and dials the checked one or asks the proxy for it. So nobody can change the address of the name in between.
 
 *A proxy* is a destination of its own, and MUST NOT be the way around a check.
- - A host on a fixed list that a library ships MAY be asked for by name.
+- A host on a fixed list that a library ships MAY be asked for by name.
 - The password of a proxy URL is a secret (rule 7.6). It reaches only the proxy and is never logged. The app's documentation says that Docker's client configuration copies it into the environment of every container.
 
 *A redirect* of a call that carries a credential MUST be followed only when its resolved target is shown to stay inside the destination.
