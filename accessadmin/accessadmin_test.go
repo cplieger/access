@@ -473,8 +473,8 @@ func TestANewKey(t *testing.T) {
 		}
 	})
 	h.open = false
-	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "no longer open: 7.") ||
-		!strings.Contains(say, "For an owner who has neither, use app admin temporary-password --reset-second-factor --keep-keys <user>, and for anybody else app admin reset-second-factor <user>.") {
+	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "may no longer open: 7 at most.") ||
+		!strings.Contains(say, "For somebody who has neither, an owner too, use app admin temporary-password --reset-second-factor --keep-keys <user>.") {
 		t.Errorf("new-key = %d, %q, %q", code, out, say)
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
