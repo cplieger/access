@@ -68,6 +68,7 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
 		CodeMailInClear:      "Choose an encryption, or leave the name empty for a server that asks for none.",
 		CodeMailNoPassword:   "Type the password that belongs to this name.",
+		CodeMailNoAddress:    "Give the app an address. Each link in a mail begins with it, so nothing but the test goes out without one.",
 		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. A passkey needs the app to have an address.",
 	}
 	maps.Copy(all, providerSpecs())
@@ -143,7 +144,7 @@ func (c calls) rows() ([]settingsapi.Row, error) {
 		&settingsapi.Section[Address, settingsapi.NoSecrets]{
 			Section: c.set.address, Title: "Address", Rule: c.address,
 			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts, CodeProviderNoAddress},
-			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeProviderReturn}, Owners: []*httpwire.Owner{owner.Owner},
+			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut, CodeMailNoAddress, CodeProviderReturn}, Owners: []*httpwire.Owner{owner.Owner},
 		},
 		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
 			Section: c.set.factors, Title: "How people sign in", Rule: c.factors,
@@ -156,7 +157,7 @@ func (c calls) rows() ([]settingsapi.Row, error) {
 			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
 		}
 		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
-			Section: c.set.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
+			Section: c.set.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword}, Warns: []errcode.Code{CodeMailNoAddress},
 		})
 	}
 	if c.set.login != nil {
@@ -228,6 +229,9 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	f.WarnCount(CodePasskeysStop, takes.Passkeys)
 	f.WarnCount(CodePeopleLockedOut, takes.LockedOut)
+	if now.Address == "" {
+		return c.mailWithout(ctx, tx, f)
+	}
 	return nil
 }
 
