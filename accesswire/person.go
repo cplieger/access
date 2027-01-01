@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-var _ httpwire.PersonGuard = (*Guard)(nil)
+var _ httpwire.KeyActionGuard = (*Guard)(nil)
 
 // Person answers nil when the session a Guard admitted for ctx may take action and
 // signed in within the account service's recent sign-in window. Four actions are
@@ -43,7 +43,7 @@ func (g *Guard) Person(ctx context.Context, action string) error {
 }
 
 // KeyMay reports whether the API key a Guard admitted for ctx may take action, as
-// httpwire asks for an action decided inside a row: when it has the right that
+// httpwire.RequirePersonOrKey asks: when it has the right that
 // [Guard.Person] asks of people, and its user has it too. An action without one is for
 // people alone.
 func (g *Guard) KeyMay(ctx context.Context, action string) bool {
