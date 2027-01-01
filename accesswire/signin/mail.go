@@ -184,7 +184,7 @@ func (c calls) mailRule(ctx context.Context, q sqlitestore.Queryer, f *settingsa
 	return err
 }
 
-// mailWithout warns that an app that sends mail loses the address its links begin with.
+// mailWithout warns that an app that sends mail is left without the address its links begin with.
 func (c calls) mailWithout(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings) error {
 	if c.set.mail == nil {
 		return nil
