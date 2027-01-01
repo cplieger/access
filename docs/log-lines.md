@@ -149,7 +149,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.recovery_code.hash_unknown` | ERROR | The same of a recovery code |
 | `access.password.rehash_skipped` | DEBUG | A password keeps its older hash until the next sign-in |
 | `access.password.breach_unchecked` | WARN | The service that knows stolen passwords gave no answer, so the password was taken |
-| `access.totp.unopenable` | ERROR | The key that seals an authenticator app is gone |
+| `access.totp.unopenable` | ERROR, or WARN while the app runs with `TOTPConfig.Away` | No key opens the authenticator app of this person |
 | `access.credential.unavailable` | WARN | Nobody can be checked, since the store fails |
 | `access.credential.error_unknown` | ERROR | A verifier of your own failed in a way access does not know |
 | `access.recent_sign_in.failed` | ERROR | Whether somebody signed in a moment ago cannot be said |
