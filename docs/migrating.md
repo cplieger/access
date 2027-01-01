@@ -42,10 +42,15 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 The [security standard](app-security-standard.md) changed in four rules. No code of access changes.
 
-1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may change an address in a call that brings every secret for it. Until now only a person could. Take `PersonOnly` off the rows that do this and name the right there. Leave `RecentAuth`: it asks people alone, and they go on confirming with a recent sign-in. A stored secret that would go to another address still needs an owner who has just signed in: ask `httpwire.RequirePerson(ctx, "secret_retarget")` in that case alone. So does the proxy for outbound calls, and so does switching a certificate check off while a stored secret goes there. Log each new connection with the name of the key, and tell your admins which addresses a key has chosen.
-2. **History (rule 4.2).** A key may erase it where your app has a right of its own for exactly that.
-3. **Programs (rule 3.5)** have no accounts. A program uses an API key that a person makes for it.
-4. **Limits (rule 1.17).** Do not count the sign-in tries of all clients together. A limit for each client address stays.
+1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may choose an address for which it brings every secret. Until now only a person could.
+   - **The row:** give it the right `connections` and both schemes, and take `PersonOnly` off. Leave `RecentAuth`: it asks people alone, and they go on confirming. In a gate of your own it is an `Either` row, and the handler asks `RequireRecentAuth` of a session only. An app without a list of rights keeps these rows for a person.
+   - **A stored secret** that would go to another address still needs an owner who has just signed in. In that case ask `httpwire.RequirePerson(ctx, "secret_retarget")`, and refuse whoever lacks `access.RightOwner`, which that call does not look at. Do the same before you change the proxy for outbound calls or whom your app accepts at that address, such as a certificate check switched off.
+   - **Write each change by a key into the security log** with [`Service.AppendLog`](security-log.md#app-entries), show on the connection which key made it, and tell your admins of a new address and of a replaced credential.
+   - **Ask for `commands` as well** where the other side decides what runs in your app. Show a key no answer of the other side in a test, and hold an import of settings to all of this.
+   - Tell your admins which API keys have `connections` already, since these can do more after the update.
+2. **History (rule 4.2).** A key may erase the history of your jobs where your app has a right of its own for exactly that: name it on the row and take `PersonOnly` off. The security log stays out of it.
+3. **Programs (rule 3.5)** have no accounts. A program uses an API key of a person.
+4. **Limits (rule 1.17).** Set no limit on the sign-in tries of all clients together. One for each client address stays.
 
 ## Every admin hears that the second factor is off
 
