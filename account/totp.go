@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 
 	"github.com/cplieger/access"
@@ -522,7 +523,17 @@ func (s *Service) resealOne(ctx context.Context, userID int64) (resealOutcome, e
 		return nil
 	})
 	if err == nil && out == resealUnopenable {
-		s.logger().Error("access.totp.unopenable", "user_id", userID, "detail", "no key of the sealer opens it; restore the key, or reset the user's second factor")
+		s.unopenable(ctx, userID)
 	}
 	return out, err
+}
+
+// unopenable logs a record of userID that no key opens. While the key is away every
+// sign-in would say so, and the app tells of the missing key by itself.
+func (s *Service) unopenable(ctx context.Context, userID int64) {
+	level := slog.LevelError
+	if s.totp.Away {
+		level = slog.LevelWarn
+	}
+	s.logger().Log(ctx, level, "access.totp.unopenable", "user_id", userID, "detail", "no key of the sealer opens it; restore the key, or reset the user's second factor")
 }
