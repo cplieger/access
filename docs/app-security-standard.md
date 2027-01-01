@@ -141,7 +141,7 @@ Each is decided inside its transaction. API: `Service.CheckRules` for the refusa
 - An attack on one name MUST hurt nobody else, so limits count for each account by itself.
 - For unknown browsers the wait after ten failures doubles up to 12 hours, which leaves about two tries a day. From the fourth try on such a browser first works out a puzzle in the background. A known browser, a passkey and a temporary password wait for nothing.
 - The app MUST NOT build a counter, a wait or a puzzle of its own. It MUST set `account.Config.Puzzle` once its sign-in page solves the task.
-- The app SHOULD also bound tries by client address and in total at its HTTP edge (rule 3.10).
+- The app SHOULD also bound tries by client address at its HTTP edge (rule 3.10). It MUST NOT count the tries of all clients together, since one name under attack would use that up for everybody.
 
 API: [`ratelimit`](configuration.md#rate-limiter), [Failed sign-ins and locks](security-log.md#failed-sign-ins-and-locks), [The wait on a name under attack](configuration.md#the-wait-on-a-name-under-attack), [A task after three wrong passwords](configuration.md#a-task-after-three-wrong-passwords).
 
@@ -241,7 +241,7 @@ A credential of the app's own that a key creates under itself is made by a produ
 
 API: access holds all of this on its own routes ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
 
-**3.5. An admin MUST NOT make an API key for somebody else. The server's own command MAY make one for an owner.** A lasting credential in another person's name takes it out of their hands, and the log names the wrong person ([ASVS 16.2.1][asvs-16], and by analogy 6.4.6, level 3, adopted here). Each person makes their own. A program gets an account of its own, or the owner's key in an app for one person.
+**3.5. An admin MUST NOT make an API key for somebody else. The server's own command MAY make one for an owner.** A lasting credential in another person's name takes it out of their hands, and the log names the wrong person ([ASVS 16.2.1][asvs-16], and by analogy 6.4.6, level 3, adopted here). Each person makes their own, and one for each program that works for them. Programs have no accounts.
 
 - `create-key` on the server makes one for an owner, since whoever runs the server could become that owner with a temporary password anyway. It never has `users` or `api_keys`, is shown once, and the log says that the server made it ([Commands on the server](server-commands.md)).
 - An app that calls another app MUST use an ordinary API key of that app, which a person makes there, and keeps it as rule 7.1 says. The two share no file with a secret and no key pair.
@@ -319,12 +319,12 @@ A third party's return to the app, such as the registration of an app at a forge
 - changing how anyone signs in or recovers: the sign-in methods, the single sign-on mode and provider, the rule for the second factor, the limits of a session, and the host of every public URL the app is configured with (a passkey origin, an OIDC redirect URL, a public address),
 - changing who the app believes a client is: the trusted proxies and the host allowlist,
 - changing the mail server, which carries the links for a new password (rule 6.1),
-- moving a stored secret to a new destination, connecting a new outbound account (a new identity or a new destination, rule 7.3), or replacing a secret the app verifies others with (a webhook secret, a signing key),
-- binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or a new outbound account. Renewing the same account at the same destination needs only a session and is logged,
+- moving a stored secret to a new destination (rule 7.3), connecting another service, except by a key that has the right `connections` (rule 4.6), changing the proxy of outbound calls, or replacing a secret the app verifies others with (a webhook secret, a signing key),
+- binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that a person signs in to there. Renewing the same account at the same destination needs only a session and is logged,
 - creating an API key, except by a key with the right `api_keys` (rule 3.4), and rotating one,
 - adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
 - in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, and changing whether and when backups are made, how many stay and where they lie (rule 8.4),
-- erasing history the app keeps as a record.
+- erasing history the app keeps as a record, except by a key with a right of the app's own for exactly that.
 
 A leaked key could otherwise make accounts, forge client addresses, send a secret to its own URL or erase the backups that would undo its damage ([ASVS 8.2.1][asvs-8], [7.5.1][asvs-7]). For a new authenticator, NIST [asks][nist-bind] for a sign-in at the lower of two levels: the highest the account can reach, and that of the new authenticator.
 
@@ -371,7 +371,14 @@ Caddy since 2.11.0 and nginx by default send the upstream's host as `Host`, so t
 
 API: `NewTrustedProxies` in `cplieger/go/httpserver` refuses an entry that names everybody and leaves the gateways and the host's own addresses out of every network. Of a gateway entered by itself it only warns, so the app refuses that entry. `ResolveClient` reads the client by the set that `Live` answers, and walks `X-Forwarded-For` from the right past the proxies it trusts, so a chain of them works. Caddy, for example, adds the client to it and ignores what an untrusted sender put there ([defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)).
 
-**4.6. An API key with the right for other services (`connections`) MAY add, replace or clear a named outbound credential whose destination the app fixes or an owner approved. It MUST NOT read one or choose a new destination.** So a program can renew a credential it is handed, and can neither take the old one away nor send it elsewhere ([ASVS 13.3.2][asvs-13]). A secret the app verifies others with is person-only (rule 4.2).
+**4.6. An API key with the right `connections` MAY connect another service, and MAY add, replace or clear the credential for one. It MAY change the address of a connection only in a call that brings every secret that goes there. It MUST NOT read a stored secret, or have one sent to another address.** A person who ticks that right lets a program set the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). What a stolen key of this kind can do is to have the app send its content elsewhere. So four limits stand beside it:
+
+- A stored secret goes to a new address only by an owner's recent full sign-in (rule 7.3). So does a change of the proxy for outbound calls, and so does switching the check of a certificate off while a stored secret goes there. Both hand that secret over without a new address.
+- The app MUST write each new connection and each new address into the security log with the key's name, and MUST show every admin an address that a key has chosen. The connection stays when the key is revoked, so somebody has to see it.
+- Where the other side of a connection decides what runs in the app, the call MUST need `commands` as well (rule 4.1).
+- A secret the app verifies others with is person-only (rule 4.2).
+
+A person with the right `connections` needs no recent sign-in for what such a key may do.
 
 **4.7. The security log, the records of refused sign-ins, and every client address, user agent or label of somebody else MUST be readable only by an admin. Everybody else MUST see the entries about their own account and nothing more.** In an app for one person the admin is its owner, and an API key they gave `api_keys`.
 
@@ -456,6 +463,7 @@ API: `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)), `authAdmin
 **6.8. An app that has a way to send notices MUST send one of every change of this list to the addresses the person had before the change. Every app MUST show these events to the person at their next sign-in and record them in the security log.** [NIST][nist-notify] requires the notice, and a person who is locked out cannot read a log. One sent only to a newly changed address misses them.
 
 - The list: a credential that is added, removed, recovered or reset, a recovery code that is replaced, a single sign-on link added or removed, an API key made or rotated, and an end of the person's sessions or a disabling of their account by anybody else. The person cannot mute any of it. A stolen session keeps its hold by making a key or by ending the real person's sessions.
+- Somebody whose name is under attack MUST be told of it in the same ways, once for each row of ten wrong passwords and not for each try (`password_attacked`).
 - Notices MUST be sent from the durable record of the security log and tried again, since an event of `Config.OnEvent` is lost when the app crashes. Each MUST say how to report a change the person did not make. It carries no secret, no client address and nothing about somebody else.
 - An app that has no way to send notices, or departs on addresses or delivery, says so in its documentation (section 13).
 
@@ -682,7 +690,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 4.3 | A key gets 403 `person_required` there, before any effect. | here |
 | 4.4 | A recent sign-in is at most 10 minutes old. | here |
 | 4.5 | Trusted proxies and host names are an owner's settings, no gateway among them, and the docs give both setups. | here |
-| 4.6 | A key may renew a credential for a fixed destination, never read it. | here |
+| 4.6 | A key with `connections` connects services, and brings every secret for an address that it chooses. | here |
 | 4.7 | The log is for admins. Everybody else sees their own entries. | here |
 | 4.8 | A terminal needs the right `commands`, and the docs say what that opens. | [our own apps](our-apps-standard.md#who-may-do-what) |
 | 4.9 | Lent credentials are listed, brokered, recorded and revocable. | [our own apps](our-apps-standard.md#who-may-do-what) |
