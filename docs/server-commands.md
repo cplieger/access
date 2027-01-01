@@ -16,7 +16,7 @@ The secret alone goes to the standard output, and every other word to the error 
 | --- | --- |
 | `setup-token` | The app is new and asks for its code, or a backup was restored into a new app. Every earlier code ends. The code works for one day. |
 | `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins and API keys end. |
-| `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. For an owner it is `temporary-password` with `--reset-second-factor`. |
+| `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. For an owner it is `temporary-password` with `--reset-second-factor`, and `--keep-keys` if their API keys are to stay. |
 | `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
 | `new-key` | The app's key file is lost for good, or only one from before a change of the key is left. What was sealed with the lost one opens no more. The page of the app has a button for it too, for whoever still gets in. |
@@ -31,7 +31,7 @@ The secret alone goes to the standard output, and every other word to the error 
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there, or one of another installation, which you take away first. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 

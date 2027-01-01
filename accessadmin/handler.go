@@ -39,12 +39,12 @@ type Config struct {
 	// start.
 	AddProxy   func(ctx context.Context, proxy string) (warns []errcode.Code, err error)
 	ResetReach func(ctx context.Context) error
-	// NewKey makes a new key file in place of one that is missing, for good, and answers
-	// how many stored values no longer open, the accounts' own included. It counts before it
-	// makes one, so data it cannot read is an error and no key. It never replaces a file:
-	// where the right one is there, or another call was faster, it answers [ErrKeyThere], and
-	// where one from before a change of the key is there, the app goes on with that one. The app
-	// seals with the new key from its next start. Nil is an app that keeps nothing sealed.
+	// NewKey settles the key that the app goes on with after one was lost, and answers
+	// how many stored values may no longer open, the accounts' own included. It counts before it
+	// does, so data it cannot read is an error and no key. It makes a file where none is,
+	// and takes one from before a change of the key where that is there. It never replaces one:
+	// where the right file is there, or one of another installation, or another call was faster,
+	// it answers [ErrKeyThere]. The app goes by the key from its next start. Nil is an app that keeps nothing sealed.
 	NewKey func(ctx context.Context) (sealed int, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
@@ -155,7 +155,8 @@ var (
 	errNoKey      = errors.New("accessadmin: Config.NewKey is nil")
 )
 
-// ErrKeyThere is what Config.NewKey answers while the app has the key file it needs.
+// ErrKeyThere is what Config.NewKey answers while a key file is there that it neither takes
+// nor replaces.
 var ErrKeyThere = errors.New("accessadmin: the key file is there")
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
@@ -216,7 +217,7 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	}
 	say := "The app's address is " + to + " now. Open it there."
 	if to == noAddress {
-		to, say = "", "The app has no address now. Open it by its number in your network."
+		to, say = "", "The app has no address now, so no passkey works and no link goes out by mail. Open it by its number in your network."
 	}
 	takes, err := h.cfg.SetAddress(ctx, to)
 	var took string
@@ -258,7 +259,7 @@ func (h *handler) forget(ctx context.Context) (done, error) {
 	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. It answers by its number, at its HTTPS port: open it there from a device that reaches this port."}, h.cfg.ResetReach(ctx)
 }
 
-// key makes a new key file and says what people have to do after it.
+// key settles the key and says what people have to do after it.
 func (h *handler) key(ctx context.Context) (done, error) {
 	if h.cfg.NewKey == nil {
 		return done{}, errNoKey
@@ -266,10 +267,10 @@ func (h *handler) key(ctx context.Context) (done, error) {
 	sealed, err := h.cfg.NewKey(ctx)
 	say := "The app goes by the key file that is there now. Start it again before you do anything else."
 	if sealed > 0 {
-		say += fmt.Sprintf(" Stored values that no longer open: %d. After the start, enter the passwords and tokens on its settings page again.", sealed)
+		say += fmt.Sprintf(" Stored values that may no longer open: %d at most. After the start, enter again the passwords and tokens that the app asks for.", sealed)
 	}
 	admin := h.cfg.Program + " admin "
-	return done{say: say + " Whoever has an authenticator app then signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For an owner who has neither, use " + admin + temporaryPassword + " --reset-second-factor --keep-keys <user>, and for anybody else " + admin + resetSecondFactor + " <user>. If the old key file turns up after all, keep it: the app's guide says how it helps."}, err
+	return done{say: say + " Whoever finds that their authenticator app no longer works signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For somebody who has neither, an owner too, use " + admin + temporaryPassword + " --reset-second-factor --keep-keys <user>. If the lost key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
