@@ -56,6 +56,8 @@ github.com/cplieger/go/storewire v1.0.0-dev.35 h1:tdv26GBmQ5g70JppiwZEh7/H1uKJKj
 github.com/cplieger/go/storewire v1.0.0-dev.35/go.mod h1:Vcv+NdIk9SNzOpBInkyprlrp7yeMbm9kGIzDrg/GKso=
 github.com/cplieger/go/storewire v1.0.0-dev.36 h1:MtF5VdCMz1HSnQMWb5BZg7a8MTVsX6XPZMHLihugBZ8=
 github.com/cplieger/go/storewire v1.0.0-dev.36/go.mod h1:Vcv+NdIk9SNzOpBInkyprlrp7yeMbm9kGIzDrg/GKso=
+github.com/cplieger/go/storewire v1.0.0-dev.37 h1:Nrc/WH/AYu6dtol77FdMzedPbLXW83Ui2Z52GaLbFko=
+github.com/cplieger/go/storewire v1.0.0-dev.37/go.mod h1:Vcv+NdIk9SNzOpBInkyprlrp7yeMbm9kGIzDrg/GKso=
 github.com/cplieger/go/textfold v1.0.0-dev.2 h1:o6d6j0QPWPln7HuVkBlv+KvUp8wnLPcDLoOMv+C8jVQ=
 github.com/cplieger/go/textfold v1.0.0-dev.2/go.mod h1:jwHNCuvW8wlPcYijK0ustcylA/qS+bV8VExQ3hRT78c=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.109 h1:JGhPBUS2/9C0Bi7AMHhPDwpogchiV1joYIeLsJ4hh5w=
