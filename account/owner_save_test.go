@@ -12,7 +12,7 @@ import (
 
 // The standard's rule 1.4 "inside the change that commits it": a save that
 // waited for the store asks again who makes it, through its own transaction.
-func TestRequireOwnerIn(t *testing.T) {
+func TestRequireRightIn(t *testing.T) {
 	t.Parallel()
 	tooOld := func(err error) bool {
 		e, ok := access.ErrorFor(err)
@@ -57,7 +57,7 @@ func TestRequireOwnerIn(t *testing.T) {
 		"over_plain_http": {before: func(_ *testing.T, _ world, _ account.Tx, p *access.Principal) { p.Secure = false }, want: is(access.ErrHTTPSRequired)},
 		"an_api_key": {before: func(t *testing.T, w world, _ account.Tx, p *access.Principal) {
 			*p = w.keyPrincipal(t, w.u, "read")
-		}, want: is(account.ErrSessionRequired)},
+		}, want: noOwner},
 		"the_bypass": {before: func(t *testing.T, w world, _ account.Tx, p *access.Principal) {
 			*p = w.bypassPrincipal(t)
 		}, want: is(account.ErrSessionRequired)},
@@ -78,13 +78,13 @@ func TestRequireOwnerIn(t *testing.T) {
 				if tc.before != nil {
 					tc.before(t, w, tx, &pr)
 				}
-				got = p.svc.RequireOwnerIn(t.Context(), tx, pr)
+				got = p.svc.RequireRightIn(t.Context(), tx, pr, access.RightOwner)
 				return undo
 			}); !errors.Is(err, undo) {
 				t.Fatalf("Update = %v", err)
 			}
 			if tc.want == nil && got != nil || tc.want != nil && !tc.want(got) {
-				t.Errorf("RequireOwnerIn = %v", got)
+				t.Errorf("RequireRightIn = %v", got)
 			}
 		})
 	}
@@ -93,8 +93,8 @@ func TestRequireOwnerIn(t *testing.T) {
 		p := newPW(t, pwOptions{})
 		mustOwner(t, p.mem, "root@home")
 		pr := p.sessionPrincipal(t, mustUser(t, p.mem, "kim@home", adminRights), time.Now())
-		if err := p.svc.RequireOwnerIn(t.Context(), p.mem, pr); !noOwner(err) {
-			t.Errorf("RequireOwnerIn = %v, want the owner's right missing", err)
+		if err := p.svc.RequireRightIn(t.Context(), p.mem, pr, access.RightOwner); !noOwner(err) {
+			t.Errorf("RequireRightIn = %v, want the owner's right missing", err)
 		}
 	})
 }

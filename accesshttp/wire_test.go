@@ -427,3 +427,30 @@ func TestPendingMethodsAreMethods(t *testing.T) {
 		}
 	}
 }
+
+// An owner's own account says what they may tick on a key. Somebody in the list of people
+// has only what a form can send back.
+func TestViewsOfRightsForKeysAlone(t *testing.T) {
+	t.Parallel()
+	app := []account.Right{{Name: "read"}, {Name: access.RightUsers}, {Name: access.RightSignIn, KeysOnly: true}, {Name: access.RightBackups, KeysOnly: true}}
+	names := func(views []RightView) (out []string) {
+		for _, v := range views {
+			out = append(out, v.Name)
+		}
+		return out
+	}
+	owner, admin := &access.User{Owner: true}, &access.User{Rights: []string{"read", access.RightUsers}}
+	for name, tc := range map[string]struct {
+		got  []RightView
+		want []string
+	}{
+		"owner_of_themselves": {accountView(app, owner).Rights, []string{"read", access.RightUsers, access.RightSignIn, access.RightBackups}},
+		"admin_of_themselves": {accountView(app, admin).Rights, []string{"read", access.RightUsers, access.RightBackups}},
+		"owner_in_the_list":   {userView(app, owner).Rights, []string{"read", access.RightUsers}},
+		"admin_in_the_list":   {userView(app, admin).Rights, []string{"read", access.RightUsers}},
+	} {
+		if got := names(tc.got); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: rights = %v, want %v", name, got, tc.want)
+		}
+	}
+}

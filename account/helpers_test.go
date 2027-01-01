@@ -195,6 +195,8 @@ var appRights = []account.Right{
 	{Name: "write", Label: "Write reports", Allows: "Change the reports."},
 	{Name: access.RightUsers},
 	{Name: access.RightAPIKeys},
+	{Name: access.RightSignIn},
+	{Name: access.RightBackups},
 }
 
 // userRights are the rights of a user who manages nobody, and adminRights

@@ -19,8 +19,8 @@ type turnstile struct {
 	busy bool
 }
 
-// enter counts a test at now and answers the function that ends it, or how long
-// there is no place.
+// enter answers the function that ends a test, or how long there is no place. The test
+// counts once it goes out: see count.
 func (s *turnstile) enter(now time.Time) (leave func(), wait time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -31,10 +31,17 @@ func (s *turnstile) enter(now time.Time) (leave func(), wait time.Duration) {
 	case len(s.last) >= testsAnHour:
 		return nil, s.last[0].Add(time.Hour).Sub(now)
 	}
-	s.last, s.busy = append(s.last, now), true
+	s.busy = true
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.busy = false
 	}, 0
+}
+
+// count counts the test that has entered.
+func (s *turnstile) count(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last = append(s.last, now)
 }

@@ -45,12 +45,12 @@ Each rule has its reason, the published standard it rests on, and the API that c
 
 API: [`webauthn.Method`](webauthn.md), [`oidc.Method`](oidc.md), [`account.Config.TOTP`](totp.md#setting-up-totp), [`Rules`](configuration.md#rules) and the [non-goals](non-goals.md).
 
-**1.4. One setting MUST require a second factor of every account. Only an owner changes it, and it is on from the first start, so the first setup binds the owner's second factor before the account is usable.** [ASVS 6.3.3][asvs-6] requires multi-factor authentication, and NIST [AAL2][nist-aal2] an option that resists phishing, which passkeys are (rule 1.3). One setting for everybody means that nobody with more rights is exempt without the owner seeing it, and that a promotion to admin follows it too. Changing it is person-only under a recent full sign-in (rule 4.2) and stands in the security log (rule 10.4). The owner may switch it off in an app that nobody reaches from the internet (section 13).
+**1.4. One setting MUST require a second factor of every account. Only an owner changes it, and it is on from the first start, so the first setup binds the owner's second factor before the account is usable.** [ASVS 6.3.3][asvs-6] requires multi-factor authentication, and NIST [AAL2][nist-aal2] an option that resists phishing, which passkeys are (rule 1.3). One setting for everybody means that nobody with more rights is exempt without the owner seeing it, and that a promotion to admin follows it too. Changing it needs a recent full sign-in or an API key with `sign_in` (rule 4.2), and stands in the security log (rule 10.4). The owner may switch it off in an app that nobody reaches from the internet (section 13).
 
 While the setting is on:
 
 - A session whose sign-in proved no second factor MUST be refused where it is verified. Turning the setting on MUST end every such session in the same save. A sign-in, enrolment or step-up that began before the save MUST meet the setting before it yields a usable session.
-- The write that saves the setting on first calls [`Service.CheckSecondFactorReady`](configuration.md#pending-sign-ins) in its transaction. That checks only the owner who makes it, and counts a passkey. So the same transaction also calls `Service.CheckRules`, which checks every owner. So does every other save of a setting that says how people sign in.
+- The write that saves the setting on first calls [`Service.CheckSecondFactorReady`](configuration.md#pending-sign-ins) in its transaction. That checks only the owner who makes it or whose API key does, and counts a passkey. So the same transaction also calls `Service.CheckRules`, which checks every owner. So does every other save of a setting that says how people sign in.
 
 While the setting is off:
 
@@ -161,7 +161,7 @@ API: `CookieConfig.Name`.
 
 **2.3. The cookie MUST be `SameSite=Lax`.** Lax meets [ASVS 3.3.2][asvs-3] and [NIST][nist-cookies], and rule 11.3 guards every write that a cookie carries. `Strict` would add nothing either of them asks for, and it breaks the return from a single sign-on provider. API: `CookieConfig.SameSite`, Lax by default.
 
-**2.4. A session MUST end once nobody has used it for a time the app sets: by default 7 days on a device the person called trusted at the sign-in, and 30 minutes on any other. Both times MUST be a person-only setting that only an owner changes.** A session in use has no fixed end (section 13). [ASVS 7.1.1][asvs-7] asks for times that are documented and have a reason. There is no longest time: the owner picks one from a list or types a number of days or minutes.
+**2.4. A session MUST end once nobody has used it for a time the app sets: by default 7 days on a device the person called trusted at the sign-in, and 30 minutes on any other. Both times MUST be a setting that only an owner changes, or an API key with `sign_in` (rule 4.2).** A session in use has no fixed end (section 13). [ASVS 7.1.1][asvs-7] asks for times that are documented and have a reason. There is no longest time: the owner picks one from a list or types a number of days or minutes.
 
 - The tick "This is a trusted device" stands at every way to sign in. It MUST be off at first and MUST spare neither the second factor nor a recent sign-in (rule 4.4). The help beside it says that whoever picks up the device unlocked is signed in too.
 - A raised time MUST NOT revive an expired session, and reaches only the sessions that are made after it. A lowered time MUST apply to every live session from the next verification.
@@ -229,21 +229,20 @@ A link with a narrow scope, for a short time and for reading only, such as a pre
 - A key acts with a right only while its user has it, so a right taken from a person is gone from their keys at the next request (ASVS 8.3.2, level 3, adopted here).
 - A handler asks for a second right where only the content of a request shows that it needs one.
 
-An app with nothing to tell apart MAY have no list. Then an API key opens the app as its user does, but for the person-only actions of rule 4.2, and the app says so where a person makes one. API: [`Config.Rights`](configuration.md#rights), the `Right` of a [`gate.Route`](gate.md#the-classes) and `Principal.May`.
+An app with nothing to tell apart MAY have no list. Then an API key opens the app as its user does, but for the actions of rule 4.2, and the app says so where a person makes one. API: [`Config.Rights`](configuration.md#rights), the `Right` of a [`gate.Route`](gate.md#the-classes) and `Principal.May`.
 
-**3.4. An API key MUST NOT rotate a key, change its own rights, issue a password, reset a factor, make somebody an admin or an owner, or give a right it does not have. It SHOULD have `users` or `api_keys` only where a program manages people or keys.** A stolen key that could do any of these would turn itself into a lasting way in ([ASVS 7.5.1][asvs-7], [8.2.1 to 8.3.2][asvs-8]).
+**3.4. An API key MUST NOT rotate a key, change its own rights, issue a password, reset a factor, make somebody an admin or an owner, or give a right it does not have. Every other right MAY be ticked on a key, and which ones is for its person to say.** A stolen key that could do any of the first would turn itself into a lasting way in ([ASVS 7.5.1][asvs-7], [8.2.1 to 8.3.2][asvs-8]).
 
-- A person gives a key these two rights one by one. A form that ticks every right leaves them out, and says what each allows. A key with `api_keys` MAY make API keys, since a person ticked exactly that.
-- What such a key makes has at most its rights and expires no later than it does. A key that it makes ends with it.
-- An app that lets no key do either leaves `api_keys` out of its list and gives no key `users`.
+- The form for a key ticks `view` at first and has one button for every right the person has. It says of each right that opens a lot what it opens. The person chooses when the key ends, or never.
+- What a key makes has at most its rights and expires no later than it does. A key that it makes ends with it.
 
 A credential of the app's own that a key creates under itself is made by a product row, is no key, and MUST stay within that key. Only the key's current secret MAY issue or renew it. It is bound to that secret and to the deadline of the principal that made it, each use checks the key's rights as they are now, and it ends when the secret expires or is revoked. Moving it to another key is person-only (rule 4.2). `Principal.PreviousSecret()` says that a request came with the old secret of rule 3.6: refuse to issue or renew then. A held request asks `Authenticator.Recheck` first, since it keeps the answer of its first check.
 
-API: access holds all of this on its own routes ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
+API: access holds all of this on its own routes ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys), [Rights for API keys alone](configuration.md#rights-for-api-keys-alone)).
 
 **3.5. An admin MUST NOT make an API key for somebody else. The server's own command MAY make one for an owner.** A lasting credential in another person's name takes it out of their hands, and the log names the wrong person ([ASVS 16.2.1][asvs-16], and by analogy 6.4.6, level 3, adopted here). Each person makes their own, and one for each program that works for them. Programs have no accounts.
 
-- `create-key` on the server makes one for an owner, since whoever runs the server could become that owner with a temporary password anyway. It never has `users` or `api_keys`, is shown once, and the log says that the server made it ([Commands on the server](server-commands.md)).
+- `create-key` on the server makes one for an owner, since whoever runs the server could become that owner with a temporary password anyway. It has the rights that are named with it, is shown once, and the log says that the server made it ([Commands on the server](server-commands.md)).
 - An app that calls another app MUST use an ordinary API key of that app, which a person makes there, and keeps it as rule 7.1 says. The two share no file with a secret and no key pair.
 
 API: `account` refuses it on every HTTP route (`ReasonOtherUser`).
@@ -306,7 +305,7 @@ API: a `Keyed` row of [`cplieger/go/httpwire`](https://github.com/cplieger/go/bl
 | setup-only | the live setup token alone, over HTTPS, until somebody has set the app up (rule 5.3) | access's setup routes |
 | host-only | the admin channel (section 9) | a row of the table on its socket, never on a port |
 
-- No key counts as a recent sign-in, so no action is "a key, or a recent session", but for what rule 4.2 leaves to a key that has the right for it, while a person confirms. That a token is there is no sign that [the person is][nist-tokens].
+- No key counts as a recent sign-in. Where rule 4.2 lets a key act, the recent sign-in is asked of people alone. That a token is there is no sign that [the person is][nist-tokens].
 - What the product does MUST be key-reachable. What manages the app or its security MAY be person-only or host-only, and its route says why.
 - Rights, ownership, action and target MUST be checked apart from the age of the session, since a recent sign-in proves only that the person is there.
 
@@ -314,27 +313,44 @@ An execution route starts code that the caller chooses: a command, a prompt that
 
 A third party's return to the app, such as the registration of an app at a forge, arrives as a GET from another site. Its route MUST write nothing and render only a fixed page, with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. The page finishes by a same-origin POST (rule 11.3). That POST checks that it comes with the live session that began the flow, that its person is still an owner, the provider and the target. It exchanges the code on the server, and spends the flow's `state` in the write that saves the installation. The `state` is good for one use and a short time, and nobody can guess it ([RFC 9700, 4.2 and 4.7][rfc9700-47]).
 
-**4.2. These actions MUST be person-only:**
+**4.2. These actions MUST be for certain people, and for an API key on which one of them ticked the right that is named here. A key without that right MUST be refused.**
+
+*With `sign_in`, for an owner within a recent full sign-in, or an owner's API key:*
 
 - changing how anyone signs in or recovers: the sign-in methods, the single sign-on mode and provider, the rule for the second factor, the limits of a session, and the host of every public URL the app is configured with (a passkey origin, an OIDC redirect URL, a public address),
 - changing who the app believes a client is: the trusted proxies and the host allowlist,
 - changing the mail server, which carries the links for a new password (rule 6.1),
-- moving a stored secret to a new destination (rule 7.3), connecting another service or changing its address, except by a key that has the right `connections` (rule 4.6), changing the proxy of outbound calls, or replacing a secret the app verifies others with (a webhook secret, a signing key),
-- binding, handing over or confirming who holds one of the app's own account authenticators, a secret the app verifies others with, or an account at another service that is connected by a sign-in in the browser there. A person who renews the same account at the same destination needs only a session, and it is logged,
-- creating an API key, except by a key with the right `api_keys` (rule 3.4), and rotating one,
-- adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
-- in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off and keeping fewer of them (rule 8.4),
-- erasing history the app keeps as a record. A key MAY erase the history of the app's jobs with a right of the app's own for exactly that, and never the security log or another record of who did what.
+- moving a stored secret to a new destination, changing the app's own setting for the proxy of outbound calls or whom the app accepts at a stored secret's destination (rule 7.3), or replacing a secret the app verifies others with (a webhook secret, a signing key).
 
-A leaked key could otherwise make accounts, forge client addresses, send a secret to its own URL or erase the backups that would undo its damage ([ASVS 8.2.1][asvs-8], [7.5.1][asvs-7]). For a new authenticator, NIST [asks][nist-bind] for a sign-in at the lower of two levels: the highest the account can reach, and that of the new authenticator.
+*With `backups`, for an admin within a recent full sign-in, or their API key:*
 
-Changing how anyone signs in, who the app believes a client is, the mail server, or where a secret goes MUST need an owner's recent full sign-in, with both factors while the setting of rule 1.4 is on. Those acts on backups MUST need an admin's. A step-up by the code of an authenticator app alone renews a recent sign-in and is never a full one ([NIST AAL2][nist-aal2], Reauthentication). API: [`RequireRecentFullAuth`](primitives.md#guards). `authKeyCreate`, `authKeyRotate`, `authAdminSSOApply` and `CheckSecondFactorReady` ask for one by themselves.
+- in an app that has been set up, bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off and keeping fewer of them (rule 8.4).
+
+*With the right the app names for it, for a person within a recent sign-in, or an API key:*
+
+- connecting another service or changing its address (`connections`, rule 4.6), creating an API key (`api_keys`, rule 3.4), and erasing the history of the app's jobs (a right of the app's own). Nobody erases the security log or another record of who did what.
+
+*For people alone, whatever a key has:*
+
+- adding, replacing or showing one's own credential (a password, a second factor, a passkey, the secret of a key), rotating an API key or changing what one may do, and any action on the account of an owner or an admin. Ending one session, revoking one's own key and renaming a credential need only a session. Ending all other sessions at once needs a recent sign-in (rule 2.8). Removing one's own second factor needs a session and a proof of a second factor that works now (`authTOTPRemove`),
+- giving somebody a temporary password, and taking a lost factor away (rule 6.4),
+- binding, handing over or confirming who holds one of the app's own account authenticators, or an account at another service that is connected by a sign-in in the browser there. A person who renews the same account at the same destination needs only a session, and it is logged.
+
+Where another rule leaves one of the actions listed above to an owner or an admin, a key with the right named here MAY do it as well. A change of the app's own settings for the sign-in is one action, also where it ends sessions or takes a method from the accounts of admins.
+
+What a key may do is for its person to decide, as it is theirs to hand the key out. So no such key needs a second confirmation, and none ends by force. The form says in one sentence what a right opens, and the security log names the key. A key without the right could otherwise forge client addresses, send a secret to its own URL or erase the backups that would undo its damage ([ASVS 8.2.1][asvs-8], [7.5.1][asvs-7]).
+
+A write that waited MUST ask again, in its own transaction, whether the session or the key still has the right, and for `sign_in` and `backups` whether the key came with its current secret.
+
+A person's recent full sign-in is one with both factors while the setting of rule 1.4 is on. A step-up by the code of an authenticator app alone renews a recent sign-in and is never a full one ([NIST AAL2][nist-aal2], Reauthentication). For a new authenticator, NIST [asks][nist-bind] for a sign-in at the lower of two levels: the highest the account can reach, and that of the new authenticator.
+
+API: [`access.RightSignIn` and `access.RightBackups`](configuration.md#rights-for-api-keys-alone), with `accesswire.SignInAccess()` and `accesswire.BackupsAccess()` for a row, or [`RequireRecentFullAuth`](primitives.md#guards) in the handler for a session. [`RequireRightIn`](configuration.md#saving-rules-from-a-settings-page) asks inside the write. `authKeyCreate`, `authKeyRotate`, `authAdminSSOApply` and `CheckSecondFactorReady` ask a session for a recent full sign-in by themselves.
 
 **4.3. A key on a person-only route MUST be refused with 403 `person_required` before any effect ([RFC 9110, 15.5.4][rfc9110-403]). A session past the window MUST get `auth_recent_auth_required`, so the screen asks for a step-up.** Where a full sign-in is needed, the refusal has the reason `full_sign_in`, and the screen offers a password, a passkey or single sign-on, never a code (`withStepUp` does). API: [The classes](gate.md#the-classes), [`RequireRecentAuth`](primitives.md#guards). The use of a key is recorded only once its route admits it, so a refused one leaves the overlap of rule 3.6 open ([`RecordUse`](primitives.md#api-keys)).
 
 **4.4. The recent-sign-in window MUST be 10 minutes or shorter.** [ASVS 7.5.1][asvs-7] asks for a full sign-in before a sensitive change. One confirmation counts for the whole session until the window ends, in every tab. A rule that asks for more still does: a full sign-in after a code alone (rule 4.2), the current password (rule 1.5), the proof before a second factor goes. API: [`Rules.RecentAuth`](configuration.md#rules), 10 minutes by default.
 
-**4.5. Trusted proxies and the host allowlist MUST be settings in the app, changed only by an owner over HTTPS within a recent full sign-in. The environment never sets them, not at the first start either (rule 7.7), and they are repaired on the host alone.** A wrong entry lets any client forge the address that the limits and the setup read, or opens the app to DNS rebinding ([ASVS 4.1.3][asvs-4]). A new app is opened by its IP address on its HTTPS port, and its first owner saves its name and its proxy there. Where that port cannot be reached, a command on the server saves the name.
+**4.5. Trusted proxies and the host allowlist MUST be settings in the app, changed over HTTPS only by an owner within a recent full sign-in or by an API key with `sign_in` (rule 4.2). The environment never sets them, not at the first start either (rule 7.7), and they are repaired on the host alone.** A wrong entry lets any client forge the address that the limits and the setup read, or opens the app to DNS rebinding ([ASVS 4.1.3][asvs-4]). A new app is opened by its IP address on its HTTPS port, and its first owner saves its name and its proxy there. Where that port cannot be reached, a command on the server saves the name.
 
 **What a trusted proxy may be.** An entry is one address or a network. A setting that trusts every proxy MUST be refused.
 
@@ -371,15 +387,14 @@ Caddy since 2.11.0 and nginx by default send the upstream's host as `Host`, so t
 
 API: `NewTrustedProxies` in `cplieger/go/httpserver` refuses an entry that names everybody and leaves the gateways and the host's own addresses out of every network. Of a gateway entered by itself it only warns, so the app refuses that entry. `ResolveClient` reads the client by the set that `Live` answers, and walks `X-Forwarded-For` from the right past the proxies it trusts, so a chain of them works. Caddy, for example, adds the client to it and ignores what an untrusted sender put there ([defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)).
 
-**4.6. An API key with the right `connections` MAY connect another service, MAY add, replace or clear the credential of one, and MAY change its address in a call that brings every secret that goes there. It MUST NOT read a stored secret, or have one sent anywhere else.** A person who ticks that right lets a program set the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). What a stolen key of this kind can do is to have the app send its content elsewhere. So these limits stand beside it, and they hold for an import of settings and for a change that is carried out later as well:
+**4.6. An API key with the right `connections` MAY connect another service, MAY add, replace or clear the credential of one, and MAY change its address in a call that brings every secret that goes there. It MUST NOT read a stored secret, and without `sign_in` it MUST NOT have one sent anywhere else.** So a program sets the app up by the same calls as the page ([ASVS 13.3.2][asvs-13]). All of this holds for an import of settings too.
 
-- **A stored secret stays where it was approved for.** An owner's recent full sign-in is needed to send it to a new address (rule 7.3), to change the app's own setting for a proxy of outbound calls, and to change whom the app accepts at that address: a certificate check switched off, another root certificate, pin, name or host key. A call that brings every secret for the address MAY set these for its own connection.
-- **Somebody sees it.** The app MUST write each change that a key makes to a connection into the security log, with the key's name and with the address as scheme, host and port alone. The connection itself MUST show which key made or changed it, also after the key is revoked. Every admin MUST be told in the app of a new address and of a replaced credential, in one notice for what a key sets up in one go.
-- **It gives no other right.** Where the other side of a connection decides what runs in the app, the call MUST need the right of rule 4.1 for that as well. Where it decides who may sign in or what somebody may do, it is person-only. What the other side sends does no more than this kind of connection is for.
-- **A test tells a key** whether the connection works and what kind of failure it met, never what the other side answered.
-- A secret the app verifies others with is person-only (rule 4.2). For a connection that a key makes, the app MAY make a new one by itself.
+- **Sending a stored secret elsewhere** is changing its address, the proxy of the app's outbound calls, or whom the app accepts at that address: a certificate check switched off, another root certificate, pin, name or host key. A call that brings every secret for the address MAY set the last for its own connection.
+- **It gives no other right.** Where the other side of a connection decides what runs in the app, the call MUST need the right of rule 4.1 for that as well, and where it decides who may sign in or what somebody may do, `sign_in`.
+- **A test** tells a key without `sign_in` whether the connection works and what kind of failure it met, never what the other side answered, or the app would read the home network to it.
+- **Who it was.** The app MUST write each change into the security log, a key's with its name, and the address as scheme, host and port alone (rule 7.3). The page of a connection names who changed it last, a key beside its person.
 
-A person with the right `connections` MUST confirm with a recent sign-in when they connect something new, when they change an address, and when they type a secret into a connection that a key changed last, whose address the page then shows. A stolen session has every right of its person. An app without a list of rights (rule 3.3) keeps all of this for a person.
+A person with the right `connections` MUST confirm with a recent sign-in when they connect something new or change an address, since a stolen session has every right of its person and nobody handed it out.
 
 **4.7. The security log, the records of refused sign-ins, and every client address, user agent or label of somebody else MUST be readable only by an admin. Everybody else MUST see the entries about their own account and nothing more.** In an app for one person the admin is its owner, and an API key they gave `api_keys`.
 
@@ -394,10 +409,10 @@ API: [A person's own log](security-log.md#a-persons-own-log) (`authActivity`), a
 
 - **What counts as HTTPS.** From anybody outside the trusted set (rule 4.5), a request whose TLS ended at the app's own HTTPS port. From a trusted proxy that passes a request on, one that carries exactly one `X-Forwarded-Proto: https`. Only that field counts for a proxy, on either port, never the TLS of its own connection to the app, since it may have taken plain HTTP from its client. A missing or conflicting field counts as plain. No header of anybody else makes a plain request count.
 - **What a plain request gets.** It reads no session, is no recent sign-in, and its key counts for nothing but the second exception. Every route that takes, shows or issues a credential, logout included, MUST refuse it with 403 `auth_https_required` before it reads a cookie or a body, and before the check of the origin (rule 11.3). On the HTTP port the answers of rule 5.2 come first. The transport MUST be decided before any credential is read.
-- **An API key at home.** A script or a widget often cannot trust the app's own certificate, and the owner decides about their network. The app has to see the program's own loopback or private address, and a default gateway of the app is never one (rule 5.2). An API key that may manage people or API keys MUST NOT work over plain HTTP, and the refusal MUST say why.
+- **An API key at home.** A script or a widget often cannot trust the app's own certificate, and the owner decides about their network. The app has to see the program's own loopback or private address, and a default gateway of the app is never one (rule 5.2). An API key that may manage people, API keys or backups, or set up the sign-in, MUST NOT work over plain HTTP, and the refusal MUST say why.
 - **What is stored.** A stored credential MUST NOT be changed over plain HTTP, by an API key at home neither. On the HTTP port a protocol surface's credential opens only that surface's reads.
 
-API: the app MUST NOT take a key over plain HTTP by itself. [`access.Config.PlainKeys`](plain-http.md#an-api-key-at-home) does, from the home network alone and beside no cookie, and answers `key_manages` to one that manages people or keys. `accesswire`'s guard refuses such a key with `secret_in_clear` on every row that takes a secret, and without a reason on every row that asks people for a recent sign-in. The app sets `httpwire.Access.TakesSecret` on a row whose types do not show the secret, or whose answer shows a new credential. On every route but `authState`, access refuses every other plain request under [its only posture](configuration.md#session-cookie) ([HTTPS only](plain-http.md)).
+API: the app MUST NOT take a key over plain HTTP by itself. [`access.Config.PlainKeys`](plain-http.md#an-api-key-at-home) does, from the home network alone and beside no cookie, and answers `key_manages` to such a key. `accesswire`'s guard refuses such a key with `secret_in_clear` on every row that takes a secret, and without a reason on every row that asks people for a recent sign-in. The app sets `httpwire.Access.TakesSecret` on a row whose types do not show the secret, or whose answer shows a new credential. On every route but `authState`, access refuses every other plain request under [its only posture](configuration.md#session-cookie) ([HTTPS only](plain-http.md)).
 
 **5.3. The first setup MUST take a setup token of everybody but a person who reaches the app straight from the home network, by an address in numbers or `localhost`. It MUST take one of that person too while the app is empty and has found a copy of an older one, when its accounts come from a backup, and after its accounts were reset, by a command on the server or by an update.** Otherwise a stranger who finds the app on the internet before its owner has finished can claim it. At home it is nearly always the owner who comes, and an empty app that a neighbour took is deleted and started again. Behind a copy, a backup or a reset stand people and their data. A name does not do at home, since a hostile page can point its own name at the app. Nor does an address that a forwarder passes on, since every stranger behind it has the same one.
 
@@ -411,7 +426,7 @@ API: [`Locality.TokenRequired`](configuration.md#local-clients) as `Rules.SetupT
 
 - The owner has nothing to configure. The list admits by itself every IP address, `localhost` and the host of every public URL of the app. A further name, such as a second one at home, is the only entry an owner adds, and names match exactly. An IP address is no risk here, since rebinding needs a name, and behind port publishing the app cannot know by which address it is called.
 - It is the one list of rule 4.5, so a name that the check admits is one the certificate covers and the redirect can name.
-- The app's own address MUST be saved only from a page that was opened by it, where `Origin` and `Host` are both that address, or by a command on the server. A save of these names MUST be refused when the app would then no longer answer the request that makes it. So no typing mistake becomes the name that passkeys and links go by.
+- The app's own address MUST be saved only from a page that was opened by it, where `Origin` and `Host` are both that address, by a command on the server, or by an API key with `sign_in`, which has no page. A save of these names MUST be refused when the app would then no longer answer the request that makes it. So no typing mistake becomes the name that passkeys and links go by.
 - The check on the product ports MUST always be active. It MUST first refuse an authority that is not well formed, an IPv6 address without brackets included ([RFC 3986, 3.2.2][rfc3986]). On every port an ambiguous one MUST be refused. While the configuration of the names is broken, only IP addresses and `localhost` pass on the product ports (rule 12.1).
 - The listener of `/metrics` admits IP addresses, `localhost` and the names the operator lists for its scraper, so a rebinding page cannot read it.
 
@@ -616,9 +631,10 @@ API: access answers `503 accounts_unavailable` with `Retry-After: 5` in the gate
 Each of these is a decision, with its reason and what stands in its place.
 
 - **Recovery when everything is lost.** NIST knows no way that rests on who runs the host. Rule 6.3 uses it, because an app at home often has no other channel, and whoever runs the host has the app's data anyway.
-- **A second factor the owner can turn off.** [ASVS 6.3.3][asvs-6] and [NIST AAL2][nist-aal2] require two factors, and ASVS asks that a relaxation has a written reason and controls. Rule 1.4 lets an owner turn it off for every account at once, for an app that nobody reaches from the internet. These apps hold no critical data, run in homes and cannot be in charge of the network. Only the sessions of accounts without a second factor are then at AAL1. The controls are those of rule 1.4. One setting holds for every account, so no admin is exempt unseen. It is on from the first start. A change needs an owner's recent full sign-in and stands in the log. While it is off, a standing warning says that the app should be LAN only, and a condition names the account once somebody comes from the internet. A password used alone still holds at least 15 characters, NIST's minimum for one, passes the check of rule 1.5 and locks under rule 1.17. Whoever enrolled TOTP is still asked for it.
+- **A second factor the owner can turn off.** [ASVS 6.3.3][asvs-6] and [NIST AAL2][nist-aal2] require two factors, and ASVS asks that a relaxation has a written reason and controls. Rule 1.4 lets an owner turn it off for every account at once, for an app that nobody reaches from the internet. These apps hold no critical data, run in homes and cannot be in charge of the network. Only the sessions of accounts without a second factor are then at AAL1. The controls are those of rule 1.4. One setting holds for every account, so no admin is exempt unseen. It is on from the first start. A change needs an owner's recent full sign-in, or an API key they gave `sign_in`, and stands in the log. While it is off, a standing warning says that the app should be LAN only, and a condition names the account once somebody comes from the internet. A password used alone still holds at least 15 characters, NIST's minimum for one, passes the check of rule 1.5 and locks under rule 1.17. Whoever enrolled TOTP is still asked for it.
 - **The second factor of people from a login service.** [NIST AAL2][nist-aal2] and [ASVS 6.8.4][asvs-6] ask an app to check how strongly the provider signed somebody in. Rule 1.4 does not. Whoever sets up a provider replaces the app's own sign-in with it, and decides there, once for all apps, how strong it is. Providers also say it in different ways or not at all.
 - **Programs that share the app's user.** [ASVS 8.4.2][asvs-8] (level 3) and [13.2.2][asvs-13] ask for several layers in front of an administrative interface, and for the least privilege between parts. Rule 4.8 lets a terminal and an agent run as the app itself. The container belongs to the person who starts them, and a wall inside it would guard them against themselves. The right `commands` and the sign-in keep others out.
+- **An API key for everything.** [ASVS 7.5.1][asvs-7] asks for a full sign-in before a change of how somebody signs in, and [8.4.2][asvs-8] for several layers in front of an administrative interface. By rule 4.2 a person MAY tick every right on an API key, those for the sign-in and the backups too, so that a program sets the whole app up. Whoever has such a key can let themselves in for good. The controls: nothing but `view` is ticked at first. A right that opens that much says so in the form. Only an owner can tick it, it works over HTTPS alone, and the security log names the key at each change.
 - **The CSRF token.** [NIST][nist-bindings] asks for a token of the session in the body of each POST and PUT. Rule 11.3 refuses a write without Fetch Metadata or an exact origin instead, which the [OWASP sheet][owasp-csrf] accepts as a primary defence.
 - **Notices.** [NIST][nist-notify] requires a notice outside the session. Rule 6.8 requires it only of an app that has such a channel, because bringing mail or push to every app is beyond them. NIST also asks for two addresses of each account. access keeps one, the name the person signs in with. Its mails wait in memory, so a restart loses those that have not gone out ([A note after a change](mail.md#a-note-after-a-change)). The security log and the notice at the next sign-in hold them all. An app without such a channel, or one that departs on addresses or delivery, MUST say so in its docs.
 - **The TOTP window.** Rule 1.16 accepts the step before and after the current one, as RFC 6238 allows for the time a code is on its way and for a clock that drifts, and ASVS 6.5.5 caps the life of a code at 30 seconds. A code works once either way. So a guess has three codes to hit in place of one, and the lock after failed tries bounds the guesses.
@@ -632,7 +648,7 @@ Each of these is a decision, with its reason and what stands in its place.
 - **Plain HTTP on the host and at home.** [ASVS 12.3.1 and 12.3.3][asvs-12] ask for encryption on every connection, those of monitoring and between internal services included. Rule 5.2 keeps four plain paths. They are accepted risks, because these apps hold no critical data, run in homes and cannot be in charge of the network. Every other credential stays on HTTPS from the browser onward.
   - *A proxy on the app's host* sends to the HTTP port. That hop never leaves the host. On a network shared with other containers a compromised one can read it, which an owner closes as rule 4.5 says.
   - *A protocol surface* takes its own credential, never an access key (rule 3.2), and only from the addresses that rule 5.2 names, because its clients cannot trust a local root and would otherwise turn certificate checks off. Whoever listens between the client and the app reads that credential and the contents, and can use it or change the answer. It opens only the surface's reads and is revocable on its own. The app's documentation tells an owner whose client comes across a network they do not trust to use the HTTPS port or a tunnel.
-  - *An API key of a program at home* crosses in clear for the same reason, and whoever listens there can use it until it is deleted. So one that may manage people or API keys never works there. The app's documentation tells people to give such a key few rights and an end.
+  - *An API key of a program at home* crosses in clear for the same reason, and whoever listens there can use it until it is deleted. So one that may manage people, API keys or backups, or set up the sign-in, never works there. The app's documentation tells people to give such a key few rights and an end.
   - *The listener for `/metrics`* carries no credential.
 - **Backups not encrypted.** The OWASP sheets on [secrets][owasp-backup] and on [databases][owasp-database] ask for it. Rule 8.2 keeps every secret and every credential out of a backup, and leaves the encryption of the rest to the owner's own tools. Without a key of the app's own, a backup comes back on a new machine when the old one is lost with everything on it. What remains readable is what people made and who they are, and who may read that is the owner's to decide (rule 8.10).
 
@@ -663,7 +679,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 2.1 | access's cookie, with every attribute it sets. | here |
 | 2.2 | A cookie name and a host name of the app's own, and no `Cookie` header in a log. | here |
 | 2.3 | `SameSite=Lax`. | here |
-| 2.4 | 7 days without use on a trusted device, 30 minutes on any other, both set by an owner. | here |
+| 2.4 | 7 days without use on a trusted device, 30 minutes on any other, both an owner's setting. | here |
 | 2.5 | While somebody uses the app, their provider is asked once an hour, and a no ends what came through it. | here |
 | 2.6 | At most 50 sessions for each user. | here |
 | 2.7 | A new token at every sign-in and step-up, and the old one ends. | here |
@@ -674,7 +690,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 3.1 | access's API keys, shown once. | here |
 | 3.2 | Keys in the header only. A protocol surface has a credential of its own, listed in the docs. | here |
 | 3.3 | One short list of rights, and every route asks for one or says why not. | here |
-| 3.4 | No key raises itself. `users` and `api_keys` are given one by one. | here |
+| 3.4 | No key raises itself. Everything else is for its person to tick, and only `view` is ticked at first. | here |
 | 3.5 | Nobody makes a key for somebody else, but the server for an owner. | here |
 | 3.6 | A key's rights, pause and secret change without a new key. A new password asks about the keys. | here |
 | 3.7 | A cookie and a key together are refused. | here |
@@ -687,11 +703,11 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 3.14 | A child process has as few rights as it can, never a person's session. | here |
 | 3.15 | A kept answer goes only to the same caller, and is a receipt or a refusal, without secrets. | here |
 | 4.1 | Every route declares its kind, and execution routes are marked. | here |
-| 4.2 | The listed actions are for a person alone. | here |
-| 4.3 | A key gets 403 `person_required` there, before any effect. | here |
+| 4.2 | The listed actions are for an owner, an admin or a key they ticked it on, and a few for people alone. | here |
+| 4.3 | A key gets 403 `person_required` where only people may act, before any effect. | here |
 | 4.4 | A recent sign-in is at most 10 minutes old. | here |
-| 4.5 | Trusted proxies and host names are an owner's settings, no gateway among them, and the docs give both setups. | here |
-| 4.6 | A key with `connections` connects services, and brings every secret for an address that it chooses. | here |
+| 4.5 | Trusted proxies and host names are an owner's settings, or a key's with `sign_in`, no gateway among them, and the docs give both setups. | here |
+| 4.6 | A key with `connections` connects services, and without `sign_in` brings every secret for an address that it chooses. | here |
 | 4.7 | The log is for admins. Everybody else sees their own entries. | here |
 | 4.8 | A terminal needs the right `commands`, and the docs say what that opens. | [our own apps](our-apps-standard.md#who-may-do-what) |
 | 4.9 | Lent credentials are listed, brokered, recorded and revocable. | [our own apps](our-apps-standard.md#who-may-do-what) |
@@ -726,7 +742,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 8.1 | Accounts and security settings in a store of their own. | here |
 | 8.2 | A backup opens nothing. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.3 | A restore takes a name from the list, and refuses what is damaged or foreign. | [our own apps](our-apps-standard.md#backup-and-restore) |
-| 8.4 | Restoring, deleting and fewer backups need an admin, and the log comes first. A key may set the backups up. | [our own apps](our-apps-standard.md#backup-and-restore) |
+| 8.4 | Restoring, deleting and fewer backups need an admin or a key with `backups`, and the log comes first. `settings` sets the backups up. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.5 | A backup every night, read back, with a standing condition when one fails. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.6 | No store is replaced while it is open. All files come back, or none. | [our own apps](our-apps-standard.md#backup-and-restore) |
 | 8.7 | A restore lets nobody in and changes nobody's access. | here |

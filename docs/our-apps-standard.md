@@ -89,13 +89,13 @@ The documentation tells the operator to publish the HTTPS port under its own num
 
 **7.2. A save MUST keep a secret that its body leaves out, replace it with a string that is not empty, and clear it only when its path is listed in `clear`.** An empty string, an unknown or required path in `clear`, and a field both set and cleared MUST be refused, and the whole save with them ([ASVS 16.5.3][asvs-16]).
 
-**7.3. A secret MUST be bound to where it is sent. Its approved destination is a scheme, host, port and the beginning of a path. Saving another destination for a stored secret needs an owner's recent full sign-in and seals the secret again in the same write. That holds for every setting that changes it: scheme, host, port, path or proxy. The app MUST check each request's target against it, through a proxy too.** A key that could turn a credential elsewhere could steal it ([ASVS 13.2.4 and 13.2.5][asvs-13]). A save or a test that brings the secret along with its destination is no such change, since it sends nothing stored. What is saved is sealed and each target checked all the same.
+**7.3. A secret MUST be bound to where it is sent. Its approved destination is a scheme, host, port and the beginning of a path. Saving another destination for a stored secret needs an owner's recent full sign-in, or an API key with `sign_in` (rule 4.2), and seals the secret again in the same write. That holds for every setting that changes it: scheme, host, port, path or proxy. The app MUST check each request's target against it, through a proxy too.** A key that could turn a credential elsewhere could steal it ([ASVS 13.2.4 and 13.2.5][asvs-13]). A save or a test that brings the secret along with its destination is no such change, since it sends nothing stored. What is saved is sealed and each target checked all the same.
 
 *A connection test* MAY send a stored secret to a destination that the caller supplies.
 
-- It needs what a save of that destination needs, an owner's recent full sign-in. Whoever has that could save the destination anyway.
-- It MUST be a same-origin POST (rule 11.3). The destination passes every check of a save, and is approved for that test alone. The test writes no setting and seals nothing.
-- Before the call the app MUST commit an entry in its security log, in a transaction of its own (rule 10.4), and MUST NOT send when that fails. The entry names the owner and the destination's scheme, host and port. It never names the path, the secret or a raw URL, since a path can hold a credential. A host or port that holds one, or does not fit the 256 bytes of the entry, is named by a fixed marker.
+- It needs what a save of that destination needs. Whoever has that could save the destination anyway.
+- It MUST be a POST, from a page a same-origin one (rule 11.3). The destination passes every check of a save, and is approved for that test alone. The test writes no setting and seals nothing.
+- Before the call the app MUST commit an entry in its security log, in a transaction of its own (rule 10.4), and MUST NOT send when that fails. The entry names the owner, or the key and its owner, and the destination's scheme, host and port. It never names the path, the secret or a raw URL, since a path can hold a credential. A host or port that holds one, or does not fit the 256 bytes of the entry, is named by a fixed marker.
 
 *The target* is the address the app dials, and with a proxy the one it asks the proxy to connect to. Where a person or a setting supplied it, the app resolves the name itself, checks every address, and dials the checked one or asks the proxy for it. So nobody can change the address of the name in between.
 
@@ -156,17 +156,17 @@ API: `NoBackup` and `Secret` of a part in `cplieger/go/sqlitestore` name what st
 
 Keeping strangers out of the folder is the owner's part (rule 8.10). Whoever can write there can still change what a note in a backup says, or a person's number at the single sign-on provider. An owner who restores from such a folder replaces those links with `relink-oidc` before they switch the people on ([Commands on the server](server-commands.md)). Rules 8.2 and 8.7 keep a changed backup from letting anybody in by another way. API: `sqlitestore.ErrForeign`.
 
-**8.4. In an app that has been set up, these MUST need an admin with a recent full sign-in and MUST refuse every key: bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off, and keeping fewer of them.** A restore replaces everything people have made, and fewer backups or none can end what would undo an attacker's damage ([ASVS 8.2.1][asvs-8]).
+**8.4. In an app that has been set up, these MUST need an admin with a recent full sign-in, or an API key with the right `backups` (rule 4.2): bringing back a backup or an earlier state, deleting a backup, switching the nightly backups off, and keeping fewer of them.** A restore replaces everything people have made, and fewer backups or none can end what would undo an attacker's damage ([ASVS 8.2.1][asvs-8]).
 
 - A person or an API key with the right `settings` MAY set the backups up: choose the folder and the hour, switch the nightly ones on, and keep more of them. That ends nothing, so a program may do it for its person.
-- Before a restore the app MUST say which backup it is and from when, that everything made since will be gone, and what stays. It goes on only once the person has confirmed that.
+- Before a restore the app MUST say which backup it is and from when, that everything made since will be gone, and what stays. It goes on only once the person has confirmed that. A key's call says which backup it means, and is asked for no more.
 - Before each of these acts the app MUST write into the security log who does it and to which backup, and MUST NOT go on when it cannot. The line comes first, since the restore replaces the open store, while today's accounts stay and the line with them (rule 8.7). It says what was asked for. After its start the app shows how that went. The host command and the first setup write none, since nobody is signed in there.
 - A key MAY start a backup, with a right for it, and then the app MUST limit how often. That harms nothing, as long as it cannot fill the disk.
 - The app MUST NOT offer a backup as a download, since that takes everybody's names and addresses to whatever device asked.
 
-API: `backupapi` in `cplieger/go/storewire` ([Backups over the API](https://github.com/cplieger/go/blob/dev/storewire/docs/backups.md)). It refuses to start when its `Restore` lets a key in, asks for no recent full sign-in or names no right. That only admins have that right is the app's to see to. It gives a key one backup in five minutes. In its `Before` the app calls [`Service.AppendLog`](security-log.md#app-entries).
+API: `backupapi` in `cplieger/go/storewire` ([Backups over the API](https://github.com/cplieger/go/blob/dev/storewire/docs/backups.md)). It refuses to start when its `Restore` asks people for no recent full sign-in or names no right. Give it `accesswire.BackupsAccess()`. It gives a key one backup in five minutes. In its `Before` the app calls [`Service.AppendLog`](security-log.md#app-entries).
 
-**8.5. The app MUST make a backup every night by itself, unless a person has switched that off. It MUST read each one back and compare it before it counts.** A backup nobody has read back may turn out empty on the day it is needed.
+**8.5. The app MUST make a backup every night by itself, unless somebody who may by rule 8.4 has switched that off. It MUST read each one back and compare it before it counts.** A backup nobody has read back may turn out empty on the day it is needed.
 
 - A run that fails MUST NOT remove any backup. By itself the app MUST remove only backups it has made, and it MUST NOT write over a file it has not made. Those of another installation in the same folder, and those from before the store was lost, go only when a person deletes them.
 - A failed run, a night that was missed and a chosen folder that is not there MUST each show as a standing condition until a good backup is made, since nobody reads a line in the log.
@@ -230,7 +230,7 @@ There is no inline script or style. `'self'` admits every path of the app's orig
 **11.10. A request to a destination that a caller or a setting supplies MUST pass an SSRF guard at every redirect, retry and connection it makes. Every response body that the app reads MUST be capped.** [ASVS 1.3.6][asvs-1] and the [OWASP sheet][owasp-ssrf].
 
 - A destination that is fixed in the app's code needs no guard only when every one it can reach, its redirects included (rule 7.3), is fixed too.
-- An outbound proxy is a setting of the operator that may be a private address, and its change is person-only (rule 4.2). Through such a proxy the app MUST refuse a destination that a caller picks, unless it asks the proxy for an address that it has checked itself (rule 7.3), or the proxy itself refuses what the guard would refuse, where it dials.
+- An outbound proxy is a setting of the operator that may be a private address, and its change is an owner's, or an API key's with `sign_in` (rule 4.2). Through such a proxy the app MUST refuse a destination that a caller picks, unless it asks the proxy for an address that it has checked itself (rule 7.3), or the proxy itself refuses what the guard would refuse, where it dials.
 
 API: `cplieger/go/ssrf` and `io.LimitReader`.
 
