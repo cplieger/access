@@ -125,7 +125,7 @@ func (w *world) presenting(t testing.TB, p presented) cred {
 	t.Helper()
 	switch p {
 	case everyRightKey:
-		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: adminRights}).Plaintext)
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: everyRight}).Plaintext)
 	case otherRightKey:
 		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: []string{"read"}}).Plaintext)
 	case staleSession:

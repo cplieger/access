@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/httpwire"
 )
@@ -27,6 +28,19 @@ var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_r
 // FullSignIn reports whether the person-only action needs a recent full
 // sign-in, which a step-up by a code alone does not give.
 func FullSignIn(action string) bool { return slices.Contains(fullSignInActions, action) }
+
+// ActionRight is the right an action takes in place of a person alone: an API key
+// that has it may take the action, and a session without it may not. Empty is an
+// action of people alone.
+func ActionRight(action string) string {
+	switch action {
+	case "sign_in_methods", "trusted_proxies", "secret_retarget":
+		return access.RightSignIn
+	case "keep_fewer_backups":
+		return access.RightBackups
+	}
+	return ""
+}
 
 // Row is how a Guard decides a row: the gate row that runs first, whose Right
 // is the row's Scope, then in Admit the kinds the row takes.

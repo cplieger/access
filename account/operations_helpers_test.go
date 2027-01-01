@@ -33,6 +33,7 @@ const (
 	classOwnKeys     // key_scope with the right api_keys
 	classManageUsers // key_permission with the right users
 	classCreateKeys  // key_permission with the right api_keys
+	classSignIn      // key_permission with the right sign_in
 	classOutOfBand   // takes an Actor, and admits only an out-of-band one
 )
 
@@ -1230,7 +1231,7 @@ func adminOperations() []operation {
 				return err
 			}, want: none, actor: actorOf(p)}
 		}},
-		{name: "ApplySSO", class: classRecentAuth, transport: plainRefused, ownerOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "ApplySSO", class: classSignIn, transport: plainRefused, ownerOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			storeMode(t, w.mem, account.SSOOnly)
 			u := w.user(t)
 			rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: true}

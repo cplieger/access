@@ -28,6 +28,9 @@ type Right struct {
 	// Warning marks a right a form warns about: whoever has it can in effect
 	// do everything the app can. It is always set on access.RightCommands.
 	Warning bool `json:"warning,omitempty"`
+	// KeysOnly marks a right that is ticked on an API key and never on a person:
+	// access.RightSignIn and access.RightBackups. New sets it.
+	KeysOnly bool `json:"keys_only,omitempty"`
 }
 
 // commonRights are the rights that mean the same in every app.
@@ -38,6 +41,8 @@ var commonRights = []Right{
 	{Name: access.RightCommands, Label: "Run commands", Allows: "Have programs run on the machine, and read what they print.", Warning: true},
 	{Name: access.RightUsers, Label: "Manage users", Allows: "Invite, change and remove people who do not have this permission themselves."},
 	{Name: access.RightAPIKeys, Label: "Make API keys", Allows: "Create API keys with at most the same permissions."},
+	{Name: access.RightSignIn, Label: "Set up the sign-in", Allows: "Change the login service, the mail server, the app's address, the trusted proxies and the second factor, and send a stored password to a new address. Whoever has this key can let themselves in for good.", Warning: true, KeysOnly: true},
+	{Name: access.RightBackups, Label: "Manage backups", Allows: "Bring a backup back, delete backups, and keep fewer or none.", KeysOnly: true},
 }
 
 // keysAlone is what access.RightAPIKeys allows in an app of one person, where
@@ -68,7 +73,7 @@ func fillCommon(r *Right, common Right, onePerson bool) {
 			r.Allows += " Read the security log."
 		}
 	}
-	r.Label, r.Allows, r.Warning = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning
+	r.Label, r.Allows, r.Warning, r.KeysOnly = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning, common.KeysOnly
 }
 
 // completeRights is New's check of Config.Rights, each common one filled in:
@@ -92,6 +97,8 @@ func completeRights(list []Right, onePerson bool) ([]Right, error) {
 			fillCommon(r, commonRights[c], onePerson)
 		case r.Label == "" || r.Allows == "":
 			return nil, refuse("needs a Label and an Allows sentence")
+		case r.KeysOnly:
+			return nil, refuse("sets KeysOnly, which New decides")
 		case slices.ContainsFunc(commonRights, func(c Right) bool { return c.Label == r.Label }):
 			return nil, refuse("has the label of a right that means the same in every app")
 		}
@@ -113,7 +120,13 @@ func (s *Service) hasRight(name string) bool {
 	return slices.ContainsFunc(s.rights, func(r Right) bool { return r.Name == name })
 }
 
-// everyRight is the names of the app's rights.
+// forPeople reports whether the app's list has name for a person.
+func (s *Service) forPeople(name string) bool {
+	return slices.ContainsFunc(s.rights, func(r Right) bool { return r.Name == name && !r.KeysOnly })
+}
+
+// everyRight is the names of the app's rights, and peoplesRights of those a
+// person has.
 func (s *Service) everyRight() []string {
 	names := make([]string, len(s.rights))
 	for i := range s.rights {
@@ -122,16 +135,29 @@ func (s *Service) everyRight() []string {
 	return names
 }
 
+func (s *Service) peoplesRights() []string {
+	return slices.DeleteFunc(s.everyRight(), func(n string) bool { return !s.forPeople(n) })
+}
+
+// pickPeoplesRights is pickRights for a person, to whom a right for API keys alone
+// is ErrUnknownRight.
+func (s *Service) pickPeoplesRights(names []string) ([]string, error) {
+	if slices.ContainsFunc(names, func(n string) bool { return !s.forPeople(n) }) {
+		return nil, ErrUnknownRight
+	}
+	return s.pickRights(names)
+}
+
 // pickRights is the names someone chose as they are stored: in the order of
 // the app's list, none twice. A name outside the list is ErrUnknownRight, and
-// no name at all ErrNoRights, unless the app has none to choose from.
+// no name at all ErrNoRights, unless the app tells no people apart.
 func (s *Service) pickRights(names []string) ([]string, error) {
 	for _, n := range names {
 		if !s.hasRight(n) {
 			return nil, ErrUnknownRight
 		}
 	}
-	if len(names) == 0 && len(s.rights) != 0 {
+	if len(names) == 0 && len(s.peoplesRights()) != 0 {
 		return nil, ErrNoRights
 	}
 	return s.orderRights(names), nil
@@ -149,12 +175,17 @@ func (s *Service) orderRights(names []string) []string {
 	return out
 }
 
+// orderPeoplesRights is orderRights for a person.
+func (s *Service) orderPeoplesRights(names []string) []string {
+	return slices.DeleteFunc(s.orderRights(names), func(n string) bool { return !s.forPeople(n) })
+}
+
 // checkRuleRights is the check of the rights a Rules value gives, whatever the
 // app's list holds: whoever joins by a sign-up or a login service gets some,
 // and a sign-up never gives access.RightUsers or access.RightAPIKeys.
 func (s *Service) checkRuleRights(r *Rules) error {
 	switch {
-	case len(s.rights) == 0:
+	case len(s.peoplesRights()) == 0:
 		return nil
 	case r.Registration != RegistrationOff && len(r.RegistrationRights) == 0:
 		return &RulesError{Field: fieldRegistrationRights, Reason: "empty while sign-ups are on"}
@@ -178,8 +209,8 @@ func (s *Service) checkRuleNames(r *Rules) error {
 		{fieldProvisioning, r.Provisioning.named()},
 	} {
 		for _, n := range f.names {
-			if !s.hasRight(n) {
-				return &RulesError{Field: f.field, Reason: "names a right the app does not have"}
+			if !s.forPeople(n) {
+				return &RulesError{Field: f.field, Reason: "names a right the app does not have for people"}
 			}
 		}
 	}
@@ -188,9 +219,9 @@ func (s *Service) checkRuleNames(r *Rules) error {
 
 // noneLeft reports whether nothing of given, the rights the rules give somebody
 // who joins, is in the app's list, so that nobody gets an account that may do
-// nothing. An app without rights gives none, and that is no lack.
+// nothing. An app without rights for people gives none, and that is no lack.
 func (s *Service) noneLeft(given []string) bool {
-	return len(s.orderRights(given)) == 0 && len(s.rights)+len(given) != 0
+	return len(s.orderPeoplesRights(given)) == 0 && len(s.peoplesRights())+len(given) != 0
 }
 
 // counted is u with the rights of the app's list alone, as an actor's user is
@@ -204,7 +235,7 @@ func (s *Service) counted(u *access.User) *access.User {
 // CountingRights is the rights of k that count while its user is u: those of
 // the app's list that u has as well.
 func (s *Service) CountingRights(k *access.Key, u *access.User) []string {
-	return slices.DeleteFunc(s.orderRights(k.Rights), func(right string) bool { return !u.May(right) })
+	return slices.DeleteFunc(s.orderRights(k.Rights), func(right string) bool { return !s.counted(u).May(right) })
 }
 
 // manages reports whether u manages the others: an owner or a holder of
