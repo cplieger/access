@@ -16,8 +16,6 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
-## An API key may connect a service
-
 ## An API key may do whatever its person ticks
 
 Until now some changes were a person's alone. An API key makes them too now, once its person has ticked it, so a program can set the whole app up. The [security standard](app-security-standard.md) says so in rules 4.2, 4.6 and 8.4.
