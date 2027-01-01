@@ -77,7 +77,7 @@ Until now some changes were a person's alone. An API key makes them too now, onc
 7. **The single sign-on mode** (`authAdminSSOApply`) can be changed by a key with `sign_in`. Its class is `recent_or_key_right`.
 8. **`create-key` on the server** gives every right that you name, `users`, `api_keys` and `sign_in` too. The refusal `right_not_allowed` is gone.
 9. **Over plain HTTP at home** a key with `sign_in` or `backups` is refused like one that manages people.
-10. **The security log** has the changes of the sign-in settings now, by a person and by a key: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` and `signin.mail_tested` ([What the log says](signin-settings.md#what-the-log-says)). Give each a sentence where you show the log, or take the shared ones of `@cplieger/ui`. The history of the settings names a key beside its person, `owner@example.org (API key Setup)`.
+10. **The security log** has the changes of the sign-in settings now, by a person and by a key: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` and `signin.mail_tested`, and one for each section of your own there, such as `signin.reach_changed` for the trusted proxies ([What the log says](signin-settings.md#what-the-log-says)). Give each a sentence where you show the log, or take the shared ones of `@cplieger/ui`. The history of the settings names a key beside its person, `owner@example.org (API key Setup)`.
 11. **`account.Right` has one field more,** `KeysOnly`. Name the fields where you write one without their names.
 
 Four smaller changes of the standard:

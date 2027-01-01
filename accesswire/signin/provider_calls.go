@@ -162,7 +162,6 @@ func (c calls) providerRow() settingsapi.Row {
 	if one := c.set.login.one; one != nil {
 		return &settingsapi.Section[OwnProvider, ProviderSecrets]{
 			Section: one, Title: title, Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded}, Warns: []errcode.Code{CodeProviderLockedOut}, Owners: owners,
-			Saved: noted[OwnProvider](c, "provider_changed"),
 			Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *OwnProvider, now OwnProvider) error {
 				next := now.whole()
 				return c.provider(ctx, q, f, &next)
@@ -172,7 +171,6 @@ func (c calls) providerRow() settingsapi.Row {
 	return &settingsapi.Section[Provider, ProviderSecrets]{
 		Section: c.set.login.many, Title: title, Owners: owners,
 		Codes: []errcode.Code{CodeProviderNoAddress, CodeProviderNeeded, CodeProviderUsersForAll}, Warns: []errcode.Code{CodeProviderLockedOut, CodeProviderEverybody},
-		Saved: noted[Provider](c, "provider_changed"),
 		Rule: func(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, _ *Provider, now Provider) error {
 			return c.provider(ctx, q, f, &now)
 		},
