@@ -12,7 +12,7 @@ TOTP is optional. Set `account.Config.TOTP` to wire it, and leave it zero to off
 cfg.TOTP = account.TOTPConfig{Sealer: keys.Sealer(), Issuer: "My App"} // keys is your app's key file
 ```
 
-- `Sealer` seals each user's TOTP secret before your store sees it ([What access seals](primitives.md#what-access-seals)). Keep the key file for the life of your store, because a secret no key opens cannot check a code.
+- `Sealer` seals each user's TOTP secret before your store sees it ([What access seals](primitives.md#what-access-seals)). Keep the key file for the life of your store, because a secret no key opens cannot check a code. Seal with the key file itself, never with a key of your own in a table: a backup leaves such a table out, while a restore keeps the people of today with their authenticator apps, and then no code counts any more.
 - `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set, unless `Away` takes the place of the sealer.
 - `Rules.DisableTOTP` turns enrolment and the code step off at run time. A stored record is kept and counts as absent until the switch is off again.
 
