@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,11 +21,6 @@ import (
 )
 
 const rehashSkipped = "access.password.rehash_skipped"
-
-func isHexName(s string) bool {
-	_, err := hex.DecodeString(s)
-	return len(s) == 64 && err == nil
-}
 
 // twoShares is the smallest budget a Hasher at fastParams takes: two
 // verifications' shares.
@@ -164,8 +158,8 @@ func TestEqualWorkArms(t *testing.T) {
 			if !slices.Equal(shape, want) {
 				t.Fatalf("store calls = %v, want %v and nothing after", shape, want)
 			}
-			if name := calls[5].arg; !isHexName(name) || calls[6].arg != name {
-				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[6].arg)
+			if name := account.FailureName(p.svc, username); calls[5].arg != name || calls[6].arg != name {
+				t.Errorf("record names = %q read, %q written; want %q", calls[5].arg, calls[6].arg, name)
 			}
 			if got := p.events.all(); len(got) != 0 {
 				t.Errorf("events = %v, want none", got)
