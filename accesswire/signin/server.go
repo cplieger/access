@@ -3,7 +3,6 @@ package signin
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
@@ -115,7 +114,7 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 		return account.RulesImpact{}, refused
 	}
 	if len(st.Changed) != 0 {
-		if err := appendLog(ctx, tx, accounts, account.OutOfBand(byServer), "address_changed", strings.Join(st.Changed, ", ")); err != nil {
+		if err := appendLog(ctx, tx, accounts, account.OutOfBand(byServer), "address_changed", fieldNames(st.Changed)); err != nil {
 			return account.RulesImpact{}, err
 		}
 	}
