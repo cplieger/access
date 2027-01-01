@@ -58,7 +58,7 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 ## An API key may connect a service
 
-The [security standard](app-security-standard.md) changed in four rules. No code of access changes.
+The [security standard](app-security-standard.md) changed in five rules. No code of access changes.
 
 1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may choose an address for which it brings every secret. Until now only a person could.
    - **The row:** give it the right `connections` and both schemes, and take `PersonOnly` off. Leave `RecentAuth`: it asks people alone, and they go on confirming. In a gate of your own it is an `Either` row, and the handler asks `RequireRecentAuth` of a session only. An app without a list of rights keeps these rows for a person.
@@ -69,6 +69,7 @@ The [security standard](app-security-standard.md) changed in four rules. No code
 2. **History (rule 4.2).** A key may erase the history of your jobs where your app has a right of its own for exactly that: name it on the row and take `PersonOnly` off. The security log stays out of it.
 3. **Programs (rule 3.5)** have no accounts. A program uses an API key of a person.
 4. **Limits (rule 1.17).** Set no limit on the sign-in tries of all clients together. One for each client address stays.
+5. **Backups (rule 8.4).** A person or an API key with the right `settings` may choose the folder and the hour, switch the nightly backups on and keep more of them. Fewer, none, a restore and a deletion still need an admin who has just signed in, and no key.
 
 ## Every admin hears that the second factor is off
 
