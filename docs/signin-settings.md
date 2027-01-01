@@ -61,6 +61,8 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 
 ## The calls
 
+Register `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in the generator of your app's document if you name `Pages`. It refuses to run without them.
+
 | Call | Address | What it does |
 | --- | --- | --- |
 | `signin.address.get`, `signin.factors.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/factors`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
