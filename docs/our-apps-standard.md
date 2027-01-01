@@ -236,7 +236,7 @@ API: `cplieger/go/ssrf` and `io.LimitReader`.
 
 ## Outages and store failure
 
-**12.1. The app MUST start whatever its configuration holds. A broken setting MUST fail closed: no trusted proxy, and only the valid names of the host allowlist. When none is valid, only IP addresses and `localhost` pass on the product ports.** The check stays active (rule 5.4), so a typing mistake never turns a list into "allow all" ([ASVS 16.5.2 and 16.5.3][asvs-16]). An entry for a trusted proxy that rule 4.5 refuses, at the start or after a change of the network interfaces, makes that setting broken. The page shows a condition that names the setting and the position of the entry, never its value (rule 10.2). API: `NewAuthorities` and `ParseHostSetting` in `cplieger/go/httpserver`.
+**12.1. The app MUST start whatever its configuration holds. A broken setting MUST fail closed: no trusted proxy, and only the valid names of the host allowlist. When none is valid, only IP addresses, `localhost` and `<app>.internal` pass on the product ports.** The check stays active (rule 5.4), so a typing mistake never turns a list into "allow all" ([ASVS 16.5.2 and 16.5.3][asvs-16]). An entry for a trusted proxy that rule 4.5 refuses, at the start or after a change of the network interfaces, makes that setting broken. The page shows a condition that names the setting and the position of the entry, never its value (rule 10.2). API: `NewAuthorities` and `ParseHostSetting` in `cplieger/go/httpserver`.
 
 **12.3. While a store of the product cannot open, the sign-in MUST keep working, and the routes that read that store MUST answer `503 store_unavailable`.** Where the app's own page cannot bring a backup back then, the host command does (rule 8.6).
 
