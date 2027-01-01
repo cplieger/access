@@ -111,7 +111,7 @@ const (
 )
 
 const (
-	secretPassword = "password" //nolint:gosec // G101: a field's name
+	secretPassword = "password"
 	testsAnHour    = 10
 	testTime       = 30 * time.Second
 )
