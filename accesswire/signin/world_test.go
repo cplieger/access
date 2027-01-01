@@ -117,7 +117,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Notes"},
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	w.api = must(w.table(must(w.set.Adapter(w.accounts))))

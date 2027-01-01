@@ -38,7 +38,7 @@ type codeCheck struct {
 // newCodeCheck is a check of raw for u, for countCode, which owns it.
 func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 	return codeCheck{
-		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP},
+		ref:     FailureRef{Name: s.failureName(u.ID, u.Username), Method: access.MethodTOTP},
 		userID:  u.ID,
 		raw:     raw,
 		field:   fieldCode,

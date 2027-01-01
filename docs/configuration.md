@@ -317,7 +317,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 
 ## Account service
 
-`account.New(ctx, cfg)` takes an `account.Config`. It refuses a nil `Store`, `Policy`, `Authenticator`, `Hasher`, `Limiter` or `Rules`, a `FailureKey` that is not 32 bytes, a half-set `TOTP`, a `PendingSealer` with no key, a `Rights` entry that breaks the rules of [Rights](#rights), a `FirstOwner` whose `OwnerCodes()` holds a code that is not of `a-z`, `0-9` and `_`, or holds one twice, a negative `CleanupInterval`, `MaxPending`, `LogMaxAge`, `LogMaxChanges` or `LogMaxSessions`, and a `Rules()` value that the service's rules check refuses ([Rules](#rules)). `New` refuses a store that is set up and has no enabled owner ([Owners](#owners)), before it writes anything. Before it returns, it trims the [security log](security-log.md) to its caps and `LogMaxAge` and sweeps the failure records, and it returns a store error from the trim or the sweep.
+`account.New(ctx, cfg)` takes an `account.Config`. It refuses a nil `Store`, `Policy`, `Authenticator`, `Hasher`, `Limiter` or `Rules`, a half-set `TOTP`, a `PendingSealer` with no key, a `Rights` entry that breaks the rules of [Rights](#rights), a `FirstOwner` whose `OwnerCodes()` holds a code that is not of `a-z`, `0-9` and `_`, or holds one twice, a negative `CleanupInterval`, `MaxPending`, `LogMaxAge`, `LogMaxChanges` or `LogMaxSessions`, and a `Rules()` value that the service's rules check refuses ([Rules](#rules)). `New` refuses a store that is set up and has no enabled owner ([Owners](#owners)), before it writes anything. Before it returns, it trims the [security log](security-log.md) to its caps and `LogMaxAge` and sweeps the failure records, and it returns a store error from the trim or the sweep.
 
 | Field | What it sets | Default |
 | --- | --- | --- |
@@ -327,7 +327,6 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Hasher` | The `*access.Hasher` for every password | required |
 | `Limiter` | The `*ratelimit.Limiter` every attempt goes through | required |
 | `Rules` | A function returning the app's `Rules`, read once per operation, again when a single sign-on write commits, and at every session verification; it must not block | required |
-| `FailureKey` | The 32-byte HMAC key that names failure records. Persist it: a new key resets every count and clears every lock, with no event | required |
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
 | `PendingSealer` | The `*sealed.Sealer` for the pending-link cookie, which a single sign-on callback sets for an identity no account is linked to and for a link that waits for the person's yes. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
 | `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry. The change ends the [held requests](primitives.md#held-requests) it affects before the first call | nil: none |

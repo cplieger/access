@@ -196,7 +196,6 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
 - A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a week, since access lets a lasting key go that does not open.
-- `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
 **When the owner gives the old key up,** make a new one, tell the store with `Set.NewKey`, and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
