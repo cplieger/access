@@ -1,9 +1,3 @@
-github.com/cplieger/go/core v1.0.0-dev.14 h1:7RSK+WD1bd3TQUrLgvy+gT4PEFqNRCUYPLyy8Nx1GtU=
-github.com/cplieger/go/core v1.0.0-dev.14/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
-github.com/cplieger/go/core v1.0.0-dev.20 h1:Egh0D4/kbSI8JK6+gtY4kzD7gWXWruhx3F0yD4kIB5M=
-github.com/cplieger/go/core v1.0.0-dev.20/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
-github.com/cplieger/go/core v1.0.0-dev.23 h1:wfAvBLuHr3K/XwJkL7CGKLB5FRCZV5kBi/EO/4W/42g=
-github.com/cplieger/go/core v1.0.0-dev.23/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/core v1.0.0-dev.26 h1:fWMHKufV4mKS7pu6ZB/sobaZ6lY0grga/s8CqpXALoA=
 github.com/cplieger/go/core v1.0.0-dev.26/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
