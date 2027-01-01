@@ -6,18 +6,19 @@ There is no stable release yet. The API can change between `-dev` releases.
 
 access gives your Go web app its sign-in: passwords, passkeys, authenticator apps, single sign-on, sessions, invitations and API keys.
 
-It runs inside your app, so there is no second server to keep. You mount its JSON routes on your own mux and build your pages with its typed browser client. The accounts live in an SQLite file that [`access/accessdb`](accessdb/README.md) keeps, or in a store you write. It supports Linux only, depends on two modules of [cplieger/go](https://github.com/cplieger/go) and four of `golang.org/x`, and is licensed under Apache-2.0.
+It runs inside your app, with no second server. You mount its JSON routes on your own mux and build your pages with its typed browser client. The accounts live in an SQLite file that [`access/accessdb`](accessdb/README.md) keeps, or in a store you write. It supports Linux only, depends on two modules of [cplieger/go](https://github.com/cplieger/go) and four of `golang.org/x`, and is licensed under Apache-2.0.
 
 ## Why use it
 
 access is built for a self-hosted app on one server, which a family, a club or a small team signs in to.
 
-- Whoever guesses at a password gets 100 tries in a row at most. The lock after them holds in new browsers only, so its owner still gets in from one they have used.
-- A stolen store opens nothing by itself. It holds hashes of passwords, session tokens and API keys, and sealed authenticator secrets.
-- A change of an account and its entry in the security log are saved together.
-- Your app names its own rights, such as `read` or `settings`. A person or an API key starts with none, and a key never does more than its person.
+- After 100 wrong passwords in a row an account's password is locked for browsers it does not know. Its owner still gets in from a known one.
+- A stolen store lets nobody in by itself. It holds hashes of passwords, session tokens and API keys, and sealed authenticator secrets.
+- A sign-in, or a change to an account, is saved together with its entry in the security log.
+- People join by an invitation, or sign themselves up if you allow it. Who forgot their password gets a link by mail.
+- Your app names its own rights, such as `read` or `settings`. A key never does more than its person.
 
-Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made HTML pages for signing up and recovering a password. Consider [Ory Kratos](https://github.com/ory/kratos) if you want identity as a server of its own.
+Consider [Authboss](https://github.com/aarondl/authboss) if you want the HTML pages too, and [Ory Kratos](https://github.com/ory/kratos) if you want identity as a server of its own.
 
 ## Install
 
@@ -33,7 +34,7 @@ npm install @cplieger/access@dev @cplieger/httpwire@dev
 
 ## Usage
 
-This app has every route of the sign-in and one of its own, which answers a signed-in person alone:
+This app has the sign-in and one route of its own, which answers a signed-in person alone. Save it as `main.go` in a module of your own, which `go mod init example.com/notes` makes in an empty folder.
 
 ```go
 package main
@@ -41,6 +42,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -81,7 +83,10 @@ func main() {
 		[]gate.Route{{Name: "me", Method: http.MethodGet, Path: "/api/me", Class: gate.Session}},
 		map[string]http.Handler{"me": http.HandlerFunc(me)},
 	)))
-	log.Fatal(http.ListenAndServeTLS(":8443", "cert.pem", "key.pem", mux))
+
+	code := must(svc.IssueSetupToken(ctx, account.OutOfBand("first start"), 0))
+	fmt.Println("Setup token:", code.Reveal()) // an app of yours prints it by a command on the server
+	log.Fatal(http.ListenAndServeTLS("localhost:8443", "cert.pem", "key.pem", mux))
 }
 
 // me runs for a signed-in person alone: the gate has refused everybody else.
@@ -94,7 +99,9 @@ func me(w http.ResponseWriter, r *http.Request) {
 func refuse(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": e.Code, "detail": e.Detail, "reason": e.Reason})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"code": e.Code, "detail": e.Detail, "reason": e.Reason, "fields": access.FieldViews(e.Fields),
+	})
 }
 
 func must[T any](v T, err error) T {
@@ -105,22 +112,31 @@ func must[T any](v T, err error) T {
 }
 ```
 
-Make a certificate for `localhost`, start the app, and ask for the state of the sign-in from a second terminal:
+Make a certificate for `localhost` and start the app. It prints a setup token:
 
 ```sh
 go run "$(go env GOROOT)/src/crypto/tls/generate_cert.go" --host localhost
 go run .
-curl -k https://localhost:8443/api/auth/state
 ```
 
-The answer has `"setup_required":true`, since nobody has an account yet. `curl -k https://localhost:8443/api/me` answers `auth_required`.
+In a second terminal, be the first person with that token, and ask who you are:
+
+```sh
+curl -k -c cookies -H 'Sec-Fetch-Site: same-origin' https://localhost:8443/api/auth/setup/password \
+  --json '{"token":"THE TOKEN","username":"alice@example.com","password":"seven green kettles sing"}'
+curl -k -b cookies https://localhost:8443/api/me
+```
+
+The last answer is `{"user":"alice@example.com"}`. Without the cookie it is `auth_required`.
 
 What most apps add next:
 
-- Accounts that stay: [access/accessdb](accessdb/README.md) keeps them in an SQLite file. In the example they are gone when the app stops.
-- The first person: the command `setup-token` on your server prints a code that its owner types in once ([Commands on the server](docs/server-commands.md)).
-- Passkeys and single sign-on: set `Passkeys` or `OIDC` in the `account.Rules` you return ([Account service](docs/configuration.md#account-service)). An app that sets neither links none of their code.
-- A reverse proxy in front: set `Config.ClientAddr`, or every request looks like plain HTTP and is refused ([Authenticator configuration](docs/configuration.md#authenticator-configuration)).
+- Accounts that stay: [access/accessdb](accessdb/README.md) keeps them in an SQLite file. In the example they end with the app.
+- Pages: the [browser client](web/README.md) has a call for each route, and for passkeys.
+- Commands on the server: one prints the setup token, and others help on the day nobody can sign in. You add them to your app in a few lines ([Commands on the server](docs/server-commands.md)).
+- Passkeys, single sign-on and a required second factor: set them in the `account.Rules` you return ([Account service](docs/configuration.md#account-service)).
+- Authenticator apps: set `account.Config.TOTP` with your app's key file ([Second factors](docs/totp.md)).
+- A reverse proxy in front: set `access.Config.ClientAddr`, so that access knows who asks and whether they came by HTTPS ([Authenticator configuration](docs/configuration.md#authenticator-configuration)).
 
 ## API
 
@@ -143,13 +159,13 @@ access hardens the parts, and your app decides whether they hold together. Four 
 - Guard every route of your own with `access/gate`. Without a guard, a route answers anybody.
 - Behind a proxy, let `ClientAddr` report a request as secure only where TLS really ended ([Authenticator configuration](docs/configuration.md#authenticator-configuration)).
 - Keep the promises of the store if you write one. `accesstest.StoreContract` tests them ([Implementing the store](docs/storage.md)).
-- Leave `Config.Bypass` off in production. While its callback returns true, every request is an admin.
+- Leave `access.Config.Bypass` unset in production. While its callback returns true, every HTTPS request counts as an owner's.
 
-Credentials travel over HTTPS alone. The session cookie is `__Host-`, Secure, HttpOnly and SameSite=Lax, and every route that changes something refuses a request from another site's page.
+People sign in over HTTPS alone. An API key may come over HTTP from the home network if your app allows it ([HTTPS only](docs/plain-http.md)). A change that rides on a session is refused when another site's page sends it.
 
 Run one process per store, because the limits on guessing and half-finished sign-ins live in memory.
 
-Nobody from outside has audited the cryptography. [The security model](docs/security-model.md) says what protects what, which limits are exact, and how it is tested. Report a vulnerability privately through the [security policy](https://github.com/cplieger/.github/blob/main/SECURITY.md), not in a public issue.
+Nobody from outside has audited the cryptography. [The security model](docs/security-model.md) says what protects what, what the limits on guessing are, and how it is tested. Report a vulnerability privately through the [security policy](https://github.com/cplieger/.github/blob/main/SECURITY.md), not in a public issue.
 
 ## Unsupported by design
 
