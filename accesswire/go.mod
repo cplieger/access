@@ -10,7 +10,7 @@ require (
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.100
 	github.com/cplieger/go/httpwire v1.0.0-dev.144
 	github.com/cplieger/go/sqlitestore v1.0.0-dev.52
-	github.com/cplieger/go/storewire v1.0.0-dev.36
+	github.com/cplieger/go/storewire v1.0.0-dev.37
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.109
 )
 
