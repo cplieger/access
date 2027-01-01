@@ -1,11 +1,41 @@
 import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "../client.js";
 import type { AuthResult } from "../transport.js";
 import type {
+  AddressCodeRequest,
+  AddressRequest,
   CodeRequest,
+  DeleteRequest,
   FactorRemovalRequest,
+  InviteAcceptRequest,
+  InviteRequest,
+  KeyRightsRequest,
+  LoginRequest,
+  LostRequest,
+  NameRequest,
+  NewKeyRequest,
+  NewUserRequest,
+  OwnerRequest,
+  PasswordChangeRequest,
+  PasswordForgotRequest,
+  PasswordRemoveRequest,
+  PasswordRequest,
+  PendingAttemptRequest,
+  PendingCreateRequest,
+  PendingLinkByAdminRequest,
+  ProfileRequest,
+  RedirectRequest,
+  RegisterPasskeyBeginRequest,
+  RegisterPasswordRequest,
   SecondFactorProof,
+  SetPasskeyBeginRequest,
   SetPasswordRequest,
+  SetupPasswordRequest,
   StepUpCodeRequest,
+  TemporaryPasswordRequest,
+  TicketRequest,
+  TokenRequest,
+  TOTPFinishRequest,
+  UserUpdateRequest,
 } from "../wire.js";
 
 export const CEREMONY = "cer-1";
@@ -44,16 +74,19 @@ export const CREATION = "CeremonyResponse.creation";
 // parameters are 7 and "password"; a body argument is the route's request fixture.
 export const bindings: Readonly<Record<string, Binding>> = {
   authState: { method: "state", call: (c) => c.state() },
-  authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
+  authSetupPassword: {
+    method: "setupPassword",
+    call: (c, b: SetupPasswordRequest) => c.setupPassword(b),
+  },
   authLoginTask: { method: "loginTask", call: (c) => c.loginTask() },
-  authLoginPassword: { method: "loginPassword", call: (c, b) => c.loginPassword(b) },
+  authLoginPassword: { method: "loginPassword", call: (c, b: LoginRequest) => c.loginPassword(b) },
   authLoginCode: {
     method: "loginCode",
     call: (c, b: CodeRequest) => c.loginCode(b.ticket, b.code),
   },
   authLoginSecondPasskeyBegin: {
     method: "loginSecondPasskeyBegin",
-    call: (c, b) => c.loginSecondPasskeyBegin(b),
+    call: (c, b: TicketRequest) => c.loginSecondPasskeyBegin(b),
   },
   authLoginSecondPasskeyFinish: {
     method: "loginSecondPasskeyFinish",
@@ -64,8 +97,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "loginRecoveryCode",
     call: (c, b: CodeRequest) => c.loginRecoveryCode(b.ticket, b.code),
   },
-  authPasswordForgot: { method: "passwordForgot", call: (c, b) => c.passwordForgot(b) },
-  authLoginLink: { method: "loginLink", call: (c, b) => c.loginLink(b) },
+  authPasswordForgot: {
+    method: "passwordForgot",
+    call: (c, b: PasswordForgotRequest) => c.passwordForgot(b),
+  },
+  authLoginLink: { method: "loginLink", call: (c, b: TokenRequest) => c.loginLink(b) },
   authLoginSetPassword: {
     method: "loginSetPassword",
     call: (c, b: SetPasswordRequest) =>
@@ -73,7 +109,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
   },
   authLoginSetPasskeyBegin: {
     method: "loginSetPasskeyBegin",
-    call: (c, b) => c.loginSetPasskeyBegin(b),
+    call: (c, b: SetPasskeyBeginRequest) => c.loginSetPasskeyBegin(b),
     answer: CREATION,
   },
   authLoginSetPasskeyFinish: {
@@ -81,14 +117,17 @@ export const bindings: Readonly<Record<string, Binding>> = {
     call: (c) => c.loginSetPasskeyFinish(CEREMONY, credential),
     credential: true,
   },
-  authPendingTOTPBegin: { method: "pendingTOTPBegin", call: (c, b) => c.pendingTOTPBegin(b) },
+  authPendingTOTPBegin: {
+    method: "pendingTOTPBegin",
+    call: (c, b: TicketRequest) => c.pendingTOTPBegin(b),
+  },
   authPendingTOTPFinish: {
     method: "pendingTOTPFinish",
     call: (c, b: CodeRequest) => c.pendingTOTPFinish(b.ticket, b.code),
   },
   authPendingPasskeyBegin: {
     method: "pendingPasskeyBegin",
-    call: (c, b) => c.pendingPasskeyBegin(b),
+    call: (c, b: TicketRequest) => c.pendingPasskeyBegin(b),
     answer: CREATION,
   },
   authPendingPasskeyFinish: {
@@ -103,27 +142,48 @@ export const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authLogout: { method: "logout", call: (c) => c.logout() },
-  authOIDCStartSignIn: { method: "oidcStartSignIn", call: (c, b) => c.oidcStartSignIn(b) },
-  authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
-  authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
-  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
+  authOIDCStartSignIn: {
+    method: "oidcStartSignIn",
+    call: (c, b: RedirectRequest) => c.oidcStartSignIn(b),
+  },
+  authOIDCStartLink: {
+    method: "oidcStartLink",
+    call: (c, b: RedirectRequest) => c.oidcStartLink(b),
+  },
+  authOIDCStartStepUp: {
+    method: "oidcStartStepUp",
+    call: (c, b: RedirectRequest) => c.oidcStartStepUp(b),
+  },
+  authOIDCStartConfirm: {
+    method: "oidcStartConfirm",
+    call: (c, b: PendingAttemptRequest) => c.oidcStartConfirm(b),
+  },
   authOIDCStartRecover: { method: "oidcStartRecover", call: (c) => c.oidcStartRecover() },
-  authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
+  authInviteAcceptOIDC: {
+    method: "inviteAcceptOIDC",
+    call: (c, b: TokenRequest) => c.inviteAcceptOIDC(b),
+  },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
   authOIDCCreatePending: {
     method: "oidcCreatePending",
-    call: (c, b) => c.oidcCreatePending(b),
+    call: (c, b: PendingCreateRequest) => c.oidcCreatePending(b),
   },
-  authOIDCLinkByAdmin: { method: "oidcLinkByAdmin", call: (c, b) => c.oidcLinkByAdmin(b) },
-  authOIDCLinkPending: { method: "oidcLinkPending", call: (c, b) => c.oidcLinkPending(b) },
+  authOIDCLinkByAdmin: {
+    method: "oidcLinkByAdmin",
+    call: (c, b: PendingLinkByAdminRequest) => c.oidcLinkByAdmin(b),
+  },
+  authOIDCLinkPending: {
+    method: "oidcLinkPending",
+    call: (c, b: PendingAttemptRequest) => c.oidcLinkPending(b),
+  },
   authOIDCUnlink: { method: "oidcUnlink", call: (c) => c.oidcUnlink() },
   authInviteAcceptPassword: {
     method: "inviteAcceptPassword",
-    call: (c, b) => c.inviteAcceptPassword(b),
+    call: (c, b: InviteAcceptRequest) => c.inviteAcceptPassword(b),
   },
   authInviteAcceptPasskeyBegin: {
     method: "inviteAcceptPasskeyBegin",
-    call: (c, b) => c.inviteAcceptPasskeyBegin(b),
+    call: (c, b: TokenRequest) => c.inviteAcceptPasskeyBegin(b),
     answer: CREATION,
   },
   authInviteAcceptPasskeyFinish: {
@@ -131,10 +191,13 @@ export const bindings: Readonly<Record<string, Binding>> = {
     call: (c) => c.inviteAcceptPasskeyFinish(CEREMONY, credential),
     credential: true,
   },
-  authRegisterPassword: { method: "registerPassword", call: (c, b) => c.registerPassword(b) },
+  authRegisterPassword: {
+    method: "registerPassword",
+    call: (c, b: RegisterPasswordRequest) => c.registerPassword(b),
+  },
   authRegisterPasskeyBegin: {
     method: "registerPasskeyBegin",
-    call: (c, b) => c.registerPasskeyBegin(b),
+    call: (c, b: RegisterPasskeyBeginRequest) => c.registerPasskeyBegin(b),
     answer: CREATION,
   },
   authRegisterPasskeyFinish: {
@@ -143,23 +206,29 @@ export const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authMe: { method: "me", call: (c) => c.me() },
-  authProfile: { method: "updateProfile", call: (c, b) => c.updateProfile(b) },
-  authAddressBegin: { method: "addressBegin", call: (c, b) => c.addressBegin(b) },
-  authAddressFinish: { method: "addressFinish", call: (c, b) => c.addressFinish(b) },
-  authStepUpPassword: { method: "stepUpPassword", call: (c, b) => c.stepUpPassword(b) },
+  authProfile: { method: "updateProfile", call: (c, b: ProfileRequest) => c.updateProfile(b) },
+  authAddressBegin: { method: "addressBegin", call: (c, b: AddressRequest) => c.addressBegin(b) },
+  authAddressFinish: {
+    method: "addressFinish",
+    call: (c, b: AddressCodeRequest) => c.addressFinish(b),
+  },
+  authStepUpPassword: {
+    method: "stepUpPassword",
+    call: (c, b: PasswordRequest) => c.stepUpPassword(b),
+  },
   authStepUpCode: {
     method: "stepUpCode",
     call: (c, b: StepUpCodeRequest) => c.stepUpCode(b.code),
   },
   authTOTPBegin: { method: "beginTOTP", call: (c) => c.beginTOTP() },
-  authTOTPFinish: { method: "finishTOTP", call: (c, b) => c.finishTOTP(b) },
+  authTOTPFinish: { method: "finishTOTP", call: (c, b: TOTPFinishRequest) => c.finishTOTP(b) },
   authTOTPRemove: {
     method: "removeTOTP",
     call: (c, b: FactorRemovalRequest) => c.removeTOTP(...removalArgs(b)),
   },
   authRecoveryCodeRegenerate: {
     method: "regenerateRecoveryCode",
-    call: (c, b) => c.regenerateRecoveryCode(b),
+    call: (c, b: SecondFactorProof) => c.regenerateRecoveryCode(b),
   },
   authStepUpPasskeyBegin: { method: "stepUpPasskeyBegin", call: (c) => c.stepUpPasskeyBegin() },
   authStepUpPasskeyFinish: {
@@ -167,12 +236,18 @@ export const bindings: Readonly<Record<string, Binding>> = {
     call: (c) => c.stepUpPasskeyFinish(CEREMONY, credential),
     credential: true,
   },
-  authPasswordSet: { method: "setPassword", call: (c, b) => c.setPassword(b) },
-  authPasswordRemove: { method: "removePassword", call: (c, b) => c.removePassword(b) },
+  authPasswordSet: {
+    method: "setPassword",
+    call: (c, b: PasswordChangeRequest) => c.setPassword(b),
+  },
+  authPasswordRemove: {
+    method: "removePassword",
+    call: (c, b: PasswordRemoveRequest) => c.removePassword(b),
+  },
   authPasskeys: { method: "passkeys", call: (c) => c.passkeys() },
   authPasskeyRegisterBegin: {
     method: "passkeyRegisterBegin",
-    call: (c, b) => c.passkeyRegisterBegin(b),
+    call: (c, b: SecondFactorProof | undefined) => c.passkeyRegisterBegin(b),
     answer: CREATION,
   },
   authPasskeyRegisterFinish: {
@@ -180,14 +255,20 @@ export const bindings: Readonly<Record<string, Binding>> = {
     call: (c) => c.passkeyRegisterFinish(CEREMONY, credential),
     credential: true,
   },
-  authPasskeyRename: { method: "renamePasskey", call: (c, b) => c.renamePasskey(7, b) },
+  authPasskeyRename: {
+    method: "renamePasskey",
+    call: (c, b: NameRequest) => c.renamePasskey(7, b),
+  },
   authPasskeyRemove: {
     method: "removePasskey",
     call: (c, b: FactorRemovalRequest) => c.removePasskey(7, ...removalArgs(b)),
   },
   authWebAuthnSignals: { method: "webauthnSignals", call: (c) => c.webauthnSignals() },
   authSessions: { method: "sessions", call: (c) => c.sessions() },
-  authSessionRename: { method: "renameSession", call: (c, b) => c.renameSession("7", b) },
+  authSessionRename: {
+    method: "renameSession",
+    call: (c, b: NameRequest) => c.renameSession("7", b),
+  },
   authSessionPresent: { method: "reportPresence", call: (c) => c.reportPresence() },
   authSessionRenew: { method: "renewSession", call: (c) => c.renewSession() },
   authSessionRevoke: { method: "revokeSession", call: (c) => c.revokeSession("7") },
@@ -203,20 +284,26 @@ export const bindings: Readonly<Record<string, Binding>> = {
   },
   authActivity: { method: "activity", call: (c) => c.activity() },
   authKeys: { method: "keys", call: (c) => c.keys() },
-  authKeyCreate: { method: "createKey", call: (c, b) => c.createKey(b) },
-  authKeyRename: { method: "renameKey", call: (c, b) => c.renameKey(7, b) },
-  authKeyRights: { method: "setKeyRights", call: (c, b) => c.setKeyRights(7, b) },
+  authKeyCreate: { method: "createKey", call: (c, b: NewKeyRequest) => c.createKey(b) },
+  authKeyRename: { method: "renameKey", call: (c, b: NameRequest) => c.renameKey(7, b) },
+  authKeyRights: { method: "setKeyRights", call: (c, b: KeyRightsRequest) => c.setKeyRights(7, b) },
   authKeyPause: { method: "pauseKey", call: (c) => c.pauseKey(7) },
   authKeyResume: { method: "resumeKey", call: (c) => c.resumeKey(7) },
   authKeyRotate: { method: "rotateKey", call: (c) => c.rotateKey(7) },
   authKeyRevoke: { method: "revokeKey", call: (c) => c.revokeKey(7) },
   authRights: { method: "rights", call: (c) => c.rights() },
   authAdminUsers: { method: "adminUsers", call: (c) => c.adminUsers() },
-  authAdminUserCreate: { method: "adminCreateUser", call: (c, b) => c.adminCreateUser(b) },
-  authAdminUserUpdate: { method: "adminUpdateUser", call: (c, b) => c.adminUpdateUser(7, b) },
+  authAdminUserCreate: {
+    method: "adminCreateUser",
+    call: (c, b: NewUserRequest) => c.adminCreateUser(b),
+  },
+  authAdminUserUpdate: {
+    method: "adminUpdateUser",
+    call: (c, b: UserUpdateRequest) => c.adminUpdateUser(7, b),
+  },
   authAdminTemporaryPassword: {
     method: "adminTemporaryPassword",
-    call: (c, b) => c.adminTemporaryPassword(7, b),
+    call: (c, b: TemporaryPasswordRequest | undefined) => c.adminTemporaryPassword(7, b),
   },
   authAdminUserBrowsers: { method: "adminUserBrowsers", call: (c) => c.adminUserBrowsers(7) },
   authAdminUserBrowsersForget: {
@@ -226,9 +313,9 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authAdminUserFactors: { method: "adminUserFactors", call: (c) => c.adminUserFactors(7) },
   authAdminFactorsRemove: {
     method: "adminRemoveFactors",
-    call: (c, b) => c.adminRemoveFactors(7, b),
+    call: (c, b: LostRequest) => c.adminRemoveFactors(7, b),
   },
-  authAdminOwner: { method: "adminSetOwner", call: (c, b) => c.adminSetOwner(7, b) },
+  authAdminOwner: { method: "adminSetOwner", call: (c, b: OwnerRequest) => c.adminSetOwner(7, b) },
   authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
   authAdminSSOReadiness: {
     method: "adminSSOReadiness",
@@ -236,8 +323,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
     search: "?mode=for_linked",
   },
   authAdminSSOApply: { method: "adminApplySSO", call: (c) => c.adminApplySSO("for_linked") },
-  authAdminUsersDelete: { method: "adminDeleteUsers", call: (c, b) => c.adminDeleteUsers(b) },
-  authAdminInvite: { method: "adminInvite", call: (c, b) => c.adminInvite(b) },
+  authAdminUsersDelete: {
+    method: "adminDeleteUsers",
+    call: (c, b: DeleteRequest) => c.adminDeleteUsers(b),
+  },
+  authAdminInvite: { method: "adminInvite", call: (c, b: InviteRequest) => c.adminInvite(b) },
   authAdminKeys: { method: "adminKeys", call: (c) => c.adminKeys() },
   authAdminKeyRevoke: { method: "adminRevokeKey", call: (c) => c.adminRevokeKey(7) },
   authAdminTokens: { method: "adminTokens", call: (c) => c.adminTokens() },
