@@ -190,10 +190,8 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	now.Aliases = now.usable().Aliases // the section's own check refuses a new one that is none
 	c.opened(ctx, f, old, now)
-	if now.Address == "" {
-		if err := c.mailWithout(ctx, q, f); err != nil {
-			return err
-		}
+	if err := c.mailWithout(ctx, q, f, now.Address); err != nil {
+		return err
 	}
 	if now.Address == old.Address {
 		return nil // nobody's way in changes with a further name
@@ -201,6 +199,11 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if now.Address != "" && !now.Address.isAddress() {
 		return nil // the section's own check refuses it at its field
 	}
+	return c.addressTakes(ctx, q, f, now)
+}
+
+// addressTakes says who loses a way in with another address.
+func (c calls) addressTakes(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, now Address) error {
 	tx, ok := q.(*sqlitestore.Tx)
 	if !ok {
 		return errStore
