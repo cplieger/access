@@ -38,7 +38,7 @@ A key that may manage people or API keys gets 403 `auth_https_required` with the
 
 An app that sends no mail changes only what steps 2 and 4 to 7 name.
 
-1. **Set the mail up** ([Mail](mail.md#set-it-up)). An app with the settings of the sign-in names `Pages` and a `Sealer` in `signin.Config`, and gives `set.Mailer()` to `account.Config.Mailer`. Any other gives a `mailsend.Sender` there, and sets `Rules.Mail` while mail is on.
+1. **Set the mail up** ([Mail](mail.md#set-it-up)). An app with the settings of the sign-in names `Pages` and a `Sealer` in `signin.Config`, and gives `set.Mailer()` to `account.Config.Mailer`. It registers `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in its generator, which refuses to run without them. Any other gives a `mailsend.Sender` there, and sets `Rules.Mail` while mail is on.
 2. **Offer the button for a lost phone** in your list of people, for an app with several: `authAdminUserFactors` and `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)). It works without mail too. With mail, `authAdminTemporaryPassword` refuses somebody who has a passkey alone (`link_only`), and this button sends them a link.
 3. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
 4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
