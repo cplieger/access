@@ -95,7 +95,8 @@ type fixture struct {
 	guard     *accesswire.Guard
 	api       *httpwire.API
 	ran       *served
-	askPerson []string // the actions each handler asks the Guard's Person about, at once, so -race sees shared state
+	askPerson []string                  // the actions each handler asks the Guard's Person about, at once, so -race sees shared state
+	ask       func(ctx context.Context) // what a handler asks beside
 	logs      *syncBuffer
 	tokens    map[string]string // credential name to its session token or key secret
 	sessions  map[string]string // credential name to its session ID
@@ -428,6 +429,9 @@ func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.
 			})
 		}
 		wg.Wait()
+		if f.ask != nil {
+			f.ask(ctx)
+		}
 		return httpwire.None{}, nil
 	}
 }

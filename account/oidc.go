@@ -358,7 +358,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 		return nil, nil
 	}
 	given := r.Provisioning.mapped(claims)
-	rights := s.orderRights(given)
+	rights := s.orderPeoplesRights(given)
 	if refusal, err := s.provisionGate(ctx, tx, given); err != nil || refusal != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func (s *Service) syncRightsIn(ctx context.Context, tx Tx, r opRules, u *access.
 		return nil
 	}
 	var err error
-	res.sync, err = s.syncRightsTo(ctx, tx, u, s.orderRights(r.Provisioning.mapped(claims)), "")
+	res.sync, err = s.syncRightsTo(ctx, tx, u, s.orderPeoplesRights(r.Provisioning.mapped(claims)), "")
 	return err
 }
 
@@ -532,7 +532,7 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, given []string) (ref
 	if err != nil {
 		return nil, err
 	}
-	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: s.orderRights(given), Users: users}), nil
+	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: s.orderPeoplesRights(given), Users: users}), nil
 }
 
 // pendingFor is claims' identity with the sign-in time its verified
@@ -611,7 +611,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if err != nil {
 		return nil, refuse(err)
 	}
-	rights := s.orderRights(mapped)
+	rights := s.orderPeoplesRights(mapped)
 	if liveErr := s.pendingLiveIn(link); liveErr != nil {
 		return nil, refuse(liveErr)
 	}

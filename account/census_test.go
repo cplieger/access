@@ -38,6 +38,7 @@ func censusPrincipals() []censusPrincipal {
 		{name: "users_key_of_a_plain_user", make: key(alice, usersKey...)},
 		{name: "users_key", make: key(root, usersKey...)},
 		{name: "keys_key", make: key(root, access.RightAPIKeys)},
+		{name: "sign_in_key", make: key(root, access.RightSignIn)},
 		{name: "custom_none", make: func(t *testing.T, w *opWorld) access.Principal { return w.customPrincipal(t, "agent", 0) }},
 		{name: "custom_every", make: func(t *testing.T, w *opWorld) access.Principal {
 			return w.customPrincipal(t, "agent", 0, adminRights...)
@@ -66,7 +67,7 @@ func censusAnswer(op *operation, who string) error {
 		switch who {
 		case key:
 			return nil
-		case "unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key":
+		case "unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key", "sign_in_key":
 			return account.ErrRightRequired
 		}
 		return session
@@ -81,13 +82,18 @@ func censusAnswer(op *operation, who string) error {
 	switch op.class {
 	case classSession:
 		return sessionAnswer("full", "recent", "recent_user")
+	case classSignIn:
+		if who == "recent_user" {
+			return account.ErrPolicyRefused
+		}
+		return keyAnswer("sign_in_key", sessionAnswer("recent"))
 	case classRecentAuth:
 		if (op.ownerOnly || op.manages) && who == "recent_user" {
 			return account.ErrPolicyRefused
 		}
 		return sessionAnswer("recent", "recent_user")
 	case classKey:
-		if slices.Contains([]string{"unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key"}, who) {
+		if slices.Contains([]string{"unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key", "sign_in_key"}, who) {
 			return nil
 		}
 		return account.ErrKeyRequired
@@ -186,7 +192,7 @@ func censusUserNaming(t *testing.T) {
 
 func TestKeyAuthorityEveryWrite(t *testing.T) {
 	t.Parallel()
-	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUsers", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "SendInvite", "UpdateUser"}
+	want := []string{"AdminUnlinkOIDC", "ApplySSO", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUsers", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "SendInvite", "UpdateUser"}
 	var (
 		mu      sync.Mutex
 		reached []string
@@ -198,7 +204,7 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
 			w := newOpWorld(t, worldOptions{})
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, adminRights...)
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, slices.Concat(adminRights, keysAlone)...)
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()
 			err := call.run(t.Context())

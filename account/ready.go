@@ -12,17 +12,20 @@ import (
 // gets RequireRecentFullAuth's refusal. It answers nil only for a full session p
 // whose user holds a usable TOTP or a usable passkey by the current Rules,
 // and ErrEnableWithoutSecondFactor for any other p, a dormant factor
-// counting for nothing. It writes nothing.
+// counting for nothing. An API key with access.RightSignIn is asked for no sign-in, and
+// its user for the same second factor. It writes nothing.
 func (s *Service) CheckSecondFactorReady(ctx context.Context, tx Tx, p access.Principal) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}
-	if _, sessErr := requireSession(p); sessErr != nil {
-		return ErrEnableWithoutSecondFactor
-	}
-	if authErr := s.recentFullAuth(r, p); authErr != nil {
-		return authErr
+	if !p.IsAPIKey() || !p.May(access.RightSignIn) {
+		if _, sessErr := requireSession(p); sessErr != nil {
+			return ErrEnableWithoutSecondFactor
+		}
+		if authErr := s.recentFullAuth(r, p); authErr != nil {
+			return authErr
+		}
 	}
 	u, err := ownUserIn(ctx, tx, p)
 	if err != nil {

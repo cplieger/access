@@ -519,6 +519,35 @@ func TestATestOfSomebodyWhoWasTheOwner(t *testing.T) {
 	}
 }
 
+// The security log says which key set the login service up, and where its secret went
+// for a test. A test that asks nobody leaves no line.
+func TestTheLogNamesTheLoginService(t *testing.T) {
+	const key = "key, sign-in"
+	w := setUp(t, at(home))
+	id := w.key(t, key, w.owner.ID, "settings", access.RightSignIn)
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	value := authentik(idp.Issuer() + "/realms/a-name-nobody-reads")
+	w.testProvider(t, key, with(value, map[string]any{"name": ""}), "x")
+	w.testProvider(t, key, value, "x")
+	body := asJSON(t, map[string]any{"value": value, "secrets": map[string]any{"client_secret": "x"}})
+	if got := w.sendBody(t, key, at(home), http.MethodPut, "/provider", w.tag(t, "/provider"), body); got.code != http.StatusOK {
+		t.Fatalf("the save by a key = %d %s", got.code, got.raw)
+	}
+	page, err := w.accounts.SecurityLog(t.Context(), w.principal(t, "admin"), account.LogFilter{OldestFirst: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i := range page.Entries {
+		if e := &page.Entries[i]; strings.HasPrefix(string(e.Event.Kind), "signin.") && e.Event.Actor.KeyID == id {
+			got = append(got, string(e.Event.Kind)+" "+e.Detail)
+		}
+	}
+	if len(got) != 2 || got[0] != "signin.provider_tested "+idp.Issuer() || !strings.HasPrefix(got[1], "signin.provider_changed ") || !strings.Contains(got[1], "issuer") || strings.Contains(got[1], "realms") {
+		t.Errorf("the log has\n%s\nwant the test at %s and the fields of the save", strings.Join(got, "\n"), idp.Issuer())
+	}
+}
+
 // late is a body before which something happens.
 type late struct {
 	text   io.Reader

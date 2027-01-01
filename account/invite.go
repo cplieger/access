@@ -50,7 +50,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if ttl, err = tokenTTL(ttl, defaultInviteTTL); err != nil {
 		return IssuedToken{}, err
 	}
-	rights, err := s.pickRights(in.Rights)
+	rights, err := s.pickPeoplesRights(in.Rights)
 	if err != nil {
 		return IssuedToken{}, err
 	}

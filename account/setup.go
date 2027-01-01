@@ -207,7 +207,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		if pwErr := checkPassword(r, username, in.Password); pwErr != nil {
 			return pwErr
 		}
-		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.everyRight()})
+		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.peoplesRights()})
 	}
 	if r.RequireSecondFactor {
 		return s.passwordDraft(ctx, r, c, in.Password, s.anonymousLookup(c), func() (access.User, draftOf, error) {
@@ -241,7 +241,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 // firstAccount is the account setup creates for username: an owner, with
 // every right the app has now, so they stay when the owner flag goes.
 func (s *Service) firstAccount(username string) access.User {
-	u := s.newAccount(username, s.everyRight())
+	u := s.newAccount(username, s.peoplesRights())
 	u.Owner = true
 	return u
 }
@@ -376,7 +376,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 			return err
 		}
 	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.everyRight()}); err != nil {
+	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.peoplesRights()}); err != nil {
 		return refuse(err)
 	}
 	if err := s.requireToSetUp(ctx, tx); err != nil {

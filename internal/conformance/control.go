@@ -201,7 +201,7 @@ func (w *world) credential(ctx context.Context, in credentialRequest) (credentia
 	}
 	switch in.Kind {
 	case "every_right_key":
-		return bearer(adminRights)
+		return bearer(everyRight)
 	case "other_right_key":
 		return bearer([]string{rightRead})
 	case "stale_session":
