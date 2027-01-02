@@ -424,10 +424,10 @@ func TestAProxy(t *testing.T) {
 		{[]string{"set-address", name, "--proxy", "0.0.0.0/0"}, 1, []string{"0.0.0.0/0"}, []string{"(proxy_invalid)"}},
 		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"at the moment", "(addresses_unread)"}},
 		{[]string{"set-address", name, "--proxy", "192.0.2.64"}, 1, []string{"192.0.2.64"}, []string{"as many proxies", "(too_many_proxies)"}},
-		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"it is saved", "start the app again. This is a whole network", "(not_in_force)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"the new setting is saved", "start the app again. This is a whole network", "(not_in_force)"}},
 		{[]string{"set-address", name, "--proxy", "192.0.2.65"}, 1, []string{"192.0.2.65"}, []string{"next start", "(internal_error)"}},
-		{[]string{"set-address", late, "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", late}, []string{"it is saved", "do not work any more: 2.", "trusts the proxy 172.20.0.5 now.", "(not_in_force)"}},
-		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"is none. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
+		{[]string{"set-address", late, "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", late}, []string{"the new setting is saved", "do not work any more: 2.", "trusts the proxy 172.20.0.5 now.", "(not_in_force)"}},
+		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"does not work here. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
 		{[]string{"reset-reach"}, 0, []string{"reset"}, []string{"trusts no proxy any more"}},
 	} {
 		did = nil
