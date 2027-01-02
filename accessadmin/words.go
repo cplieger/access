@@ -22,7 +22,7 @@ const (
 // to do. u is the user as before the command, nil when there is none.
 func (h *handler) words(req *request, u *access.User, err error) (code, say string) {
 	if saved(err) {
-		return codeSaved, "it is saved, but the app does not go by it yet; start the app again"
+		return codeSaved, "the new setting is saved, but the running app still uses the old one; start the app again"
 	}
 	user, admin, typed := cmp.Or(req.User, "the owner"), h.cfg.Program+" admin ", typable(req.User)
 	password := "after this, " + user + " could not sign in with their password any more; use " + admin + temporaryPassword + " --reset-second-factor " + typed
@@ -53,7 +53,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
 		{ErrKeyGone, "key_file_gone", "the app still has its key, but the file at " + keyPlace(err) + " is missing, damaged, another one, or one that the app may not read. Do not stop or restart the app: its key would be lost. Put the app's own key file back first, from a backup or from where it went. Then run this again before you restart: it says key_there once the right file is back. If you have no copy, get ready while the app still runs: everybody with an authenticator app, you too, adds a passkey, and you look for the passwords and tokens that you entered in the app. Then stop the app, move a wrong file away, start the app and run this again"},
-		{ErrKeyThere, "key_there", "a key file is there, or was when the app started. If it is the right one, the app needs no other one and goes by it from its next start. If the app may not read it, give it the right owner first. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
+		{ErrKeyThere, "key_there", "the app has a key file, or had one when it started. If it is the right key file, the app uses it from its next start and needs no new one. If the app may not read the file, change the owner of the file first. If the file is damaged or belongs to another installation, and you have no good copy, stop the app, move the file away, start the app and run this again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 	} {
 		if errors.Is(err, w.err) {
@@ -67,7 +67,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		return "label_invalid", "give the key a label of 1 to 128 characters, with --label"
 	}
 	if _, ok := errors.AsType[*account.UsernameError](err); ok {
-		return "username_invalid", "this is no user name"
+		return "username_invalid", "the user name is not valid"
 	}
 	if bad, ok := errors.AsType[errcode.FieldErrors](err); ok {
 		return h.refusedFields(bad, err)
@@ -76,7 +76,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		return e.Reason, "the app's rules refuse it"
 	}
 	if req.Verb == setAddress || req.Verb == resetReach { // each saves first, and a step after it can fail
-		return codeFailed, "the command failed; the server's log names the kind of error. What it changes may be saved all the same. Then it counts from the app's next start, so start the app again before you repeat the command."
+		return codeFailed, "the command failed; the server's log names the kind of error. The change may be saved all the same, and would then count from the app's next start. So start the app again before you repeat the command."
 	}
 	return codeFailed, "the command failed; the server's log names the kind of error"
 }
@@ -89,17 +89,17 @@ func (h *handler) refusedFields(bad errcode.FieldErrors, err error) (code, say s
 	_, proxy := errors.AsType[*proxyError](err)
 	switch {
 	case proxy && has(errcode.FieldPattern):
-		return "proxy_invalid", "a proxy is an address or a network, as in 172.20.0.5 or 172.20.0.0/24, and none that everybody is in"
+		return "proxy_invalid", "write the proxy as an IP address or a network, as in 172.20.0.5 or 172.20.0.0/24; a network that covers every address does not work here"
 	case proxy && has(errcode.FieldRange):
-		return "too_many_proxies", "the app trusts as many proxies as it can have; remove one on its settings page. " + h.back()
+		return "too_many_proxies", "the app trusts as many proxies as it can have; remove a proxy on its settings page. " + h.back()
 	case proxy && has("reach_addresses_unread"):
 		return "addresses_unread", "the app cannot read the addresses of its own machine at the moment, so it cannot judge a proxy; run the command again"
 	case proxy:
 		return "proxy_refused", fmt.Sprintf("the app does not take this proxy: %v", bad)
 	case has(errcode.FieldRange):
-		return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its number and remove one on its page Sign-in"
+		return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its IP address and remove a name on its page Sign-in"
 	}
-	return "address_invalid", "an address is https:// and a name, with its port if it has one, as in https://notes.example.org; a number or localhost is none"
+	return "address_invalid", "write the address as https:// and a name, with the port if there is one, as in https://notes.example.org; an IP address or localhost does not work here"
 }
 
 // saved reports whether err says that its change is on the disk, as [Config] has it.
