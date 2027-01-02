@@ -110,6 +110,7 @@ func (c *contract) rules(t *testing.T) {
 		{c.waitingUsers, "rule_25_waiting_users"},
 		{c.ssoMode, "rule_26_sso_mode"},
 		{c.sessionPolicy, "rule_27_session_policy"},
+		{c.factorOff, "rule_32_factor_off"},
 		{c.view, "rule_28_view"},
 		{c.settle, "rule_29_settle"},
 		{c.anyPasskey, "rule_30_any_passkey"},

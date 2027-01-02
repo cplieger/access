@@ -237,6 +237,17 @@ On `RegisterPassword` and `RegisterPasskeyBegin` it counts every call after the 
 
 Each outbound breach lookup (`Rules.Breach` other than `BreachOff`) is charged once, before the call, to the window of the caller that triggered it, and a refused charge makes no call. `SetupWithPassword` charges the IP key's `Request` window after its IP attempt, and `RegisterPassword`'s begin charge already counts its lookup. `Lookup` bounds an account that a session, a sign-in ticket or an invite proved, whatever address each request comes from: `AcceptInvitePassword` charges the name the invite reserves after its IP attempt, `SetCredentialPassword` the ticket's user after the temporary-password check and the password rules, and `SetPassword` the session's user after the password rules and, for a user holding a password, only once the current one verified, so a session without it can neither reach the breach service nor fill the window its holder's own change needs. A lookup stays counted whatever it answers, a breached password and a failed call included.
 
+### A second factor that is off
+
+While `Rules.RequireSecondFactor` is off, a password is enough for whoever set up no second factor, so the app belongs into the home network ([security standard](app-security-standard.md), rule 1.4). `Service.SecondFactorOff(ctx)` says since when it is off, when somebody first and last used the app from the internet, with never 30 days between two uses, and who the last was. A sign-in counts, and so does a use of a session whenever its last activity is written. An API key has no second factor, so its use does not count. `accesswire.Conditions` turns that into two conditions for the status every admin sees:
+
+| Condition | Level | When |
+| --- | --- | --- |
+| `second_factor_off` | warning | as long as the rule is off |
+| `second_factor_off_outside` | problem | from the first use from outside until 30 days after the last, with its `last_at` and, while the account exists, its `person` |
+
+Both end once the second factor is on. That is when the rule has been applied: an owner without a password and an authenticator app or a recovery code holds it back until then. The problem also ends by itself when nobody has used the app from outside for 30 days. The next use from outside starts it anew. An address from outside is one that is neither private, shared (100.64.0.0/10, which a VPN such as Tailscale or NetBird uses), link-local nor loopback. A device at home whose public IPv6 address reaches the app counts as outside too. A visitor who comes through a proxy that you did not name as trusted has the proxy's address, so name it.
+
 ### Known browsers
 
 A completed sign-in or step-up makes the browser it came from one the account knows. `account` keeps it as an `access.Browser` in your store ([rule 31](storage.md#the-contract-rules)) and answers a random token in `DeviceCookie`, whose hash the row holds. Set it as a cookie for 180 days and pass the browser's cookie back in `Client.Device`; `accesshttp` does both. Each completed sign-in there gives the browser another token, so a copy of its cookie ends with the next one. The cookie holds a token for each person who signed in there, the last four, so a computer that people share knows each of them. This follows OWASP's [device cookies](https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies), with the list in the store: a stranger's guesses at a name lock that name's methods for new browsers alone.

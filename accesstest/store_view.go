@@ -97,6 +97,7 @@ func (readTx) DeleteProviderCheck(context.Context, int64) error { return errRead
 
 func (readTx) SetSSOMode(context.Context, account.SSOMode) error             { return errReadOnly }
 func (readTx) SetSessionPolicy(context.Context, account.SessionPolicy) error { return errReadOnly }
+func (readTx) SetFactorOff(context.Context, account.FactorOff) error         { return errReadOnly }
 func (readTx) PutAuthFailure(context.Context, account.FailureCount) error    { return errReadOnly }
 func (readTx) DeleteAuthFailure(context.Context, account.FailureRef) error   { return errReadOnly }
 func (readTx) DeleteAuthFailures(context.Context, string, []access.Method) error {

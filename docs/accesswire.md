@@ -16,7 +16,7 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
-Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except two that access's own routes can answer after a write: `auth_forbidden` and `auth_session_expired`.
+Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, what to do next as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except two that access's own routes can answer after a write: `auth_forbidden` and `auth_session_expired`.
 
 ## Where a request comes from
 
@@ -65,7 +65,7 @@ An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under 
 
 ## Person-only actions
 
-On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Five actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget`, `key_rotate` and `keep_fewer_backups`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those five. Any other caller gets `person_required`.
+On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Five actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget`, `key_rotate` and `keep_fewer_backups`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those five. `secret_retarget` does not ask who it is, and rule 7.3 of the security standard wants an owner, so the handler also refuses whoever lacks `access.RightOwner`. Any other caller gets `person_required`.
 
 ## A call of the first setup
 
