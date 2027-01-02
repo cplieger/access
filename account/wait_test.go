@@ -373,7 +373,7 @@ func TestTheNewPasswordDuringAnAttack(t *testing.T) {
 	c := clientAt(1)
 	out, err := a.step1(t.Context(), c, "alice@home", temporary)
 	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-	out, err = a.svc.SetCredentialPassword(t.Context(), c, ticket, masked.NewSecret(chosenPassword), false)
+	out, err = a.svc.SetCredentialPassword(t.Context(), c, ticket, masked.NewSecret(chosenPassword))
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}

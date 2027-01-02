@@ -146,14 +146,16 @@ func (r *opRules) asksWith(rec *ProviderCheck) bool {
 // restsIn reports whether the keys and invitations of u rest, since the provider,
 // the only way in they have, lets them in no more. An account that got one of its
 // own since, and an app that has taken its provider out or asks it nothing any more,
-// look at none of it. Whoever was taken off the provider meanwhile (unlink) is away until they
-// have signed in by another way, whatever ways they have.
+// look at none of it. Whoever was taken off the provider meanwhile (unlink) is away until
+// they have signed in by another way, whatever ways they have and whatever the app asks.
 func restsIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bool, error) {
-	if u.Away == "" || isOwner(u) || !wiring.OIDCWired(r.OIDC) || r.oidcOff == nil && r.oidc.Ask == nil {
+	switch {
+	case u.Away == "" || isOwner(u):
 		return false, nil
-	}
-	if u.OIDC.IsZero() {
+	case u.OIDC.IsZero():
 		return true, nil
+	case !wiring.OIDCWired(r.OIDC) || r.oidcOff == nil && r.oidc.Ask == nil:
+		return false, nil
 	}
 	return providerAloneIn(ctx, tx, r, u)
 }
