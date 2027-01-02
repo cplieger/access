@@ -64,8 +64,8 @@ func (t *tx) claims(ctx context.Context, u *access.User) error {
 func draw() int64 {
 	var b [8]byte
 	for {
-		_, _ = rand.Read(b[:])                                         // never fails
-		if n := int64(binary.LittleEndian.Uint64(b[:]) >> 11); n > 0 { //nolint:gosec // G115: 53 bits
+		_, _ = rand.Read(b[:]) // never fails
+		if n := int64(binary.LittleEndian.Uint64(b[:]) >> 11); n > 0 {
 			return n
 		}
 	}
