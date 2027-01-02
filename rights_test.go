@@ -45,6 +45,9 @@ func TestMay(t *testing.T) {
 		"backups_stored":          {p: Principal{source: sourceSession, User: &User{Rights: []string{"read", RightBackups}}}, right: RightBackups},
 		"admin's_key_backups":     {p: Principal{source: sourceAPIKey, User: &User{Rights: adminRights}, Rights: []string{RightBackups}}, right: RightBackups, want: true},
 		"admin's_key_without":     {p: Principal{source: sourceAPIKey, User: &User{Rights: adminRights}, Rights: adminRights}, right: RightBackups},
+		"replaced_sign_in":        {p: Principal{source: sourceAPIKey, viaPrevious: true, User: owner, Rights: []string{RightSignIn}}, right: RightSignIn},
+		"replaced_backups":        {p: Principal{source: sourceAPIKey, viaPrevious: true, User: owner, Rights: []string{RightBackups}}, right: RightBackups},
+		"replaced_others":         {p: Principal{source: sourceAPIKey, viaPrevious: true, User: owner, Rights: []string{RightUsers}}, right: RightUsers, want: true},
 		"user's_key_backups":      {p: Principal{source: sourceAPIKey, User: user, Rights: []string{RightBackups}}, right: RightBackups},
 		"custom_posing":           {p: Principal{Method: MethodAPIKey, KeyID: 1, User: owner, Rights: []string{"read"}}, right: "read"},
 	} {
