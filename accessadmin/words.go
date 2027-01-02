@@ -52,8 +52,8 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
 		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
-		{ErrKeyGone, "key_file_gone", "the app still has its key, but the file at " + keyPlace(err) + " is missing, damaged, another one, or one that the app may not read. Do not stop or restart the app: its key would be lost. Put the app's own key file back first, from a backup or from where it went. Then run this again before you restart: it says key_there once the right file is back. If you have no copy, get ready while the app still runs: everybody with an authenticator app, you too, adds a passkey, and you look for the passwords and tokens that you entered in the app. Then stop the app, move a wrong file away, start the app and run this again"},
-		{ErrKeyThere, "key_there", "the app has a key file, or had one when it started. If it is the right key file, the app uses it from its next start and needs no new one. If the app may not read the file, change the owner of the file first. If the file is damaged or belongs to another installation, and you have no good copy, stop the app, move the file away, start the app and run this again"},
+		{ErrKeyGone, "key_file_gone", "the app still has its key, but the file at " + keyPlace(err) + " is missing, damaged, another one, or one that the app may not read. Do not stop or restart the app: its key would be lost. Put the app's own key file back first, from a backup or from where it went. Then run new-key again before you restart the app: the command answers key_there once the right file is back. If you have no copy, get ready while the app still runs: look for the passwords and tokens that you entered in the app, and let everybody with an authenticator app, you too, add a passkey. Passkeys need the app to have an address with a name. Without one, give those people a temporary password with --reset-second-factor afterwards. Then stop the app, move a wrong file away, start the app and run new-key again"},
+		{ErrKeyThere, "key_there", "the app has a key file, or had one when it started. If it is the right key file, the app uses it from its next start and needs no new one. If the app may not read the file, give the file to the system user that runs the app, with the mode 0600. If the file is damaged or belongs to another installation, and you have no good copy, stop the app, move the file away, start the app and run new-key again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 	} {
 		if errors.Is(err, w.err) {
@@ -73,7 +73,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		return h.refusedFields(bad, err)
 	}
 	if e, ok := errors.AsType[*account.PolicyError](err); ok {
-		return e.Reason, "the app's rules refuse it"
+		return e.Reason, "the app's rules do not allow this change"
 	}
 	if req.Verb == setAddress || req.Verb == resetReach { // each saves first, and a step after it can fail
 		return codeFailed, "the command failed; the server's log names the kind of error. The change may be saved all the same, and would then count from the app's next start. So start the app again before you repeat the command."
@@ -99,7 +99,7 @@ func (h *handler) refusedFields(bad errcode.FieldErrors, err error) (code, say s
 	case has(errcode.FieldRange):
 		return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its IP address and remove a name on its page Sign-in"
 	}
-	return "address_invalid", "write the address as https:// and a name, with the port if there is one, as in https://notes.example.org; an IP address or localhost does not work here"
+	return "address_invalid", "write the app's address as https:// and a name, with the port if there is one, as in https://notes.example.org; an IP address or localhost does not work here"
 }
 
 // saved reports whether err says that its change is on the disk, as [Config] has it.
