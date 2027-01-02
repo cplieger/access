@@ -4,6 +4,33 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key may connect a service
+
+The [security standard](app-security-standard.md) changed in five rules. No code of access changes.
+
+1. **Connections (rules 4.2 and 4.6).** An API key with the right `connections` may connect another service, and may choose an address for which it brings every secret. Until now only a person could.
+   - **The row:** give it the right `connections` and both schemes, and take `PersonOnly` off. Leave `RecentAuth`: it asks people alone, and they go on confirming. In a gate of your own it is an `Either` row, and the handler asks `RequireRecentAuth` of a session only. An app without a list of rights keeps these rows for a person.
+   - **A stored secret** that would go to another address still needs an owner who has just signed in. In that case ask `httpwire.RequirePerson(ctx, "secret_retarget")`, and refuse whoever lacks `access.RightOwner`, which that call does not look at. Do the same before you change the proxy for outbound calls or whom your app accepts at that address, such as a certificate check switched off.
+   - **Write each change by a key into the security log** with [`Service.AppendLog`](security-log.md#app-entries), show on the connection which key made it, and tell your admins of a new address and of a replaced credential.
+   - **Ask for `commands` as well** where the other side decides what runs in your app. Show a key no answer of the other side in a test, and hold an import of settings to all of this.
+   - Tell your admins which API keys have `connections` already, since these can do more after the update.
+2. **History (rule 4.2).** A key may erase the history of your jobs where your app has a right of its own for exactly that: name it on the row and take `PersonOnly` off. The security log stays out of it.
+3. **Programs (rule 3.5)** have no accounts. A program uses an API key of a person.
+4. **Limits (rule 1.17).** Set no limit on the sign-in tries of all clients together. One for each client address stays.
+5. **Backups (rule 8.4).** A person or an API key with the right `settings` may choose the folder and the hour, switch the nightly backups on and keep more of them. Fewer, none, a restore and a deletion still need an admin who has just signed in, and no key.
+
+## Every admin hears that the second factor is off
+
+Your app says it by itself once `accesswire.Conditions` and `accesswire.ConditionCodes()` are in its status: `second_factor_off` while nobody has to have a second factor, and `second_factor_off_outside` once somebody has used the app from the internet meanwhile ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
+
+1. **Give both codes a sentence** in your words file, or take the shared ones of `@cplieger/ui`.
+2. **Take out a warning of your own** about it, or it stands there twice.
+3. **A store of your own** gains `FactorOff` and `SetFactorOff` ([the contract](storage.md#the-contract-rules), rule 32). `accessdb` has four more columns, so the accounts start empty with this version.
+
+## A refusal says what to do next
+
+Nothing to do. An answer's `remediation` was the same sentence as its message. Now it says what a person at a terminal or a program does next, such as where a password or a code confirms a session. `access.CodeSpecs()` has the sentences for a catalog of your own.
+
 ## A wrong password is a 403, and 401 means sign in again
 
 A 401 now says one thing alone: the session or the API key of this request is missing or has ended. The shared client of an app may open its sign-in page at every 401, and no longer does so while somebody confirms a change with a mistyped code.

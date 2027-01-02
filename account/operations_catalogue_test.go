@@ -26,6 +26,7 @@ var notOperations = map[string]string{
 	"CheckRules":              "validates a Rules value, reading stored state through the caller's Tx and asking no Policy (TestCheckRules, TestCheckRulesInCallersTx)",
 	"MethodReadiness":         "answers each sign-in method's readiness from the Rules and wiring alone; reads no store and asks no Policy (TestReadinessCauses)",
 	"ProviderSilence":         "counts the people the provider says nothing about, asking no Policy (accesswire's TestConditions)",
+	"SecondFactorOff":         "answers the stored FactorOff with the last person's name, asking no Policy (TestSecondFactorOff)",
 	"RelyingParty":            "answers the passkey relying party from the Rules and wiring alone; reads no store and asks no Policy (TestRelyingPartyRead)",
 	"CheckSecondFactorReady":  "a read of the principal's own factors through the caller's Tx, asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":           "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",

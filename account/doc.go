@@ -341,4 +341,8 @@
 //     that user and ID, a new TokenHash included, from which on the old one
 //     finds nothing. EndedBrowsers answers what access.Browser.Known refuses at
 //     the time it is given, by failures and by age, at most limit of them.
+//  32. The second factor that is off. FactorOff returns the stored FactorOff, which a
+//     new store answers as the zero value. SetFactorOff writes its four fields as one
+//     record, commits and rolls back with its Update, leaves the session policy as it
+//     is, and survives a close and a reopen.
 package account

@@ -114,7 +114,7 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 | `factors_sign_in_again` | Warning | The second factor is turned on | Whoever signed in with a password alone signs in once more |
 | `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and either passwords are left to the owners, or a second factor is asked of everybody and the app knows none of their browsers | A passkey before the change, or a temporary password after it. A passkey needs the app to have an address |
 
-While `second_factor` is off, show every admin that the app belongs into the home network alone.
+While `second_factor` is off, `accesswire.Conditions` has `second_factor_off`, a warning that the app belongs into the home network alone, and `second_factor_off_outside` once somebody has used it from the internet all the same. Put them into your status and every admin sees them ([A second factor that is off](configuration.md#a-second-factor-that-is-off)).
 
 **A stored value that this version does not take** is the condition `settings_invalid`, for example after an update that moved a limit. Add `settings.ConditionCodes()` of `sqlitestore` to your list of codes and what `set.Conditions(ctx)` answers to your status. It has your own sections too. When it answers an error, nobody can tell now: give `health.LastKnown` the names of `settings.ConditionCodes()` as unknown, so that the problem stays. The sign-in goes on: a name that is none is left out, and a switch that nobody can read counts as on.
 

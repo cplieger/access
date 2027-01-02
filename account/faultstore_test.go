@@ -1017,6 +1017,20 @@ func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy)
 	return t.inner.SetSessionPolicy(ctx, p)
 }
 
+func (t *faultTx) FactorOff(ctx context.Context) (f account.FactorOff, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "FactorOff"); err != nil {
+		return f, err
+	}
+	return t.inner.FactorOff(ctx)
+}
+
+func (t *faultTx) SetFactorOff(ctx context.Context, f account.FactorOff) error {
+	if err := t.s.write(ctx, t.update, "SetFactorOff", ""); err != nil {
+		return err
+	}
+	return t.inner.SetFactorOff(ctx, f)
+}
+
 func (t *faultTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	t.s.readCall(storeCall{ctx: ctx, name: "AuthFailure", arg: ref.Name, ref: ref, update: t.update})
 	rec, found, err := t.inner.AuthFailure(ctx, ref)
