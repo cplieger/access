@@ -11,23 +11,24 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // testIssuer is the TOTPConfig.Issuer every TOTP fixture wires.
 const testIssuer = "Example"
 
 // sealTOTP stores a fresh TOTP record for u, its secret sealed at rest
-// under sealer with the purpose "totp:" + the user's ID, and
+// under sealer with the purpose "access/totp:" + the user's ID, and
 // returns the secret.
-func sealTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.User) []byte {
+func sealTOTP(t testing.TB, s account.Store, sealer *sealed.Sealer, u *access.User) []byte {
 	t.Helper()
 	secret := totp.NewSecret()
-	sealed, err := sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), secret)
+	value, err := sealer.SealAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), secret)
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
 	created := time.Now().Add(-time.Minute) // before any enrolment the test then begins
-	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: created}); err != nil {
+	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: value, CreatedAt: created}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 	return secret
@@ -35,13 +36,13 @@ func sealTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.Us
 
 // replaceTOTP stores a new enrolment's record for u in place of its own: a
 // new secret, created now, no step used.
-func replaceTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.User) {
+func replaceTOTP(t testing.TB, s account.Store, sealer *sealed.Sealer, u *access.User) {
 	t.Helper()
-	sealed, err := sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), totp.NewSecret())
+	value, err := sealer.SealAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), totp.NewSecret())
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
-	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: time.Now()}); err != nil {
+	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: value, CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 func routeNames(rs []Route) []string {
@@ -157,7 +158,7 @@ func TestAdmitOrder(t *testing.T) {
 		crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
 		wrongMethod := request(login, "")
 		wrongMethod.Method = http.MethodGet
-		mixed := withBearer(request(login, body, e.sessionCookie(t, "alice@home")), access.NewSecret("ak_x"))
+		mixed := withBearer(request(login, body, e.sessionCookie(t, "alice@home")), masked.NewSecret("ak_x"))
 		for name, tc := range map[string]struct {
 			r    *http.Request
 			want errcode.Code
@@ -182,7 +183,7 @@ func TestAdmitOrder(t *testing.T) {
 		login := e.route(t, "authLoginPassword")
 		big := request(login, `{"username":"`+strings.Repeat("a", 5<<10)+`"}`)
 		me := e.route(t, "authMe")
-		badKey := withBearer(request(me, ""), access.NewSecret("ak_not_a_key"))
+		badKey := withBearer(request(me, ""), masked.NewSecret("ak_not_a_key"))
 		for _, tc := range []struct {
 			name string
 			rt   Route

@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 func serveMe(h *Handler, c *call) error {
@@ -62,7 +62,7 @@ func serveStepUpPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password := access.NewSecret(req.Password)
+	password := masked.NewSecret(req.Password)
 	is, err := h.acct.StepUpPassword(c.r.Context(), c.client, c.p, password, req.Code)
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func servePasswordSet(h *Handler, c *call) error {
 		return err
 	}
 	set, err := h.acct.SetPassword(c.r.Context(), c.client, c.p, account.PasswordChange{
-		Current: access.NewSecret(req.CurrentPassword), Password: access.NewSecret(req.Password), KeepKeys: req.KeepKeys,
+		Current: masked.NewSecret(req.CurrentPassword), Password: masked.NewSecret(req.Password), KeepKeys: req.KeepKeys,
 	})
 	if err != nil {
 		return err
@@ -96,7 +96,7 @@ func servePasswordRemove(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	current := access.NewSecret(req.CurrentPassword)
+	current := masked.NewSecret(req.CurrentPassword)
 	is, err := h.acct.RemovePassword(c.r.Context(), c.client, c.p, current)
 	if err != nil {
 		return err
@@ -381,7 +381,7 @@ func serveSessionPresent(h *Handler, c *call) error {
 // case: the session is the one it began on.
 func serveSessionRenew(h *Handler, c *call) error {
 	session := h.acct.Authenticator().Cookie()
-	got, err := h.acct.RenewSession(c.r.Context(), c.p, access.NewSecret(session.ReadCookie(c.r)))
+	got, err := h.acct.RenewSession(c.r.Context(), c.p, masked.NewSecret(session.ReadCookie(c.r)))
 	if err != nil {
 		return err
 	}

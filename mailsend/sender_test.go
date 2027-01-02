@@ -11,10 +11,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/mailsend"
+	"github.com/cplieger/go/core/masked"
 )
 
 // office is a Sender whose mails go to answer, with what it heard.
@@ -38,7 +38,7 @@ func open(t *testing.T) *office {
 	o.use = func() (mailsend.Server, bool) {
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		return mailsend.Server{Host: "mail.example.org", Username: "notes", Password: access.NewSecret(o.password), From: o.from}, !o.off
+		return mailsend.Server{Host: "mail.example.org", Username: "notes", Password: masked.NewSecret(o.password), From: o.from}, !o.off
 	}
 	s, err := mailsend.New(mailsend.Config{Server: o.use, App: "Notes", Pages: mailsend.Pages{Password: "/signin#link=", Invitation: "/signin#invite="}, Logger: logger})
 	if err != nil {
@@ -332,7 +332,7 @@ func TestWords(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := open(t)
 		const secret = "0123456789abcdef"
-		base := account.Letter{To: "ben@example.org", Origin: "https://notes.example.org", Secret: access.NewSecret(secret), Until: time.Date(2026, 12, 31, 22, 0, 0, 0, time.UTC), At: time.Date(2026, 12, 30, 21, 5, 0, 0, time.UTC)}
+		base := account.Letter{To: "ben@example.org", Origin: "https://notes.example.org", Secret: masked.NewSecret(secret), Until: time.Date(2026, 12, 31, 22, 0, 0, 0, time.UTC), At: time.Date(2026, 12, 30, 21, 5, 0, 0, time.UTC)}
 		for k, want := range map[account.LetterKind]string{
 			account.LetterPasswordLink: "\nhttps://notes.example.org/signin#link=" + secret + "\n",
 			account.LetterInvitation:   "\nhttps://notes.example.org/signin#invite=" + secret + "\n",
@@ -420,7 +420,7 @@ func TestNoLineNamesAnybody(t *testing.T) {
 		o.answer = func(string, int) error {
 			return &mailsend.Error{Reason: mailsend.ReasonRecipientRefused, Reply: 550, Said: "<ben@example.org>: unknown"}
 		}
-		if err := o.send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Secret: access.NewSecret("0123456789abcdef"), Until: time.Now().Add(time.Hour)}); err != nil {
+		if err := o.send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Secret: masked.NewSecret("0123456789abcdef"), Until: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

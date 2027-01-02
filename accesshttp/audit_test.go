@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 func TestAuditRefusalCarriesIP(t *testing.T) {
@@ -21,7 +22,7 @@ func TestAuditRefusalCarriesIP(t *testing.T) {
 		name, route, kind, reason, body string
 		cookies                         []*http.Cookie
 	}{
-		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(access.NewSecret("no-such-session"))}},
+		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(masked.NewSecret("no-such-session"))}},
 		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody@home", Password: testPassword}), nil},
 	}
 	for _, tc := range cases {
@@ -143,7 +144,7 @@ func (lockedAccount) PasswordLogin(context.Context, account.Client, account.Cred
 	return account.LoginResult{}, errLocked
 }
 
-func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, access.Secret, string) (account.Issued, error) {
+func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, masked.Secret, string) (account.Issued, error) {
 	return account.Issued{}, errLocked
 }
 
@@ -361,7 +362,7 @@ func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "alice@home", userRights)
-	session, stale := e.sessionCookie(t, "alice@home"), e.cookie(access.NewSecret("no-such-session"))
+	session, stale := e.sessionCookie(t, "alice@home"), e.cookie(masked.NewSecret("no-such-session"))
 	type refusal struct {
 		name    string
 		edit    func(*http.Request)

@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/masked"
 )
 
 const newPassword = "fresh-horse-battery-11"
@@ -24,14 +25,14 @@ func (p *pwFixture) setPassword(ctx context.Context, pr access.Principal, curren
 
 // toPassword is a change from current, empty for somebody who has none, to next.
 func toPassword(current, next string) account.PasswordChange {
-	return account.PasswordChange{Current: secretOrZero(current), Password: access.NewSecret(next)}
+	return account.PasswordChange{Current: secretOrZero(current), Password: masked.NewSecret(next)}
 }
 
-func secretOrZero(s string) access.Secret {
+func secretOrZero(s string) masked.Secret {
 	if s == "" {
-		return access.Secret{}
+		return masked.Secret{}
 	}
-	return access.NewSecret(s)
+	return masked.NewSecret(s)
 }
 
 // verifies reports whether u's stored hash verifies pw.

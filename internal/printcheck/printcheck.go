@@ -21,7 +21,7 @@ import (
 // Allow is what Unmasked accepts without looking inside it.
 type Allow struct {
 	// Masked are the types whose own tests pin that they hold no text in
-	// clear (access.Secret, access.Hash and their shared masked value).
+	// clear (masked.Secret, access.Hash and their shared masked value).
 	Masked []reflect.Type
 	// Fields are reviewed non-secret fields, each written as its declaring
 	// type's reflect.Type.String, a dot and the field name: "access.User.Email".

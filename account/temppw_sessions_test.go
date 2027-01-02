@@ -7,6 +7,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue goes further than ASVS
@@ -18,18 +19,18 @@ func TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue(t *testing.T) {
 	t.Parallel()
 	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	for name, tc := range map[string]struct {
-		use func(t *testing.T, f *sfFixture, ticket access.Secret) error
+		use func(t *testing.T, f *sfFixture, ticket masked.Secret) error
 		r   account.Rules
 	}{
-		"password": {use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
+		"password": {use: func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
+			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
 			return err
 		}},
-		"passkey": {use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+		"passkey": {use: func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 			_, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 			return err
 		}},
-		"password_and_totp": {r: rule, use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+		"password_and_totp": {r: rule, use: func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 			next := staged(t, f, ticket)
 			e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, next)
 			if err != nil {
@@ -38,7 +39,7 @@ func TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue(t *testing.T) {
 			_, err = f.svc.PendingTOTPFinish(t.Context(), localClient, next, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
 			return err
 		}},
-		"password_and_passkey": {r: rule, use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+		"password_and_passkey": {r: rule, use: func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 			_, err := pendingEnrolPasskeyRaw(t, f, localClient, staged(t, f, ticket), accesstest.NewPasskeyDevice(t))
 			return err
 		}},

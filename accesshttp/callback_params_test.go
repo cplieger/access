@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // useIdPThrough starts an IdP presenting testIssuer, its clock now (nil:
@@ -20,7 +20,7 @@ func (e *env) useIdPThrough(t testing.TB, now func() time.Time, wrap func(next h
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, Now: now})
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: testCallback, HTTPClient: &http.Client{Transport: wrap(idp.Client().Transport)}, Name: "Authelia", Now: now,
 	})
 	if err != nil {

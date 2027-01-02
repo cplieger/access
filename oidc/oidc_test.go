@@ -16,6 +16,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 	"golang.org/x/oauth2"
 	"pgregory.net/rapid"
 )
@@ -32,7 +34,7 @@ func TestConfigValidate(t *testing.T) {
 		"redirect with query": func(c *Config) { c.RedirectURL = "https://app.example/callback?x=1" },
 		"scopes with openid":  func(c *Config) { c.Scopes = []string{"email", "openid"} },
 		"positive timeout":    func(c *Config) { c.HTTPClient = &http.Client{Timeout: time.Second} },
-		"no client secret":    func(c *Config) { c.ClientSecret = access.Secret{} },
+		"no client secret":    func(c *Config) { c.ClientSecret = masked.Secret{} },
 	}
 	for name, mod := range accepted {
 		c := valid
@@ -272,8 +274,8 @@ func TestProviderError(t *testing.T) {
 
 // TestNewProviderRefusesAFlowThatCannotFit is NewProvider sizing the largest
 // flow before discovery: a client ID long enough that the flow payload
-// passes access.MaxSealPayload is ErrConfigInvalid matching
-// access.ErrSealTooLarge, the longest one that still seals is ErrConfigInvalid
+// passes sealed.MaxAtRestPayload is ErrConfigInvalid matching
+// sealed.ErrTooLarge, the longest one that still seals is ErrConfigInvalid
 // for the cookie, whose name under the longest session cookie Name and
 // value pass 4096 bytes, and a short one reaches discovery.
 func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
@@ -285,13 +287,13 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 	if err := newWith("client"); !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
 		t.Errorf("NewProvider with a short client ID = %v, want access.ErrOIDCDiscovery from the unreachable issuer", err)
 	}
-	if err := newWith(strings.Repeat("c", access.MaxSealPayload)); !errors.Is(err, ErrConfigInvalid) || !errors.Is(err, access.ErrSealTooLarge) {
-		t.Errorf("NewProvider with a %d-byte client ID = %v, want ErrConfigInvalid matching access.ErrSealTooLarge", access.MaxSealPayload, err)
+	if err := newWith(strings.Repeat("c", sealed.MaxAtRestPayload)); !errors.Is(err, ErrConfigInvalid) || !errors.Is(err, sealed.ErrTooLarge) {
+		t.Errorf("NewProvider with a %d-byte client ID = %v, want ErrConfigInvalid matching sealed.ErrTooLarge", sealed.MaxAtRestPayload, err)
 	}
-	longest := sort.Search(access.MaxSealPayload, func(n int) bool {
-		return errors.Is(newWith(strings.Repeat("c", n)), access.ErrSealTooLarge)
+	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
+		return errors.Is(newWith(strings.Repeat("c", n)), sealed.ErrTooLarge)
 	}) - 1
-	if err := newWith(strings.Repeat("c", longest)); !errors.Is(err, ErrConfigInvalid) || errors.Is(err, access.ErrSealTooLarge) {
+	if err := newWith(strings.Repeat("c", longest)); !errors.Is(err, ErrConfigInvalid) || errors.Is(err, sealed.ErrTooLarge) {
 		t.Errorf("NewProvider with the longest client ID that seals (%d bytes) = %v, want ErrConfigInvalid for the cookie", longest, err)
 	}
 }
@@ -302,10 +304,7 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 // fit 4096 bytes under the longest name (RFC 6265bis §5.6).
 func TestBeginConfirmFits(t *testing.T) {
 	t.Parallel()
-	sealer, err := access.NewSealer(access.GenerateSealerKey(), access.GenerateSealerKey())
-	if err != nil {
-		t.Fatal(err)
-	}
+	sealer := sealed.New([32]byte{1})
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	configWith := func(n int) Config {
 		return Config{
@@ -313,7 +312,7 @@ func TestBeginConfirmFits(t *testing.T) {
 			FlowSealer: sealer, Now: func() time.Time { return now },
 		}
 	}
-	longest := sort.Search(access.MaxSealPayload, func(n int) bool { return configWith(n).Validate() != nil }) - 1
+	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool { return configWith(n).Validate() != nil }) - 1
 	cfg := configWith(longest)
 	st := flowState{
 		state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(),
@@ -323,11 +322,11 @@ func TestBeginConfirmFits(t *testing.T) {
 			Redirect: "/" + strings.Repeat("r", access.MaxOIDCRedirectBytes-1), BeganAt: now,
 		},
 	}
-	sealed, err := sealer.Seal(flowPurpose, st.encode(), now.Add(flowLifetime))
+	value, err := sealer.SealAtRest(flowPurpose, st.encode())
 	if err != nil {
 		t.Fatalf("seal the largest confirm flow under a %d-byte client ID: %v", longest, err)
 	}
-	if size := maxFlowCookieName + len(sealed); size > 4096 {
+	if size := maxFlowCookieName + len(value); size > 4096 {
 		t.Errorf("the largest confirm flow cookie under a %d-byte client ID is %d bytes, want at most 4096", longest, size)
 	}
 }
@@ -339,10 +338,7 @@ func TestBeginConfirmFits(t *testing.T) {
 // app's own, since a sealed value's length depends only on the payload's.
 func TestValidateSizesTheFlow(t *testing.T) {
 	t.Parallel()
-	appSealer, err := access.NewSealer(access.GenerateSealerKey(), access.GenerateSealerKey())
-	if err != nil {
-		t.Fatal(err)
-	}
+	appSealer := sealed.New([32]byte{1})
 	clock := func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
 	configWith := func(clientID string, own bool) Config {
 		c := Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia", HTTPClient: &http.Client{Transport: &http.Transport{}}}
@@ -352,7 +348,7 @@ func TestValidateSizesTheFlow(t *testing.T) {
 		return c
 	}
 	longest := func(own bool) int {
-		return sort.Search(access.MaxSealPayload, func(n int) bool {
+		return sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
 			return configWith(strings.Repeat("c", n), own).Validate() != nil
 		}) - 1
 	}
@@ -385,9 +381,9 @@ func TestValidateSizesTheFlow(t *testing.T) {
 func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	t.Parallel()
 	configWith := func(clientID string) Config {
-		return Config{IssuerURL: "https://idp.example", ClientID: clientID, RedirectURL: "https://app.example/cb", Name: "Authelia", FlowSealer: access.NewEphemeralSealer(), Now: time.Now}
+		return Config{IssuerURL: "https://idp.example", ClientID: clientID, RedirectURL: "https://app.example/cb", Name: "Authelia", FlowSealer: sealed.NewEphemeral(), Now: time.Now}
 	}
-	longest := sort.Search(access.MaxSealPayload, func(n int) bool {
+	longest := sort.Search(sealed.MaxAtRestPayload, func(n int) bool {
 		cfg := configWith(strings.Repeat("c", n))
 		return checkFlowFits(&cfg) != nil
 	}) - 1

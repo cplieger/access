@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // A backup brought into a new app leaves people nobody of whom is enabled. The
@@ -57,13 +58,13 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			if err != nil || !st.SetupRequired || !st.Restored {
 				t.Fatalf("State of a restored app = %+v, %v; want setup required and the backup said", st, err)
 			}
-			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
+			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: masked.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
 				t.Errorf("a sign-up before the owner = %v, want ErrRegistrationClosed", err)
 			}
-			if _, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: access.NewSecret("not alice's")}); !errors.Is(err, account.ErrInvalidCredentials) {
+			if _, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: masked.NewSecret("not alice's")}); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("a wrong password before the setup = %v, want ErrInvalidCredentials", err)
 			}
-			set := account.SetupPassword{Username: tc.as, Password: access.NewSecret(goodPassword)}
+			set := account.SetupPassword{Username: tc.as, Password: masked.NewSecret(goodPassword)}
 			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, set); !errors.Is(err, account.ErrSetupTokenRequired) {
 				t.Fatalf("setup of a restored app at home with no token = %v, want ErrSetupTokenRequired", err)
 			}
@@ -104,7 +105,7 @@ func TestSetupOfARestoredApp(t *testing.T) {
 					t.Errorf("%s after the setup = %+v, want as restored", name, u)
 				}
 			}
-			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "bob@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupComplete) {
+			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "bob@home", Password: masked.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupComplete) {
 				t.Errorf("a second setup = %v, want ErrSetupComplete", err)
 			}
 		})
@@ -126,7 +127,7 @@ func TestSetupOfARestoredAppWithNobody(t *testing.T) {
 	if st, err := f.svc.State(t.Context(), localClient); err != nil || !st.SetupRequired || !st.SetupTokenRequired || !st.Restored {
 		t.Errorf("State = %+v, %v; want a setup that needs the token and says that a backup is back", st, err)
 	}
-	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupTokenRequired) {
+	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "eve@home", Password: masked.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupTokenRequired) {
 		t.Errorf("setup with no token = %v, want ErrSetupTokenRequired", err)
 	}
 }

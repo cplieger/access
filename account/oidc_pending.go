@@ -18,12 +18,13 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // The pending cookie: its seal purpose and lifetime, and the bound on its
 // name plus value, past which a user agent drops it (RFC 6265bis §5.6).
 const (
-	pendingLinkPurpose  = "oidc-pending"
+	pendingLinkPurpose  = "access/oidc-pending"
 	pendingLinkLifetime = 10 * time.Minute
 	maxCookieBytes      = 4096
 )
@@ -278,15 +279,15 @@ func (s *Service) pendingCookie() access.CookieConfig {
 // narrowed for r; one that still does not fit sets no cookie and is
 // ErrPendingTooLarge.
 func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, presented access.Hash, p *pendingLink, r *Rules) error {
-	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
-	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), exp.Unix()
+	cfg := s.pendingCookie()
+	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), s.now().Add(pendingLinkLifetime).Unix()
 	if p.Attempt == "" {
 		p.Attempt = newAttempt()
 	}
-	sealed, size, err := s.sealPending(cfg, p, exp)
+	value, size, err := s.sealPending(cfg, p)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
-		sealed, size, err = s.sealPending(cfg, p, exp)
+		value, size, err = s.sealPending(cfg, p)
 	}
 	switch {
 	case errors.Is(err, ErrPendingTooLarge):
@@ -295,26 +296,23 @@ func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, bindi
 	case err != nil:
 		return err
 	}
-	cfg.SetCookie(w, sealed, int(pendingLinkLifetime/time.Second))
+	cfg.SetCookie(w, value, int(pendingLinkLifetime/time.Second))
 	return nil
 }
 
-// sealPending is p sealed for cfg's cookie until exp and the payload's
-// size. A link Seal refuses as too large, or whose cookie name and value
-// pass maxCookieBytes, is ErrPendingTooLarge.
-func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.Time) (sealed string, size int, err error) {
+// sealPending is p sealed for cfg's cookie, and the payload's size. A link whose
+// cookie name and value would pass maxCookieBytes is ErrPendingTooLarge.
+func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink) (value string, size int, err error) {
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return "", 0, err
 	}
-	sealed, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, exp)
-	switch {
-	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName())+len(sealed) > maxCookieBytes:
-		return "", len(payload), ErrPendingTooLarge
-	case err != nil:
-		return "", len(payload), err
+	size = len(payload)
+	if len(cfg.CookieName())+max(size, sealed.AtRestLen(size)) > maxCookieBytes { // the length is 0 for more than a Sealer takes
+		return "", size, ErrPendingTooLarge
 	}
-	return sealed, len(payload), nil
+	value, err = s.pendingSealer.SealAtRest(pendingLinkPurpose, payload)
+	return value, size, err
 }
 
 // openPending is the pending link r's cookie seals; false when there is
@@ -322,16 +320,16 @@ func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.
 // earlier release sealed does.
 func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	cfg := s.pendingCookie()
-	sealed := cfg.ReadCookie(r)
-	if sealed == "" {
+	value := cfg.ReadCookie(r)
+	if value == "" {
 		return pendingLink{}, false
 	}
-	payload, err := s.pendingSealer.Open(pendingLinkPurpose, sealed, s.now())
+	payload, _, err := s.pendingSealer.OpenAtRest(pendingLinkPurpose, value)
 	if err != nil {
 		return pendingLink{}, false
 	}
 	var p pendingLink
-	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" || p.Attempt == "" {
+	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" || p.Attempt == "" || s.pendingLiveIn(&p) != nil {
 		return pendingLink{}, false
 	}
 	return p, true

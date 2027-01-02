@@ -1,10 +1,10 @@
 package access
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
+
+	"github.com/cplieger/go/core/masked"
 )
 
 // Hash holds a stored credential hash: a PHC Argon2id string, or the hex
@@ -16,22 +16,22 @@ import (
 // reads with NewHash.
 type Hash struct {
 	_ [0]func()
-	h *masked
+	h masked.Secret
 }
 
 // NewHash wraps encoded. NewHash("") is the zero Hash.
-func NewHash(encoded string) Hash { return Hash{h: mask(encoded)} }
+func NewHash(encoded string) Hash { return Hash{h: masked.NewSecret(encoded)} }
 
 // Reveal returns the text, or "" for the zero value.
-func (h Hash) Reveal() string { return h.h.open() }
+func (h Hash) Reveal() string { return h.h.Reveal() }
 
 // IsZero reports whether h holds no text.
-func (h Hash) IsZero() bool { return h.h == nil }
+func (h Hash) IsZero() bool { return h.h.IsZero() }
 
 // Equal reports, in constant time for any two values, whether h and o hold
 // the same text: it compares two fixed-size 32-byte tags, never the texts.
 // Two zero values are equal, and a zero value equals no other.
-func (h Hash) Equal(o Hash) bool { return maskedEqual(h.h, o.h) }
+func (h Hash) Equal(o Hash) bool { return h.h.Equal(o.h) }
 
 // HashKey is a Hash's comparable form: equal texts give equal keys within
 // the process, so it is a valid map key, and == on it is a fixed-size
@@ -42,21 +42,14 @@ type HashKey [32]byte
 
 // Key returns h's HashKey, the masked value's tag; the zero Hash gives the
 // zero HashKey.
-func (h Hash) Key() HashKey { return h.h.tag() }
-
-func (h Hash) render() string {
-	if h.IsZero() {
-		return ""
-	}
-	return redacted
-}
+func (h Hash) Key() HashKey { return h.h.Key() }
 
 // Format writes "[redacted]", or nothing for the zero value, for every verb
 // fmt routes to it.
-func (h Hash) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, h.render()) }
+func (h Hash) Format(f fmt.State, verb rune) { h.h.Format(f, verb) }
 
 // LogValue returns the redacted rendering as a string value.
-func (h Hash) LogValue() slog.Value { return slog.StringValue(h.render()) }
+func (h Hash) LogValue() slog.Value { return h.h.LogValue() }
 
 // MarshalJSON encodes the redacted rendering as a JSON string.
-func (h Hash) MarshalJSON() ([]byte, error) { return json.Marshal(h.render()) }
+func (h Hash) MarshalJSON() ([]byte, error) { return h.h.MarshalJSON() }

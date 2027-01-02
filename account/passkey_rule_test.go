@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestPasskeyAddAsksTheRule: an app whose Rules.MethodUsable allows somebody no
@@ -29,7 +30,7 @@ func TestPasskeyAddAsksTheRule(t *testing.T) {
 	}
 	untouched := func(t *testing.T, f *sfFixture, u *access.User, pr access.Principal) {
 		t.Helper()
-		requireNoCode(t, f, u, access.Secret{}, false)
+		requireNoCode(t, f, u, masked.Secret{}, false)
 		if n := len(passkeysOf(t, f.mem, u.ID)); n != 0 {
 			t.Errorf("alice holds %d passkeys, want none", n)
 		}

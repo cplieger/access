@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // GET /apikeys/self answers an API key its own entry and no other, whatever it
@@ -16,7 +17,7 @@ import (
 // long the secret it was asked with still works.
 func TestKeySelf(t *testing.T) {
 	t.Parallel()
-	ask := func(t *testing.T, e *env, key access.Secret) KeyView {
+	ask := func(t *testing.T, e *env, key masked.Secret) KeyView {
 		t.Helper()
 		return decoded[KeyView](t, e, do(e.route(t, "authKeySelf"), withBearer(e.at(t, "authKeySelf", "", ""), key)), http.StatusOK)
 	}
@@ -104,7 +105,7 @@ func TestKeySelf(t *testing.T) {
 		e.createUser(t, "root@home", adminRights)
 		k := e.mintKey(t, "root@home", account.NewKey{Label: "widget", Rights: []string{"read"}})
 		ops := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{"read", access.RightUsers}})
-		plain := func(route string, key access.Secret) *http.Request {
+		plain := func(route string, key masked.Secret) *http.Request {
 			r := withBearer(e.at(t, route, "", ""), key)
 			r.TLS = nil
 			return r

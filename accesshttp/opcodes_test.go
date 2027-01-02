@@ -609,11 +609,8 @@ var producerErrors = map[string]error{
 	modulePath + ".OIDCDiscoveryError":                   &access.OIDCDiscoveryError{Status: 503},
 	modulePath + ".OIDCProviderError":                    &access.OIDCProviderError{Code: "access_denied"},
 	modulePath + "/oidc.ErrConfigInvalid":                oidc.ErrConfigInvalid,
-	modulePath + ".ErrSealTooLarge":                      access.ErrSealTooLarge,
 	modulePath + ".ErrHashInvalid":                       access.ErrHashInvalid,
 	modulePath + ".ErrInvalidKeyPrefix":                  access.ErrInvalidKeyPrefix,
-	modulePath + ".ErrSealExpired":                       access.ErrSealExpired,
-	modulePath + ".ErrSealInvalid":                       access.ErrSealInvalid,
 }
 
 // termKind is what one part of an error chain is.

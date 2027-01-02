@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/cplieger/go/core/masked"
 )
 
 // Method names how a principal was authenticated. Values outside the
@@ -553,7 +555,7 @@ func (t OneTimeToken) LogValue() slog.Value {
 // NewOneTimeToken mints a 256-bit token expiring ttl after now, with a
 // fresh ID. Store only the record; hand out only the plaintext.
 // IssuedByKey, Rights, Username, UserID and Generation are left for the issuer to set.
-func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
+func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext masked.Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{
 		CreatedAt: now,
@@ -565,7 +567,7 @@ func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (pl
 }
 
 // TOTP is a user's authenticator-app record, one per user. Sealed is the
-// secret sealed with [Sealer.SealAtRest] for the purpose "totp:" and the
+// secret sealed with sealed.Sealer.SealAtRest for the purpose "access/totp:" and the
 // user's ID, so a record copied onto another user's row does not open.
 // LastStep is the highest time step accepted, which no later code may
 // reuse.

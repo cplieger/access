@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const wrongPassword = "wrong-horse-battery-8" // gitleaks:allow (test fixture password)
@@ -275,7 +276,7 @@ func (p *pwFixture) login(ctx context.Context, c account.Client, name, pw string
 
 // step1 is a password sign-in's whole answer.
 func (p *pwFixture) step1(ctx context.Context, c account.Client, name, pw string) (account.LoginResult, error) {
-	return p.svc.PasswordLogin(ctx, c, account.Credentials{Username: name, Password: access.NewSecret(pw)})
+	return p.svc.PasswordLogin(ctx, c, account.Credentials{Username: name, Password: masked.NewSecret(pw)})
 }
 
 // errPendingAnswer is completed's refusal of a pending answer.
@@ -315,7 +316,7 @@ func record(t testing.TB, s account.Store, svc *account.Service, name string) (a
 
 // deviceCookie signs name in with pw from c and returns the device cookie
 // the sign-in issued.
-func (p *pwFixture) deviceCookie(t testing.TB, c account.Client, name, pw string) access.Secret {
+func (p *pwFixture) deviceCookie(t testing.TB, c account.Client, name, pw string) masked.Secret {
 	t.Helper()
 	in, err := p.login(t.Context(), c, name, pw)
 	if err != nil {

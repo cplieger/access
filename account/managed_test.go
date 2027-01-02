@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // managedWorld is an app with single sign-on and passkeys, its owner root, and
@@ -99,7 +100,7 @@ func TestAManagedAccountIsOpenedOnTheServer(t *testing.T) {
 		t.Helper()
 		out, err := f.step1(t.Context(), localClient, "kim@home", issued.Password.Reveal())
 		ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false); err != nil {
+		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); err != nil {
 			t.Fatalf("SetCredentialPassword = %v", err)
 		}
 		if in, err := f.login(t.Context(), localClient, "kim@home", chosenPassword); err != nil || in.User.OIDC.IsZero() {

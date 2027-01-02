@@ -7,6 +7,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // AcceptInvitePasskeyBegin starts registering the passkey that accepts the
@@ -19,7 +20,7 @@ import (
 // limit; AcceptInvitePassword's but the password rules; ErrPasskeysUnavailable
 // where Rules.MethodUsable refuses the new account one; a full table
 // *ratelimit.RefusedError.
-func (s *Service) AcceptInvitePasskeyBegin(ctx context.Context, c Client, token access.Secret) (PendingCeremony, error) {
+func (s *Service) AcceptInvitePasskeyBegin(ctx context.Context, c Client, token masked.Secret) (PendingCeremony, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return PendingCeremony{}, err

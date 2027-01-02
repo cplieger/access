@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // FirstOwner is a hook first setup runs inside the write that creates the first
@@ -106,7 +107,7 @@ func (s *Service) saveFirst(ctx context.Context, tx Tx, c Client, op *sessionOp,
 
 // CheckSetupToken reports whether token is the live setup token, spending
 // nothing: CheckSetupTokenTx with a View of its own.
-func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) {
+func (s *Service) CheckSetupToken(ctx context.Context, c Client, token masked.Secret) (bool, error) {
 	return s.checkSetupToken(ctx, c, token, func(peek func(tx Tx) error) error { return s.view(ctx, peek) })
 }
 
@@ -118,7 +119,7 @@ func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Se
 // ErrSetupTokenRequired for none; c's IP attempt limit
 // (*ratelimit.RefusedError), which a wrong token counts against;
 // access.ErrTokenInvalid.
-func (s *Service) AdmitSetup(ctx context.Context, c Client, token access.Secret) error {
+func (s *Service) AdmitSetup(ctx context.Context, c Client, token masked.Secret) error {
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return err
 	}
@@ -148,13 +149,13 @@ func (s *Service) AdmitSetup(ctx context.Context, c Client, token access.Secret)
 // store's. The charge is per call and outside tx, so a callback the store
 // runs more than once (Store.Update's rule 5) charges per run: call it from
 // a read transaction or a callback that runs once.
-func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) {
+func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token masked.Secret) (bool, error) {
 	return s.checkSetupToken(ctx, c, token, func(peek func(tx Tx) error) error { return answer(peek(tx)) })
 }
 
 // checkSetupToken is both checks, the token read in the transaction in opens:
 // the charge stays outside it, since a store may run a callback again.
-func (s *Service) checkSetupToken(ctx context.Context, c Client, token access.Secret, in func(peek func(tx Tx) error) error) (bool, error) {
+func (s *Service) checkSetupToken(ctx context.Context, c Client, token masked.Secret, in func(peek func(tx Tx) error) error) (bool, error) {
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return false, err
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestInviteAcceptOIDC accepts an invite by SSO through the routes: POST
@@ -67,7 +68,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 }
 
 // wantInviteSpent fails unless the invite token is no longer stored.
-func (e *env) wantInviteSpent(t *testing.T, token access.Secret) {
+func (e *env) wantInviteSpent(t *testing.T, token masked.Secret) {
 	t.Helper()
 	if _, found, err := e.mem.OneTimeTokenByHash(t.Context(), access.NewHash(storedHash(token))); err != nil || found {
 		t.Errorf("the invite is still stored (%t, %v) after its acceptance", found, err)

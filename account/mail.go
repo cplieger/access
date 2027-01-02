@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Mailer sends the mails of the sign-in; package mailsend has one.
@@ -44,7 +44,7 @@ type Letter struct {
 	// Origin is the app's address, "https://host[:port]", which every link begins with.
 	Origin string
 	// Secret is what a link carries, or the digits of a LetterAddressCode.
-	Secret access.Secret
+	Secret masked.Secret
 	// Change is what a LetterChange is about, and Browser what the browser it was made
 	// in says of itself.
 	Change  EventKind

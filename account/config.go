@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // Config configures a Service. It has no LogValue or Format: it is a
@@ -28,7 +29,7 @@ type Config struct {
 	// PendingSealer seals the pending cookie a not-linked single sign-on
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
-	PendingSealer *access.Sealer
+	PendingSealer *sealed.Sealer
 	// Rules answers what the app's settings say now, all of one moment. It is
 	// read once per operation and at every session verification and sweep (hot
 	// reload), with a nil tx, so it must not block. A write whose outcome a save
@@ -105,7 +106,7 @@ type Config struct {
 type TOTPConfig struct {
 	// Sealer seals each TOTP secret at rest; keep its ring for the store's
 	// lifetime, since a record no key opens cannot verify a code.
-	Sealer *access.Sealer
+	Sealer *sealed.Sealer
 	// Away says, in place of a Sealer, that its key is missing for this run. The
 	// authenticator apps people have are asked for as ever, and each code is
 	// ErrSecondFactorUnavailable. Nobody can set up another one (ErrTOTPDisabled),
@@ -124,7 +125,7 @@ func (t TOTPConfig) validate() error {
 		return nil
 	case t.Away && t.Sealer != nil:
 		return errors.New("account: Config.TOTP.Away has a Sealer beside it; its key is missing, or it is not")
-	case !t.Away && t.Sealer.IsZero():
+	case !t.Away && keyless(t.Sealer):
 		return errors.New("account: Config.TOTP.Sealer is nil or holds no key; set Away while its key is missing, and leave Config.TOTP zero to wire no TOTP")
 	case t.Issuer == "":
 		return errors.New("account: Config.TOTP.Issuer is empty; leave Config.TOTP zero to wire no TOTP")
