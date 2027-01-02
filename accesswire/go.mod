@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.32
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.106
 	github.com/cplieger/go/httpwire v1.0.0-dev.149
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.77
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.79
 	github.com/cplieger/go/storewire v1.0.0-dev.43
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.116
 )
