@@ -30,9 +30,9 @@ import (
 // links an account to single sign-on.
 //
 // The issue is SetTemporaryPassword's: the second factor stays and is asked,
-// the sessions end, and so do the API keys unless keepKeys.
-func (s *Service) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (IssuedTemporaryPassword, error) {
-	r, iss, err := s.beginHelp(ctx, p, keepKeys)
+// the sessions end, and the API keys stay.
+func (s *Service) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64) (IssuedTemporaryPassword, error) {
+	r, iss, err := s.beginHelp(ctx, p)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
@@ -54,7 +54,7 @@ func (s *Service) GiveTemporaryPassword(ctx context.Context, p access.Principal,
 
 // beginHelp is what an admin's session needs before it helps somebody back in, with a
 // temporary password drawn for it.
-func (s *Service) beginHelp(ctx context.Context, p access.Principal, keepKeys bool) (opRules, *tempIssue, error) {
+func (s *Service) beginHelp(ctx context.Context, p access.Principal) (opRules, *tempIssue, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return opRules{}, nil, err
@@ -66,7 +66,7 @@ func (s *Service) beginHelp(ctx context.Context, p access.Principal, keepKeys bo
 	if authErr := s.recentFullAuth(r, p); authErr != nil {
 		return opRules{}, nil, authErr
 	}
-	iss, err := s.newIssue(ctx, live, TemporaryPasswordOptions{KeepKeys: keepKeys}, defaultTemporaryPasswordTTL)
+	iss, err := s.newIssue(ctx, live, TemporaryPasswordOptions{}, defaultTemporaryPasswordTTL)
 	return r, iss, err
 }
 

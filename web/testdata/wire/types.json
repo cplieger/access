@@ -557,10 +557,6 @@
     {
       "name": "recovery_code",
       "optional": true
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
     }
   ],
   "MeResponse": [
@@ -1009,12 +1005,6 @@
           "fields": [
             {
               "name": "username"
-            },
-            {
-              "name": "api_keys"
-            },
-            {
-              "name": "invites"
             }
           ],
           "optional": true
@@ -1074,10 +1064,6 @@
     },
     {
       "name": "password"
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
     }
   ],
   "PasswordForgotRequest": [
@@ -1361,12 +1347,6 @@
           "fields": [
             {
               "name": "username"
-            },
-            {
-              "name": "api_keys"
-            },
-            {
-              "name": "invites"
             }
           ],
           "optional": true
@@ -1702,25 +1682,12 @@
       "optional": true
     }
   ],
-  "SetPasskeyBeginRequest": [
-    {
-      "name": "ticket"
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
-    }
-  ],
   "SetPasswordRequest": [
     {
       "name": "ticket"
     },
     {
       "name": "password"
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
     }
   ],
   "SetupPasswordRequest": [
@@ -1824,12 +1791,6 @@
           "fields": [
             {
               "name": "username"
-            },
-            {
-              "name": "api_keys"
-            },
-            {
-              "name": "invites"
             }
           ],
           "optional": true
@@ -2005,12 +1966,6 @@
     },
     {
       "name": "current_code",
-      "optional": true
-    }
-  ],
-  "TemporaryPasswordRequest": [
-    {
-      "name": "keep_keys",
       "optional": true
     }
   ],
