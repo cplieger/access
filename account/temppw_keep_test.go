@@ -84,7 +84,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithCode(t.Context(), clientAt(2), ticket, codeAt(secret, f.now()))
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-		out, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), set, access.NewSecret(chosenPassword))
+		out, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), set, access.NewSecret(chosenPassword), false)
 		if err != nil || out.CredentialSet == nil || out.Pending != nil || !out.SignedIn.Token.IsZero() {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set with no session", out, err)
 		}
@@ -116,7 +116,7 @@ func TestTemporaryPasswordAsksTheKeptFactor(t *testing.T) {
 		temp := unlock(t, f, alice)
 		out, err := f.step1(t.Context(), c, "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-		if _, err := f.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword), false); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("SetCredentialPassword on the second-factor ticket = %v, want access.ErrTokenInvalid", err)
 		}
 		wrong := codeAt(secret, f.now().Add(-time.Hour))
@@ -150,7 +150,7 @@ func TestTemporaryPasswordTakesTheRecoveryCode(t *testing.T) {
 		if !set.Recovered {
 			t.Error("the set-credential step after the recovery code is not marked recovered")
 		}
-		out, err = f.svc.SetCredentialPassword(t.Context(), c, set.Ticket, access.NewSecret(chosenPassword))
+		out, err = f.svc.SetCredentialPassword(t.Context(), c, set.Ticket, access.NewSecret(chosenPassword), false)
 		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 		if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
 			t.Error("the password was written before the enrolment")
@@ -297,7 +297,7 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 				return
 			}
 			ticket := pending(t, out, err, account.NextSecondFactor, tc.want...).Ticket
-			if _, err := f.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := f.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword), false); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("SetCredentialPassword before the passkey = %v, want access.ErrTokenInvalid", err)
 			}
 			pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), c, ticket)
@@ -306,7 +306,7 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 			}
 			out, err = f.svc.SecondFactorPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 			set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, pk).Ticket
-			out, err = f.svc.SetCredentialPassword(t.Context(), c, set, access.NewSecret(chosenPassword))
+			out, err = f.svc.SetCredentialPassword(t.Context(), c, set, access.NewSecret(chosenPassword), false)
 			if err != nil || out.CredentialSet == nil {
 				t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 			}
@@ -406,7 +406,7 @@ func TestTemporaryPasswordTicketEndsWhenAFactorIsAsked(t *testing.T) {
 			set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 			f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 			if how == "password" {
-				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), set, access.NewSecret(chosenPassword))
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), set, access.NewSecret(chosenPassword), false)
 			} else {
 				_, err = setPasskey(t, f, clientAt(1), set, accesstest.NewPasskeyDevice(t))
 			}

@@ -411,7 +411,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	invite := func(p access.Principal, u account.NewUser) access.Secret {
 		t.Helper()
-		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0)
+		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite(%s) = %v", u.Username, err)
 		}
@@ -514,14 +514,14 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			op1 := w.f.sessionPrincipal(t, holder, time.Now())
 			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, holder, time.Now()), account.NewUser{Username: "third@home", Rights: plainRights}, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, holder, time.Now()), account.NewUser{Username: "third@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 				t.Fatalf("CreateInvite from the holder's session = %v", err)
 			}
 			w.fs.resetRecord()
@@ -574,7 +574,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 		},
 		"DeleteUsers": func() error { return deleteUser(t.Context(), w.f.svc, w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
-			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			return err
 		},
 	}
@@ -634,7 +634,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Parallel()
 	writes := map[string]func(t *testing.T, w *adminWorld, p access.Principal, invite string) error{
 		"CreateInvite": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0, account.DeliverLink)
 			return err
 		},
 		"RevokeInvite": func(t *testing.T, w *adminWorld, p access.Principal, invite string) error {
@@ -664,7 +664,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	}
 	invited := func(t *testing.T, w *adminWorld) string {
 		t.Helper()
-		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home", Rights: plainRights}, 0)
+		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite from root's session = %v", err)
 		}
@@ -723,7 +723,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 		if err := w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0)
+		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0, account.DeliverLink)
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != account.OpInvite {
 			t.Errorf("CreateInvite from ann's session after her demotion = %v, want the Policy's OpInvite refusal", err)
 		}

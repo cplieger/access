@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"slices"
@@ -55,6 +56,7 @@ type opWorld struct {
 	// records from localClient.
 	client account.Client
 	sealer *access.Sealer // Config.TOTP.Sealer
+	post   post           // Config.Mailer
 	// census makes an out-of-band operation's Actor As(p) for every p,
 	// the zero principal included.
 	census bool
@@ -79,13 +81,14 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		r.SetupTokenRequired = tokenless
 		r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
 		r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights
+		r.Mail, r.HTTPSOrigin = true, testHTTPSOrigin
 		if o.rules != nil {
 			o.rules(&r)
 		}
 		return r
 	}
 	opts := options{store: w.fs, rules: rules, hooks: o.hooks, edit: func(c *account.Config) {
-		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
+		c.TOTP, c.Mailer = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}, &w.post
 		if o.policy != nil {
 			c.Policy = o.policy
 		}
@@ -538,11 +541,23 @@ func publicOperations() []operation {
 				},
 			}
 		}},
+		{name: "OpenLink", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			w.alice.ConfirmedAt = time.Now()
+			secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, time.Hour, time.Now())
+			rec.Username, rec.UserID, rec.Generation = w.alice.Username, w.alice.ID, w.alice.RecoveryGeneration
+			if err := errors.Join(w.mem.UpdateUser(t.Context(), w.alice), w.mem.CreateOneTimeToken(t.Context(), rec)); err != nil {
+				t.Fatal(err)
+			}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.OpenLink(ctx, w.client, secret)
+				return err
+			}, want: none}
+		}},
 		{name: "SetCredentialPassword", step: true, class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"))
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"), false)
 					return err
 				},
 				want: func() []account.Event {
@@ -553,12 +568,12 @@ func publicOperations() []operation {
 		{name: "SetCredentialPasskeyBegin", step: true, class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket)
+				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket, false)
 				return err
 			}, want: none}
 		}},
 		{name: "SetCredentialPasskeyFinish", step: true, class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient))
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient), false)
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
@@ -643,7 +658,7 @@ func publicOperations() []operation {
 		// The invite's rights is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -659,7 +674,7 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "AcceptInvitePasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -669,7 +684,7 @@ func publicOperations() []operation {
 			}, want: none}
 		}},
 		{name: "AcceptInvitePasskeyFinish", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -690,7 +705,7 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -981,6 +996,26 @@ func recentOperations() []operation {
 				want: events(account.Event{Kind: account.EventKeyResumed, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
 			}
 		}},
+		{name: "BeginAddress", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.BeginAddress(ctx, w.client, p, w.name("another"))
+				return err
+			}, want: none}
+		}},
+		{name: "FinishAddress", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u, digits := w.owner(t, p), "123456"
+			// Whoever is refused here is refused below, before the digits count.
+			if _, err := w.svc.BeginAddress(t.Context(), localClient, p, w.name("another")); err == nil {
+				digits = w.post.letters[len(w.post.letters)-1].Secret.Reveal()
+			}
+			return opCall{
+				run: func(ctx context.Context) error { _, err := w.svc.FinishAddress(ctx, w.client, p, digits); return err },
+				want: events(
+					account.Event{Kind: account.EventUserRenamed, UserID: u.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventAddressConfirmed, UserID: u.ID, Actor: actorOf(p)},
+				),
+			}
+		}},
 		{name: "SetPassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			others := w.otherSessions(t, u, p.SessionID)
@@ -1236,6 +1271,25 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
+		{name: "Factors", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{actor: actorOf(p), run: func(ctx context.Context) error { _, err := w.svc.Factors(ctx, p, target.ID); return err }, want: none}
+		}},
+		{name: "RemoveFactors", class: classRecentAuth, transport: plainRefused, manages: true, asks: []account.Operation{account.OpGiveTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			storeTOTP(t, w.mem, target)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.RemoveFactors(ctx, p, target.ID, account.Lost{TOTP: true})
+					return err
+				},
+				want: events(
+					account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)},
+				),
+			}
+		}},
 		{name: "DeleteUsers", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{
@@ -1294,7 +1348,7 @@ func adminOperations() []operation {
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 					return err
 				},
 				want:  events(account.Event{Kind: account.EventInviteIssued, Added: plainRights, Actor: actorOf(p)}),
@@ -1310,6 +1364,21 @@ func adminOperations() []operation {
 			return opCall{
 				run:   func(ctx context.Context) error { return w.svc.RevokeInvite(ctx, p, tok.ID) },
 				want:  events(account.Event{Kind: account.EventInviteRevoked, Removed: plainRights, Actor: actorOf(p)}),
+				actor: actorOf(p),
+			}
+		}},
+		{name: "SendInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite, account.OpInvite}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			_, tok := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
+			tok.Rights, tok.Username, tok.IssuedByKey = plainRights, w.name("invitee"), p.KeyID
+			if err := w.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
+				t.Fatalf("CreateOneTimeToken = %v", err)
+			}
+			return opCall{
+				run: func(ctx context.Context) error { _, err := w.svc.SendInvite(ctx, p, tok.ID); return err },
+				want: events(
+					account.Event{Kind: account.EventInviteRevoked, Removed: plainRights, Actor: actorOf(p)},
+					account.Event{Kind: account.EventInviteIssued, Added: plainRights, Actor: actorOf(p)},
+				),
 				actor: actorOf(p),
 			}
 		}},

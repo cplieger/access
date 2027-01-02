@@ -55,6 +55,8 @@ var sentinelCodes = []struct {
 	{errNoDocument, access.CodeNotFound, ""},
 	{account.ErrSessionRequired, access.CodePersonRequired, ""},
 	{access.ErrHashBusy, access.CodeBusy, ""},
+	{account.ErrMailBusy, access.CodeMailBusy, ""},
+	{account.ErrMailOff, access.CodeMailOff, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},
 	{account.ErrRulesInvalid, access.CodeAccountsUnavailable, ""},
 	// New's and Service.Owner's answers reach no route; an app handler

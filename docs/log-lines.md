@@ -58,6 +58,7 @@ All at INFO, once the change is saved. When the store reports an error after it 
 | `auth.user.rights_changed` | An admin changed what somebody may do |
 | `auth.user.rights_synced` | The groups at the login service changed it |
 | `auth.user.deleted` | An account was deleted |
+| `auth.address.confirmed` | Mail to somebody's address reached them |
 | `auth.owner.set` | Somebody became an owner |
 | `auth.owner.removed` | Somebody is no owner any more |
 | `auth.registration.expired` | An account waited 30 days for approval and was deleted |
@@ -69,6 +70,8 @@ All at INFO, once the change is saved. When the store reports an error after it 
 | `auth.temporary_password.issued` | An admin or a command gave a temporary password |
 | `auth.temporary_password.used` | Somebody signed in with it |
 | `auth.temporary_password.withdrawn` | It stopped working before that |
+| `auth.password_link.sent` | Somebody asked for a new password, and a link went to the account's address |
+| `auth.password_link.used` | A link gave a new password or passkey |
 | `auth.passkey.added` | A passkey was made |
 | `auth.passkey.removed` | A passkey is gone |
 | `auth.totp.added` | An authenticator app was set up |
@@ -145,7 +148,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.recovery_code.hash_unknown` | ERROR | The same of a recovery code |
 | `access.password.rehash_skipped` | DEBUG | A password keeps its older hash until the next sign-in |
 | `access.password.breach_unchecked` | WARN | The service that knows stolen passwords gave no answer, so the password was taken |
-| `access.totp.unopenable` | ERROR | The key that seals an authenticator app is gone |
+| `access.totp.unopenable` | ERROR, or WARN while the app runs with `TOTPConfig.Away` | No key opens the authenticator app of this person |
 | `access.credential.unavailable` | WARN | Nobody can be checked, since the store fails |
 | `access.credential.error_unknown` | ERROR | A verifier of your own failed in a way access does not know |
 | `access.recent_sign_in.failed` | ERROR | Whether somebody signed in a moment ago cannot be said |
@@ -188,6 +191,21 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.oidc.question_not_allowed` | WARN | It does not let the app ask |
 | `access.oidc.question_failed` | WARN | The answer could not be saved |
 | `access.oidc.question_panicked` | ERROR | The question was ended by a panic |
+
+## Mail
+
+| Line | Level | When |
+| --- | --- | --- |
+| `access.mail.tested` | INFO | An owner tried a mail server. `outcome` and `reply` say how it went |
+| `access.mail.sent` | INFO | The mail server took a mail. `kind` says what for |
+| `access.mail.failed` | WARN | It did not. `reason` and `reply` say why, and `again` whether there is another try |
+| `access.mail.sign_in_refused` | ERROR | It refused the name or the password. `off` says whether sending stops |
+| `access.mail.dropped` | WARN | A mail never went out. `detail` says why |
+| `access.mail.hook_panicked` | ERROR | Code of the app that was told about a mail panicked |
+| `access.mail.link_failed` | WARN | Somebody asked for a new password, and the accounts could not be read |
+| `access.mail.link_refused` | WARN | Too many mails wait, so a link did not go out |
+| `access.mail.note_refused` | WARN | The same for a note about a change. `kind` says which, and the security log has it |
+| `access.mail.link_panicked` | ERROR | A request for a new password was ended by a panic |
 
 ## Commands on the server
 

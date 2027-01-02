@@ -138,7 +138,7 @@ func TestAnAdminGivesOnlyTheirOwnRights(t *testing.T) {
 			return err
 		},
 		"invite": func(p access.Principal) error {
-			_, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "dave@home", Rights: more}, 0)
+			_, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "dave@home", Rights: more}, 0, account.DeliverLink)
 			return err
 		},
 	} {

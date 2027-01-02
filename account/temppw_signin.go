@@ -105,10 +105,10 @@ func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *acces
 	return in&b == 0, err
 }
 
-// temporaryNext is the step u's temporary password opens at page: the second
-// factor a password sign-in of u would ask, on any device, while u holds one,
-// else NextSetCredential. A held passkey is asked whatever
-// Rules.RequireSecondFactor says, since whoever issued the password knows it
+// temporaryNext is the step u's temporary password, or a link by mail, opens at page:
+// the second factor a password sign-in of u would ask, on any device, while u holds one,
+// else NextSetCredential. A held passkey and a recovery code are asked whatever
+// Rules.RequireSecondFactor says, since somebody else has the password, or the mailbox,
 // too, and a passkey not offered at page is asked as well, which ticketMethods refuses, so no other address opens the
 // account without it.
 func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
@@ -117,6 +117,11 @@ func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access
 		var n int
 		n, err = usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		asks = n > 0
+	}
+	if err == nil && !asks {
+		var codes []access.Method
+		codes, err = s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
+		asks = len(codes) > 0 // what is left is a recovery code
 	}
 	if err != nil {
 		return "", err
@@ -168,7 +173,7 @@ func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *ac
 		}
 		asked = held
 	}
-	if !asked && r.RequireSecondFactor && !slices.Contains(gone, access.MethodRecoveryCode) {
+	if !asked && !slices.Contains(gone, access.MethodRecoveryCode) {
 		_, held, err := tx.RecoveryCodeByUserID(ctx, u.ID)
 		if err != nil {
 			return 0, err
@@ -188,11 +193,11 @@ func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *ac
 	return s.factorIn(ctx, tx, r, u, gone)
 }
 
-// afterFactorIn is a temporary password's ticket after its second factor
+// afterFactorIn is a recovery's ticket after its second factor
 // passed, inside that step's change: a proved NextSetCredential in its place,
 // or its refusal; nothing for a password's ticket, whose step signs in.
 func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User) (*pending, error, error) {
-	if entry.ticket.temporary.IsZero() {
+	if !entry.ticket.recovers() {
 		return nil, nil, nil
 	}
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextSetCredential, false)
@@ -202,7 +207,8 @@ func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pe
 	next := *entry
 	next.user = *u
 	next.ticket.next, next.ticket.methods, next.ticket.proved, next.ticket.failed = NextSetCredential, methods, true, false
-	return &next, nil, nil
+	next.ticket.stakes, err = s.stakesIn(ctx, tx, &entry.ticket, NextSetCredential, u)
+	return &next, nil, err
 }
 
 // refusedDormant reports whether step 1 refuses u's temporary password rec as

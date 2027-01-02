@@ -1,1 +1,1 @@
-{"pending":{"ticket":"fixture-ticket","next":"enrol","methods":["totp","passkey","recovery_code","password"],"recovered":true}}
+{"pending":{"ticket":"fixture-ticket","next":"enrol","methods":["totp","passkey","recovery_code","password"],"recovered":true,"by_link":{"username":"alice@home","api_keys":6,"invites":1}}}

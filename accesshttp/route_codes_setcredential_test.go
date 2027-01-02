@@ -15,7 +15,7 @@ import (
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) setPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
+	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket), false)
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 	}
@@ -36,6 +36,7 @@ func setCredentialScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	addSetPasswordScenarios(out)
 	addSetPasskeyScenarios(out)
+	addForgotScenarios(out)
 	return out
 }
 

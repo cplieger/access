@@ -38,11 +38,11 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("by_admin", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		gone, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "gone@home", Rights: plainRights}, 0)
+		gone, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "gone@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite(gone) = %v", err)
 		}
-		kept, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "kept@home", Rights: plainRights}, 0)
+		kept, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "kept@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite(kept) = %v", err)
 		}
@@ -91,7 +91,7 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("expired", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "late@home", Rights: plainRights}, time.Hour)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "late@home", Rights: plainRights}, time.Hour, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -104,7 +104,7 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("key_lineage", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "keyed@home", Rights: plainRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "keyed@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -126,7 +126,7 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("session_invite_by_key", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.pr, account.NewUser{Username: "byroot@home", Rights: plainRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.pr, account.NewUser{Username: "byroot@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}

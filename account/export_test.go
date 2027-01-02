@@ -35,6 +35,28 @@ func AsksAbout(s *Service, userID int64) bool {
 	return s.asks.running[userID] != nil
 }
 
+// WaitForLinks waits until every name asked for so far is looked up and its letter sent.
+func WaitForLinks(s *Service) {
+	for range cap(s.asked) {
+		s.asked <- struct{}{}
+	}
+	for range cap(s.asked) {
+		<-s.asked
+	}
+}
+
+// FillAsked leaves no room for another name to be looked up, until free.
+func FillAsked(s *Service) (free func()) {
+	for range cap(s.asked) {
+		s.asked <- struct{}{}
+	}
+	return func() {
+		for range cap(s.asked) {
+			<-s.asked
+		}
+	}
+}
+
 // GuestNames is how many names new browsers are signing in with.
 func GuestNames(s *Service) int {
 	s.guests.mu.Lock()

@@ -36,6 +36,7 @@ var notOperations = map[string]string{
 	"AdmitSetup":              "verifies the setup token in a View while nobody has set the app up, spending nothing, taking no Actor and asking no Policy (TestAdmitSetup)",
 	"CheckSetupToken":         "verifies the setup token in a View, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"CheckSetupTokenTx":       "verifies the setup token through the caller's Tx, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
+	"ForgotPassword":          "answers before it reads the store, taking no Actor and asking no Policy (TestWhoGetsNoLink, TestAskingAfterShutdown)",
 	"Rights":                  "accessor of Config.Rights, filled in",
 	"OwnerCodes":              "accessor of Config.FirstOwner's codes",
 	"OnePerson":               "accessor of the Policy's SingleUser as New read it",

@@ -27,7 +27,7 @@ func newTreeWorld(t *testing.T, policy account.Policy) *treeWorld {
 	ctx := t.Context()
 	invited := func(p access.Principal, name string) *access.User {
 		t.Helper()
-		tok, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: name, Rights: plainRights}, 0)
+		tok, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: name, Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite(%s) = %v", name, err)
 		}
@@ -226,7 +226,7 @@ func TestDeleteUsersBesideAnAcceptance(t *testing.T) {
 	t.Parallel()
 	for range 20 {
 		w := newTreeWorld(t, nil)
-		tok, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, stored(t, w.f, w.sam.ID), time.Now()), account.NewUser{Username: "late@home", Rights: plainRights}, 0)
+		tok, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, stored(t, w.f, w.sam.ID), time.Now()), account.NewUser{Username: "late@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -297,7 +297,7 @@ func TestInviteOfSomebodySwitchedOff(t *testing.T) {
 	t.Parallel()
 	w := newTreeWorld(t, nil)
 	sam := stored(t, w.f, w.sam.ID)
-	tok, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, sam, time.Now()), account.NewUser{Username: "late@home", Rights: plainRights}, 0)
+	tok, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, sam, time.Now()), account.NewUser{Username: "late@home", Rights: plainRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}

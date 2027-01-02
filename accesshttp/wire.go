@@ -28,8 +28,8 @@ type SetupPasswordRequest struct {
 	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
-// TokenRequest is authInviteAcceptOIDC's and authInviteAcceptPasskeyBegin's
-// body.
+// TokenRequest is authInviteAcceptOIDC's, authInviteAcceptPasskeyBegin's and
+// authLoginLink's body.
 type TokenRequest struct {
 	Token string `json:"token" wire:"nonempty"`
 }
@@ -67,11 +67,37 @@ type TicketRequest struct {
 	Ticket string `json:"ticket" wire:"nonempty"`
 }
 
+// PasswordForgotRequest is authPasswordForgot's body: the address, which is the name.
+type PasswordForgotRequest struct {
+	Username string `json:"username"`
+}
+
 // SetPasswordRequest is authLoginSetPassword's body: a set_credential
 // ticket and the password its holder chose.
 type SetPasswordRequest struct {
 	Ticket   string `json:"ticket" wire:"nonempty"`
 	Password string `json:"password" wire:"nonempty"`
+	// KeepKeys keeps the API keys and the invites that end with the old password
+	// after a link by mail (Pending.ByLink).
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// SetPasskeyBeginRequest is authLoginSetPasskeyBegin's body.
+type SetPasskeyBeginRequest struct {
+	Ticket string `json:"ticket" wire:"nonempty"`
+	// KeepKeys is SetPasswordRequest's.
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// AddressRequest is authAddressBegin's body: the address the user wants to have as their
+// name, or the one they have.
+type AddressRequest struct {
+	Username string `json:"username"`
+}
+
+// AddressCodeRequest is authAddressFinish's body: the six digits from the mail.
+type AddressCodeRequest struct {
+	Code string `json:"code"`
 }
 
 // StepUpCodeRequest is authStepUpCode's body.
@@ -302,6 +328,41 @@ type TemporaryPasswordResponse struct {
 	TemporaryPassword string    `json:"temporary_password"`
 }
 
+// FactorsView is account.Factors: what an account has beside a password, for the admin
+// who helps somebody after a loss.
+type FactorsView struct {
+	Passkeys     []HeldPasskeyView `json:"passkeys"` // never null
+	TOTP         bool              `json:"totp"`
+	RecoveryCode bool              `json:"recovery_code"`
+}
+
+// HeldPasskeyView is one passkey of somebody else, by which they can say which one is lost.
+type HeldPasskeyView struct {
+	CreatedAt  time.Time `json:"created_at"`
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+	Name       string    `json:"name"`
+	ID         Number    `json:"id"`
+}
+
+// LostRequest is authAdminFactorsRemove's body: what the person has lost. With nothing in
+// it the way back is opened once more, for somebody who has none.
+type LostRequest struct {
+	Passkeys     []Number `json:"passkeys,omitempty"` // IDs of FactorsView
+	TOTP         bool     `json:"totp,omitempty"`
+	RecoveryCode bool     `json:"recovery_code,omitempty"`
+	// KeepKeys keeps the person's API keys and the invites they gave, which end
+	// otherwise.
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// WayBackResponse is account.WayBack: how the person gets in again, by a mail or, where
+// none can reach them, by a temporary password.
+type WayBackResponse struct {
+	// Mail is how the mail with a link to their address is doing.
+	Mail              account.InviteMail         `json:"mail,omitempty"`
+	TemporaryPassword *TemporaryPasswordResponse `json:"temporary_password,omitempty"` // to hand over
+}
+
 // SSORequest is authAdminSSOApply's body.
 type SSORequest struct {
 	Mode account.SSOModeName `json:"mode"`
@@ -334,6 +395,9 @@ type InviteRequest struct {
 	Username string   `json:"username"`
 	Rights   []string `json:"rights"`
 	Hours    Count    `json:"hours,omitempty"`
+	// Deliver is "link", as without it, for whoever gives the invite to hand over, or
+	// "mail": it goes to the address, and the answer has no token.
+	Deliver account.Delivery `json:"deliver,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -359,7 +423,10 @@ type StateResponse struct {
 	Restored bool `json:"restored"`
 	// OwnerPasswordsOnly is account.State's: keep the password form for the owner.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
-	Passkeys           bool `json:"passkeys"`
+	// PasswordLink is account.State's: the page offers a link by mail for a new
+	// password.
+	PasswordLink bool `json:"password_link"`
+	Passkeys     bool `json:"passkeys"`
 	// PasskeyLogin is account.State's: the page shows the passkey button.
 	PasskeyLogin bool `json:"passkey_login"`
 	Secure       bool `json:"secure"`
@@ -468,6 +535,10 @@ type UserMethodsView struct {
 	// Away is why the user's API keys and invitations rest until the login
 	// service lets them in again; absent while they do not.
 	Away access.Away `json:"away,omitempty"`
+	// NoWayIn marks somebody who has nothing to sign in with, and LinkMail how the
+	// mail with their link is doing; absent when none went since the app was started.
+	NoWayIn  bool               `json:"no_way_in"`
+	LinkMail account.InviteMail `json:"link_mail,omitempty"`
 }
 
 // TemporaryPasswordView is a listed user's live temporary password.
@@ -498,6 +569,16 @@ type Pending struct {
 	Next      account.Next    `json:"next"`
 	Methods   []PendingMethod `json:"methods"`             // what Next accepts on this transport
 	Recovered bool            `json:"recovered,omitempty"` // the enrolment's finish completes a recovery
+	ByLink    *PendingByLink  `json:"by_link,omitempty"`   // a link by mail opened it
+}
+
+// PendingByLink is account.ByLink: whose new password the page asks for, and how many
+// API keys and invites end with the old one unless keep_keys keeps them, both counted
+// at set_credential and 0 before it.
+type PendingByLink struct {
+	Username string `json:"username"`
+	APIKeys  Count  `json:"api_keys"`
+	Invites  Count  `json:"invites"`
 }
 
 // PendingMethod is an access.Method a pending sign-in's step accepts; no
@@ -693,6 +774,23 @@ type MeResponse struct {
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
 	SingleUser bool `json:"single_user"`
+	// Mail is account.Me.Mail: an invite can go by mail.
+	Mail bool `json:"mail"`
+	// AddressWaiting is account.Me.AddressWaiting: the page shows the field for the
+	// digits, also after a reload.
+	AddressWaiting *AddressWaitingView `json:"address_waiting,omitempty"`
+}
+
+// AddressWaitingView is an address that digits are on their way to, asked for in this
+// session.
+type AddressWaitingView struct {
+	EndsAt   time.Time `json:"ends_at"`
+	AgainAt  time.Time `json:"again_at"` // new digits can be asked for from then on
+	Username string    `json:"username"`
+	// TriesLeft is how many wrong tries are left before the digits end.
+	TriesLeft Count `json:"tries_left"`
+	// Failed is whether the mail never reached the address.
+	Failed bool `json:"failed"`
 }
 
 // SessionRenewedResponse is authSessionRenew's answer. The cookie itself is
@@ -829,7 +927,7 @@ type KeyCreatedResponse struct {
 // TokenResponse is a minted invite token.
 type TokenResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
-	Token     string    `json:"token"` // the plaintext, shown once
+	Token     string    `json:"token"` // the plaintext, shown once; empty for an invite that went by mail
 }
 
 // TokenView is one live invite token on authAdminTokens. It
@@ -846,6 +944,8 @@ type TokenView struct {
 	IssuerLineage []Number `json:"issuer_lineage,omitempty"`
 	IssuedByKey   Number   `json:"issued_by_key,omitempty"`
 	IssuedByUser  Number   `json:"issued_by_user,omitempty"` // the user who issued it, or whose key did
+	// Mail is how the mail of an invite is doing; absent for one by link.
+	Mail account.InviteMail `json:"mail,omitempty"`
 }
 
 // SecurityLogView is one authAdminSecurityLog page.
@@ -1062,7 +1162,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	}
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
-		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval, Away: l.Away,
+		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval, Away: l.Away, NoWayIn: l.NoWayIn, LinkMail: l.LinkMail,
 	}
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}
@@ -1085,7 +1185,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
@@ -1126,7 +1226,7 @@ func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
 		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: Number(t.IssuedByKey), IssuedByUser: Number(t.IssuedByUser),
-		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
+		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Mail: l.Mail,
 	}
 }
 
@@ -1207,6 +1307,10 @@ func methodsView(m *account.Methods) MethodsView {
 }
 
 func meResponse(app []account.Right, m *account.Me) MeResponse {
+	var waiting *AddressWaitingView
+	if a := m.AddressWaiting; a != nil {
+		waiting = &AddressWaitingView{Username: a.Address, EndsAt: a.EndsAt, AgainAt: a.AgainAt, TriesLeft: Count(a.TriesLeft), Failed: a.Failed}
+	}
 	return MeResponse{
 		User:    accountView(app, m.User),
 		Methods: methodsView(&m.Methods),
@@ -1219,6 +1323,9 @@ func meResponse(app []account.Right, m *account.Me) MeResponse {
 		SSOOnly:     m.SSOOnly,
 		Owner:       m.User.Owner,
 		SingleUser:  m.SingleUser,
+		Mail:        m.Mail,
+
+		AddressWaiting: waiting,
 	}
 }
 
@@ -1228,7 +1335,11 @@ func pendingView(p *account.Pending) *Pending {
 	for _, m := range p.Methods {
 		methods = append(methods, PendingMethod(m))
 	}
-	return &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
+	out := &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
+	if l := p.ByLink; l != nil {
+		out.ByLink = &PendingByLink{Username: l.Username, APIKeys: Count(l.APIKeys), Invites: Count(l.Invites)}
+	}
+	return out
 }
 
 func signedInResponse(app []account.Right, s account.SignedIn) SignedInResponse {

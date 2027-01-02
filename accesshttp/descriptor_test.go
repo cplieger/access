@@ -49,6 +49,8 @@ var wantClasses = map[string]struct {
 	"authRegisterPasskeyFinish":     {class: ClassPublic},
 	"authMe":                        {class: ClassSession},
 	"authProfile":                   {class: ClassSession},
+	"authAddressBegin":              {class: ClassRecentAuth},
+	"authAddressFinish":             {class: ClassRecentAuth},
 	"authStepUpPassword":            {class: ClassSession},
 	"authStepUpPasskeyBegin":        {class: ClassSession},
 	"authStepUpPasskeyFinish":       {class: ClassSession},
@@ -59,6 +61,8 @@ var wantClasses = map[string]struct {
 	"authPendingTOTPFinish":         {class: ClassPublic},
 	"authPendingPasskeyBegin":       {class: ClassPublic},
 	"authPendingPasskeyFinish":      {class: ClassPublic},
+	"authPasswordForgot":            {class: ClassPublic},
+	"authLoginLink":                 {class: ClassPublic},
 	"authLoginSetPassword":          {class: ClassPublic},
 	"authLoginSetPasskeyBegin":      {class: ClassPublic},
 	"authLoginSetPasskeyFinish":     {class: ClassPublic},
@@ -102,10 +106,13 @@ var wantClasses = map[string]struct {
 	"authAdminOIDCUnlink":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOwner":                {class: ClassRecentAuth},
 	"authAdminTemporaryPassword":    {class: ClassRecentAuth},
+	"authAdminUserFactors":          {class: ClassKeyRight, right: access.RightUsers},
+	"authAdminFactorsRemove":        {class: ClassRecentAuth},
 	"authAdminSSOReadiness":         {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminSSOApply":             {class: ClassRecentAuth},
 	"authAdminInvite":               {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminInviteRevoke":         {class: ClassRecentOrKeyRight, right: access.RightUsers},
+	"authAdminInviteSend":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminKeys":                 {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminKeyRevoke":            {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminTokens":               {class: ClassKeyRight, right: access.RightUsers},
@@ -140,7 +147,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 			t.Errorf("%s Query = %v, want %v", d.Name, d.Query, want[d.Name])
 		}
 	}
-	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
+	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC", "authLoginLink", "authOIDCStartLink", "authOIDCStartStepUp"} {
 		if d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}); d.Query != nil {
 			t.Errorf("%s Query = %v, want nil", name, d.Query)
 		}
@@ -198,7 +205,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authAdminInviteSend", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -243,7 +250,8 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 // TestRouteSuccess holds each route's success status: present on every route,
 // 302 Found on a redirect (RFC 9110 §15.4.3), 201 Created where the request
 // made a resource its Location names (RFC 9110 §15.3.2: a user, an invite, an
-// API key), 204 No Content where no body is sent (RFC 9110 §15.3.5), else
+// API key), 202 Accepted where the work goes on after an answer that tells nothing of it
+// (RFC 9110 §15.3.3), 204 No Content where no body is sent (RFC 9110 §15.3.5), else
 // 200 OK (RFC 9110 §15.3.1), a ceremony's finish included.
 func TestRouteSuccess(t *testing.T) {
 	created := []string{"authAdminUserCreate", "authAdminInvite", "authKeyCreate"}
@@ -255,6 +263,8 @@ func TestRouteSuccess(t *testing.T) {
 			want = http.StatusFound
 		case slices.Contains(created, s.name):
 			want = http.StatusCreated
+		case s.name == "authPasswordForgot":
+			want = http.StatusAccepted
 		case s.response == nil:
 			want = http.StatusNoContent
 		}

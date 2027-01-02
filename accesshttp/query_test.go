@@ -117,7 +117,7 @@ func TestQueryDecode(t *testing.T) {
 }
 
 func TestTokenOnlyInQueryRefused(t *testing.T) {
-	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC"} {
+	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptPasskeyBegin", "authInviteAcceptOIDC", "authLoginLink"} {
 		for _, query := range []string{"token=abc", "token=%ZZ", "%74oken=abc", "x=1;token=abc", "token"} {
 			t.Run(name+"_"+query, func(t *testing.T) {
 				if _, err := decodeOn(t, name, query); refusalOf(err) != "bad_query token_in_query token:unknown" {

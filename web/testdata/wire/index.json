@@ -1,5 +1,7 @@
 [
   "ActivityView",
+  "AddressCodeRequest",
+  "AddressRequest",
   "AuthenticationResponseJSON",
   "BrowserView",
   "CeremonyResponse",
@@ -8,12 +10,14 @@
   "DeletedResponse",
   "EnrolmentOutcome",
   "FactorRemovalRequest",
+  "FactorsView",
   "InviteAcceptRequest",
   "InviteRequest",
   "KeyCreatedResponse",
   "KeyRightsRequest",
   "KeyView",
   "LoginRequest",
+  "LostRequest",
   "MeResponse",
   "NameRequest",
   "NewKeyRequest",
@@ -26,6 +30,7 @@
   "PasskeyStepOutcome",
   "PasskeyView",
   "PasswordChangeRequest",
+  "PasswordForgotRequest",
   "PasswordRemoveRequest",
   "PasswordRequest",
   "PendingAttemptRequest",
@@ -48,6 +53,7 @@
   "SecurityLogView",
   "SessionRenewedResponse",
   "SessionView",
+  "SetPasskeyBeginRequest",
   "SetPasswordRequest",
   "SetupPasswordRequest",
   "SignInOutcome",
@@ -64,5 +70,6 @@
   "TokenResponse",
   "TokenView",
   "UserUpdateRequest",
-  "UserView"
+  "UserView",
+  "WayBackResponse"
 ]

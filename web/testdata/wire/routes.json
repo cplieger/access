@@ -369,7 +369,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential.",
+    "doc": "Completes a pending sign-in with an authenticator app code or, after a temporary password or a link by mail, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -626,7 +626,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential.",
+    "doc": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password or a link by mail, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -769,7 +769,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential.",
+    "doc": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password or a link by mail, setting a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -889,6 +889,229 @@
     "well_known": false
   },
   {
+    "request": "PasswordForgotRequest",
+    "response": null,
+    "query": null,
+    "name": "authPasswordForgot",
+    "method": "POST",
+    "path": "{prefix}/password/forgot",
+    "kind": "json",
+    "class": "public",
+    "right": "",
+    "resend": "converging",
+    "doc": "Sends a link for a new password by mail to the address, when an account has it that may use one; the answer is the same for every address.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 202,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": "TokenRequest",
+    "response": "SignInOutcome",
+    "query": null,
+    "name": "authLoginLink",
+    "method": "POST",
+    "path": "{prefix}/login/link",
+    "kind": "json",
+    "class": "public",
+    "right": "",
+    "resend": "replaces_secret",
+    "doc": "Opens a link for a new password and answers the step that asks for the second factor or for the new password; the old one stays in force until the last step.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "no_usable_method"
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_query",
+        "reasons": [
+          "token_in_query"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_token_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": "SetPasswordRequest",
     "response": "SignInOutcome",
     "query": null,
@@ -899,7 +1122,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.",
+    "doc": "Sets the password chosen after a temporary password or a link by mail and answers the credential set, with no session, or a pending sign-in.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1038,7 +1261,7 @@
     "well_known": false
   },
   {
-    "request": "TicketRequest",
+    "request": "SetPasskeyBeginRequest",
     "response": "CeremonyResponse",
     "query": null,
     "name": "authLoginSetPasskeyBegin",
@@ -1048,7 +1271,7 @@
     "class": "public",
     "right": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page.",
+    "doc": "Starts the passkey registration that replaces a temporary password, or the password a link by mail is for, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1174,7 +1397,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.",
+    "doc": "Finishes the passkey registration that replaces a temporary password, or the password a link by mail is for, and answers the credential set, with no session.",
     "params": [],
     "markers": [],
     "codes": [
@@ -4916,6 +5139,342 @@
       },
       {
         "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": "AddressRequest",
+    "response": "MeResponse",
+    "query": null,
+    "name": "authAddressBegin",
+    "method": "POST",
+    "path": "{prefix}/address/begin",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "replaces_secret",
+    "doc": "Sends six digits to the address the signed-in account wants to have, or confirms with them the one it has; without mail the new address is the account's at once.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_invalid",
+        "reasons": [
+          "disallowed_character",
+          "empty",
+          "not_an_address",
+          "too_long"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_taken",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_sso_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": "AddressCodeRequest",
+    "response": "MeResponse",
+    "query": null,
+    "name": "authAddressFinish",
+    "method": "POST",
+    "path": "{prefix}/address/finish",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "single_use",
+    "doc": "Takes the six digits and gives the signed-in account the address they were sent to, confirmed.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_taken",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_code_invalid",
+        "reasons": [
+          "code_expired",
+          "code_invalid"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_sso_only",
         "reasons": [
           ""
         ],
@@ -10763,6 +11322,7 @@
         "code": "auth_forbidden",
         "reasons": [
           "admin_target",
+          "link_only",
           "no_usable_method",
           "not_enabled_user",
           "out_of_band_only",
@@ -10806,6 +11366,312 @@
         "reasons": [
           "",
           "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_sso_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": true,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
+    "response": "FactorsView",
+    "query": null,
+    "name": "authAdminUserFactors",
+    "method": "GET",
+    "path": "{prefix}/users/{id}/factors",
+    "kind": "json",
+    "class": "key_right",
+    "right": "users",
+    "resend": "",
+    "doc": "Answers an account's authenticator app, recovery code and passkeys, for an admin who helps somebody after a loss.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [],
+        "open": true
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": "LostRequest",
+    "response": "WayBackResponse",
+    "query": null,
+    "name": "authAdminFactorsRemove",
+    "method": "POST",
+    "path": "{prefix}/users/{id}/factors/remove",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "replaces_secret",
+    "doc": "Takes from an account what its person has lost, such as their phone, and opens the way back: by a link to their address, or by a temporary password to hand over.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          "full_sign_in"
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "admin_target",
+          "no_usable_method",
+          "not_enabled_user",
+          "out_of_band_only",
+          "owner_target",
+          "right_not_held"
+        ],
+        "open": true
+      },
+      {
+        "code": "auth_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "no_change",
           "unknown_field"
         ],
         "open": false
@@ -11462,7 +12328,7 @@
     "class": "recent_or_key_right",
     "right": "users",
     "resend": "creates_revocable",
-    "doc": "Creates an invite for a named account and answers its token once.",
+    "doc": "Creates an invite for a named account and answers its token once, or sends it to the address by mail.",
     "params": [],
     "markers": [],
     "codes": [
@@ -11534,6 +12400,27 @@
           "single_owner"
         ],
         "open": true
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_off",
+        "reasons": [
+          ""
+        ],
+        "open": false
       },
       {
         "code": "accounts_unavailable",
@@ -11992,6 +12879,170 @@
     "request_headers": [],
     "response_headers": [],
     "status": 204,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
+    "response": "TokenResponse",
+    "query": null,
+    "name": "authAdminInviteSend",
+    "method": "POST",
+    "path": "{prefix}/invites/{id}/send",
+    "kind": "json",
+    "class": "recent_or_key_right",
+    "right": "users",
+    "resend": "converging",
+    "doc": "Sends a live invite to its address by mail: a new one takes its place, and the link from before ends.",
+    "params": [
+      {
+        "name": "id",
+        "type": "invite_id"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "key_not_current",
+          "key_retiring",
+          "not_owner",
+          "right_not_held",
+          "single_owner"
+        ],
+        "open": true
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_off",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_taken",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,

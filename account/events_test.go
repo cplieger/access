@@ -238,6 +238,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventSecondFactorReset:          "user",
 		account.EventTemporaryPasswordSet:       "user",
 		account.EventTemporaryPasswordWithdrawn: "user",
+		account.EventPasswordLinkUsed:           "user",
 		account.EventKeyMinted:                  "user",
 		account.EventKeyRotated:                 "user",
 		account.EventKeyRightsChanged:           "key",
@@ -255,6 +256,8 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventInviteIssued:          "kept",
 		account.EventInviteRevoked:         "kept",
 		account.EventUserRenamed:           "kept", // a name decides nothing
+		account.EventAddressConfirmed:      "kept",
+		account.EventPasswordLinkSent:      "kept", // anybody can cause it
 		account.EventMethodLocked:          "kept",
 		account.EventMethodReenabled:       "kept",
 		account.EventSSOModeChanged:        "kept",

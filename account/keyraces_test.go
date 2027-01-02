@@ -223,7 +223,7 @@ func mintOf(rights ...string) keyWrite {
 var inviteWrite = keyWrite{
 	name: "CreateInvite", right: access.RightUsers,
 	run: func(t *testing.T, e *raceEnv) error {
-		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err == nil {
 			e.issued = tok
 		}
@@ -483,10 +483,10 @@ var acceptWrite = keyWrite{
 	setup: func(t *testing.T, e *raceEnv) {
 		t.Helper()
 		var err error
-		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Rights: plainRights}, 0); err != nil {
+		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
-		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Rights: plainRights}, 0); err != nil {
+		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
 	},

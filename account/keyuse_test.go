@@ -172,7 +172,7 @@ func TestAnInviteOutlivesAPause(t *testing.T) {
 	t.Parallel()
 	f, _, p, keys := useWorld(t)
 	maker := f.mint(t, account.OutOfBand("cli"), p.User.ID, account.NewKey{Label: "people", Rights: []string{"read", access.RightUsers}})
-	iss, err := f.svc.CreateInvite(t.Context(), maker.p, account.NewUser{Username: "carol@home", Rights: []string{"read"}}, 0)
+	iss, err := f.svc.CreateInvite(t.Context(), maker.p, account.NewUser{Username: "carol@home", Rights: []string{"read"}}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}

@@ -30,7 +30,11 @@ type AcceptInvite struct {
 // secret (key_retiring); its invite expires no later than the key. The rights
 // are bounded as UpdateUser bounds them. A ttl of 0 means 7 days; one above
 // MaxInviteTTL is ErrTTLTooLong.
-func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) {
+//
+// With DeliverMail the link goes to the name alone, and the answer has none (ErrMailOff,
+// ErrMailBusy, or a *ratelimit.RefusedError past 50 an hour of one giver). Whoever
+// accepts it has that mailbox, so their address is confirmed.
+func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration, how Delivery) (IssuedToken, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return IssuedToken{}, err
@@ -48,6 +52,12 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	rights, err := s.pickRights(in.Rights)
 	if err != nil {
 		return IssuedToken{}, err
+	}
+	if how == DeliverMail {
+		return s.mailInvite(ctx, r, p, func(tx Tx, j *journal, rec *access.OneTimeToken) error {
+			rec.Rights, rec.Username, rec.ExpiresAt = rights, username, rec.CreatedAt.Add(ttl)
+			return s.inviteIn(ctx, tx, j, r, p, rec)
+		})
 	}
 	plaintext, base := access.NewOneTimeToken(access.PurposeInvite, ttl, s.now())
 	base.Rights, base.Username = rights, username
@@ -103,28 +113,34 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 		return admitErr
 	}
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
-		if err != nil {
-			return err
-		}
-		if polErr := s.authorize(ctx, Decision{Op: OpInvite, Actor: ua.actor}); polErr != nil {
-			return refuse(polErr)
-		}
-		tok, err := tx.DeleteOneTimeToken(ctx, id, access.PurposeInvite)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			return refuse(ErrNotFound)
-		case err != nil:
-			return err
-		case !tok.ExpiresAt.After(s.now()):
-			return refuse(ErrNotFound)
-		}
-		if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
-			return reachErr
-		}
-		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Removed: tok.Rights, Actor: eventActor(As(p))})
-		return nil
+		_, err := s.takeInviteIn(ctx, tx, j, r, p, id)
+		return err
 	})
+}
+
+// takeInviteIn is RevokeInvite inside tx, and answers what it took.
+func (s *Service) takeInviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, id string) (access.OneTimeToken, error) {
+	ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
+	if err != nil {
+		return access.OneTimeToken{}, err
+	}
+	if polErr := s.authorize(ctx, Decision{Op: OpInvite, Actor: ua.actor}); polErr != nil {
+		return access.OneTimeToken{}, refuse(polErr)
+	}
+	tok, err := tx.DeleteOneTimeToken(ctx, id, access.PurposeInvite)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return access.OneTimeToken{}, refuse(ErrNotFound)
+	case err != nil:
+		return access.OneTimeToken{}, err
+	case !tok.ExpiresAt.After(s.now()):
+		return access.OneTimeToken{}, refuse(ErrNotFound)
+	}
+	if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
+		return access.OneTimeToken{}, reachErr
+	}
+	j.add(Event{Kind: EventInviteRevoked, At: s.now(), Removed: tok.Rights, Actor: eventActor(As(p))})
+	return tok, nil
 }
 
 // reaches refuses, as ErrNotFound, a token a key actor's lineage did not
@@ -378,6 +394,9 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		return err
 	}
 	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
+	if tok.Mailed {
+		acc.user.ConfirmedAt = s.now()
+	}
 	if acc.user.MadeBy, err = wayOf(ctx, tx, giver, acc.issuer); err != nil {
 		return err
 	}

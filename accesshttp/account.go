@@ -42,8 +42,10 @@ type accountAPI interface {
 	RegisterPassword(ctx context.Context, c account.Client, in account.Registration) (account.RegistrationResult, error)
 	RegisterPasskeyBegin(ctx context.Context, c account.Client, in account.RegistrationPasskey) (account.PendingCeremony, error)
 	RegisterPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.EnrolmentResult, error)
-	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret) (account.LoginResult, error)
-	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
+	ForgotPassword(ctx context.Context, c account.Client, name string) error
+	OpenLink(ctx context.Context, c account.Client, secret access.Secret) (account.LoginResult, error)
+	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret, keepKeys bool) (account.LoginResult, error)
+	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, keepKeys bool) (account.PendingCeremony, error)
 	SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.CredentialSet, error)
 	PasskeyLoginBegin(ctx context.Context, c account.Client) (account.PendingCeremony, error)
 	PasskeyLoginFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
@@ -73,6 +75,8 @@ type accountAPI interface {
 	RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error)
 	RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error)
 	Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error)
+	BeginAddress(ctx context.Context, c account.Client, p access.Principal, name string) (account.Me, error)
+	FinishAddress(ctx context.Context, c account.Client, p access.Principal, code string) (account.Me, error)
 	UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error)
 	StepUpPasskeyBegin(ctx context.Context, c account.Client, p access.Principal) (account.PendingCeremony, error)
 	StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, ceremonyID string, body io.Reader) (account.Issued, error)
@@ -105,12 +109,15 @@ type accountAPI interface {
 	CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error)
 	UpdateUser(ctx context.Context, p access.Principal, userID int64, ch account.UserChange) (*access.User, error)
 	DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error)
+	Factors(ctx context.Context, p access.Principal, userID int64) (account.Factors, error)
+	RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error)
 	GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error)
 	SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error)
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)
 	ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error
-	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error)
+	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration, how account.Delivery) (account.IssuedToken, error)
+	SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error)
 	RevokeInvite(ctx context.Context, p access.Principal, id string) error
 	AllAPIKeys(ctx context.Context, a account.Actor) ([]account.ListedKey, error)
 	RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error

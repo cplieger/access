@@ -212,6 +212,66 @@
     },
     {
       "policy": "single_owner",
+      "route": "authPasswordForgot",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordForgot",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordForgot",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordForgot",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordForgot",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginLink",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginLink",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginLink",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginLink",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginLink",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
       "route": "authLoginSetPassword",
       "presented": "anonymous",
       "code": ""
@@ -807,6 +867,66 @@
     {
       "policy": "single_owner",
       "route": "authProfile",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAddressFinish",
       "presented": "bypass",
       "code": "person_required"
     },
@@ -2252,6 +2372,66 @@
     },
     {
       "policy": "multi_user",
+      "route": "authPasswordForgot",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordForgot",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordForgot",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordForgot",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordForgot",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginLink",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginLink",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginLink",
+      "presented": "other_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginLink",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginLink",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
       "route": "authLoginSetPassword",
       "presented": "anonymous",
       "code": ""
@@ -3147,6 +3327,66 @@
     {
       "policy": "multi_user",
       "route": "authProfile",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAddressFinish",
       "presented": "bypass",
       "code": "person_required"
     },
@@ -4382,6 +4622,66 @@
     },
     {
       "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "other_right_key",
+      "code": "auth_right_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
       "route": "authAdminSSOReadiness",
       "presented": "anonymous",
       "code": "auth_required"
@@ -4617,6 +4917,36 @@
     {
       "policy": "multi_user",
       "route": "authAdminInviteRevoke",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteSend",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteSend",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteSend",
+      "presented": "other_right_key",
+      "code": "auth_right_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteSend",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteSend",
       "presented": "bypass",
       "code": "person_required"
     },

@@ -398,21 +398,21 @@ var refutedReasons = func() []refutedReason {
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
 		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRights", "authKeyResume", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
-		"authAdminUsers", "authAdminUsersDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword",
+		"authAdminUsers", "authAdminUserFactors", "authAdminUsersDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove",
 		"authAdminTokens", "authAdminSecurityLog")
 	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
-		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
+		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite", "authAdminInviteSend")
 	}
 	for _, reason := range []string{"right_not_held", "not_owner"} {
 		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUsersDelete", "authAdminOIDCUnlink")
 	}
-	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword")
+	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
 	add(access.CodeBadQuery, account.ReasonLogID, "the one ID in the filter is the caller's own", "authActivity")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
-		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
+		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
-		"authAdminOIDCUnlink", "authAdminTemporaryPassword")
+		"authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeInvalidBody, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
@@ -473,6 +473,7 @@ var refuted = []struct {
 	{route: "authInviteAcceptPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "clearRecoveryIn decides its NextEnrol's methods with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
+	{route: "authLoginLink", code: access.CodeSecondFactorRequired, invariant: "pendLink asks ticketMethods for temporaryNext's step, a second factor or the new credential and never NextEnrol, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authInviteAcceptPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
@@ -528,6 +529,8 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrTokenInvalid":                      access.ErrTokenInvalid,
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
+	modulePath + "/account.ErrMailBusy":                  account.ErrMailBusy,
+	modulePath + "/account.ErrMailOff":                   account.ErrMailOff,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
 	modulePath + "/account.ErrPasswordOwnerOnly":         account.ErrPasswordOwnerOnly,

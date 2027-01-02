@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"strconv"
 	"time"
 
@@ -84,6 +85,41 @@ func serveAdminTemporaryPassword(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAdminUserFactors(h *Handler, c *call) error {
+	has, err := h.acct.Factors(c.r.Context(), c.p, c.id)
+	if err != nil {
+		return err
+	}
+	out := FactorsView{TOTP: has.TOTP, RecoveryCode: has.RecoveryCode, Passkeys: make([]HeldPasskeyView, len(has.Passkeys))}
+	for i := range has.Passkeys {
+		k := &has.Passkeys[i]
+		out.Passkeys[i] = HeldPasskeyView{ID: Number(k.ID), Name: k.Name, CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt}
+	}
+	c.answer(out)
+	return nil
+}
+
+func serveAdminFactorsRemove(h *Handler, c *call) error {
+	req, err := decodeJSON[LostRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	lost := account.Lost{TOTP: req.TOTP, RecoveryCode: req.RecoveryCode, KeepKeys: req.KeepKeys}
+	for _, id := range req.Passkeys {
+		lost.Passkeys = append(lost.Passkeys, int64(id))
+	}
+	back, err := h.acct.RemoveFactors(c.r.Context(), c.p, c.id, lost)
+	if err != nil {
+		return err
+	}
+	out := WayBackResponse{Mail: back.Mail}
+	if back.Mail == "" {
+		out.TemporaryPassword = &TemporaryPasswordResponse{TemporaryPassword: back.Temporary.Password.Reveal(), ExpiresAt: back.Temporary.ExpiresAt}
+	}
+	c.answer(out)
+	return nil
+}
+
 // serveAdminSSOReadiness reads what a change of the SSO mode would do; a
 // state refusal is the body's, as authAdminSSOApply would answer it.
 func serveAdminSSOReadiness(h *Handler, c *call) error {
@@ -162,11 +198,24 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Rights: req.Rights}, units(req.Hours, time.Hour))
+	how := cmp.Or(req.Deliver, account.DeliverLink)
+	if how != account.DeliverLink && how != account.DeliverMail {
+		return refusedField(access.CodeInvalidBody, "deliver", errcode.FieldEnum)
+	}
+	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Rights: req.Rights}, units(req.Hours, time.Hour), how)
 	if err != nil {
 		return err
 	}
 	c.created(it.ID)
+	writeToken(c, it)
+	return nil
+}
+
+func serveAdminInviteSend(h *Handler, c *call) error {
+	it, err := h.acct.SendInvite(c.r.Context(), c.p, c.hexID)
+	if err != nil {
+		return err
+	}
 	writeToken(c, it)
 	return nil
 }

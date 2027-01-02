@@ -68,7 +68,7 @@ A user whose password sign-in asks for a second factor holds one recovery code, 
 - Each wrong code counts against the account in the recovery code's own failure record, before the code is compared, and 100 consecutive failures lock it for new browsers. A correct code clears that count, even when the enrolment after it is abandoned. On a known browser both count on it instead, up to ten. A locked code comes back only as a new one, from `RegenerateRecoveryCode`, which ends the lock.
 - On input, dashes, spaces and letter case do not matter, `O` reads as `0`, and `I` and `L` read as `1`. A value holding any other character is refused as malformed and is not counted.
 
-A passkey-only user gets no recovery code, since no step accepts one without a password. If they lose the passkey, their way back is an admin's temporary password issued with `ResetSecondFactor`, described below. An owner is never passkey-only: it keeps a password and, under `RequireSecondFactor`, an authenticator app or a recovery code ([Break-glass sign-in](identity.md#break-glass-sign-in)). NIST section 4.2.1 allows such a method when the service documents its risk analysis. Here an admin hands the secret over by hand, and it lives 24 hours by default. It is spent when a correct entry opens the next step, and its issue is logged and can be notified. Ask passkey-only users to set up another way to sign in that your rules allow, with any second factor it needs, so that losing the passkey leaves them a way in.
+A passkey-only user gets no recovery code, since no step accepts one without a password. If they lose the passkey, an admin takes it away and opens the way back ([A lost phone](#a-lost-phone)). An owner is never passkey-only: it keeps a password and, under `RequireSecondFactor`, an authenticator app or a recovery code ([Break-glass sign-in](identity.md#break-glass-sign-in)). NIST section 4.2.1 allows such a method when the service documents its risk analysis. Here an admin hands the secret over by hand, and it lives 24 hours by default. It is spent when a correct entry opens the next step, and its issue is logged and can be notified. Ask passkey-only users to set up another way to sign in that your rules allow, with any second factor it needs, so that losing the passkey leaves them a way in.
 
 ## Requiring a second factor
 
@@ -81,6 +81,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 - Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady` inside that write, with its `Tx`. It refuses with `auth_recent_auth_required`, reason `full_sign_in`, unless the admin's last full sign-in is within `Rules.RecentAuth`, and then with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - The first session verification, sign-in or sweep after `Config.Rules` answers the rule on applies it in one store write that records it, and that write deletes every session whose sign-in proved no second factor: a password sign-in with no second step (`access.Session.MultiFactor` false). Each user's ended sessions get one `user_sessions_revoked` entry whose `Detail` is `second_factor_rule`, and turning the rule off again restores none. While an enabled owner lacks the break-glass path, that write keeps the rule off and logs an ERROR naming the owner, and the next sweep retries ([Break-glass sign-in](identity.md#break-glass-sign-in)). A passkey sign-in, a password sign-in finished by a code, a passkey or an enrolment, and a single sign-on keep their sessions. A sign-in begun before the change meets the rule in force when it finishes, and one that proved a single factor stores no session once the rule is applied and is refused `auth_second_factor_required`; a step-up keeps its session's record.
 - With the rule off, a password sign-in still asks for a usable TOTP the user holds, offering a passkey or recovery code it holds beside it.
+- With the rule off, whoever removes their authenticator app loses the recovery code with it, since no sign-in asks for that alone. A new app brings a new code.
 
 ## The admin's reset
 
@@ -95,13 +96,14 @@ After a reset, only a browser on which the user signs in again may bind their ne
 - A person removes their own second factor from Account with a current factor.
 - A user holding neither record answers `ErrNotFound`, and nothing is written.
 
-To help a user who lost everything, issue a temporary password with `ResetSecondFactor` set.
+This is the server's own command. In the app an admin has [a button](#a-lost-phone). To help an owner who lost everything, issue a temporary password with `ResetSecondFactor` set.
 
 ## The temporary password
 
 An admin makes a user, or lets one back in, with a temporary password, and hands it to the person. There are two ways to one:
 
 - **The admin's button.** `GiveTemporaryPassword` (`authAdminTemporaryPassword`, `adminTemporaryPassword(id)` in the browser client) helps somebody who forgot their password. It takes a session with the right `users` that signed in fully within `RecentAuth`, and the password is valid for a day. The second factor stays, and what the person holds is asked, a passkey too. An owner is refused, somebody who has `users` is helped by an owner alone, and an admin helps nobody with a right they do not have themselves. Somebody whom the SSO mode sends through the provider is refused (`auth_sso_only`), since a password would be of no use to them, and so is somebody who is [managed at the provider](identity.md#accounts-managed-at-the-provider) alone. Whoever had a password or a passkey before they were linked gets one. `keep_keys` keeps the person's API keys, which end otherwise.
+- **The button for a lost phone.** `RemoveFactors` (`authAdminFactorsRemove`, `adminRemoveFactors(id, lost)`) takes away what somebody has lost and opens the way back in the same write ([A lost phone](#a-lost-phone)).
 - **The server's command.** `SetTemporaryPassword` runs only on the admin channel. It helps an owner too, and somebody who lost everything (`ResetSecondFactor`).
 
 Each answers the password once. Whoever gave it knows it, so one from an admin works only while that admin may still give it ([Using it](#using-it)). The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
@@ -113,8 +115,21 @@ The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX
 | The user lost | The way back |
 | --- | --- |
 | The password, or a stranger locked it | A temporary password. The authenticator app, the recovery code and the passkeys stay, and the sign-in asks for one of them. |
-| The authenticator app | Their recovery code at the sign-in. Without one, `ResetSecondFactor`, or a temporary password with `ResetSecondFactor` set. |
-| Everything | A temporary password with `ResetSecondFactor` set. It deletes the authenticator app, the recovery code and every passkey. |
+| The authenticator app | Their recovery code at the sign-in. Without one, an admin takes the app away ([A lost phone](#a-lost-phone)). |
+| The only passkey, or everything | An admin takes it away in the same place. An owner is helped by the server's command alone, by a temporary password with `ResetSecondFactor` set. It deletes the authenticator app, the recovery code and every passkey. |
+
+### A lost phone
+
+The page of a person in your list of people shows `adminUserFactors(id)` (`authAdminUserFactors`): the authenticator app, whether there is a recovery code, and each passkey with its name and last use. The admin ticks what is lost and presses one button, `adminRemoveFactors` (`authAdminFactorsRemove`).
+
+- **What it takes** is what the admin ticked. What the person still has stays, and is asked for on the way back, a recovery code too. So tick the code as well when it is lost.
+- **What ends** is every sign-in, every known browser and the password, so whoever has the phone has nothing. API keys and open invitations end too, unless `keep_keys` keeps them.
+- **The way back** is a link by [mail](mail.md) to the confirmed address, good for 24 hours. The answer says `mail` then, and there is nothing to hand over. Without mail, for an address nobody confirmed, or for somebody who is linked to a provider too, the answer has a temporary password.
+- **When the mail never comes,** the list of people says `no_way_in` beside the person, and `link_mail` how the mail is doing. The same button with nothing ticked opens the way once more, and the link from before ends. When too many mails wait already, the button answers `mail_busy` and takes nothing away.
+
+It takes a recent full sign-in, and refuses whom `GiveTemporaryPassword` refuses. Whoever presses it can get into the account, so say that beside the button. The person hears of it by mail, and the security log has `second_factor_reset` and `passkey_removed` with the admin's name.
+
+Somebody with a passkey alone and a confirmed address gets such a link and no temporary password while the app sends mail: `GiveTemporaryPassword` answers `link_only`.
 
 ### Issuing
 
@@ -158,7 +173,7 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer`:
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`) and, from v1.0.0-dev.52 on, one from before the last change of the key (`Newer`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer`:
 
 ```go
 TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
@@ -182,7 +197,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 
 ## Notifications
 
-NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access sends nothing, and the address that is a name is unproven until `User.ConfirmedAt` is set. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
+NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. With [mail](mail.md#a-note-after-a-change), access sends a note to the confirmed address (`User.ConfirmedAt`). Without it access sends nothing: the security log is the local record, and `Config.OnEvent` is where an app with another channel, such as a push service, sends the notice. These are the kinds:
 
 - `password_set`, `password_changed`, `password_removed`
 - `totp_added`, `totp_replaced`, `totp_removed`
@@ -190,8 +205,10 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `recovery_code_issued`, `recovery_code_used`, `recovery_code_replaced`
 - `second_factor_reset`
 - `temporary_password_set`, `temporary_password_used`, `temporary_password_withdrawn`
+- `password_link_used`
+- `user_renamed`, to the address from before, also when the person changed it
 - `oidc_linked`, `oidc_unlinked`
 - `key_minted`, `key_rotated`
-- `user_sessions_revoked`, `session_revoked`, `user_disabled`, `rights_changed` and `user_renamed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A change that gives or takes `users` ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `rights_synced`, whose sessions the person's own single sign-on sign-in ends.
+- `user_sessions_revoked`, `session_revoked`, `user_disabled` and `rights_changed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A change that gives or takes `users` ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `rights_synced`, whose sessions the person's own single sign-on sign-in ends.
 
 An app with no channel does not meet NIST SP 800-63B-4 section 4.6.

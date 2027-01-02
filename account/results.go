@@ -93,6 +93,9 @@ type State struct {
 	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
 	// and single sign-on first and keeps the password form for the owner.
 	OwnerPasswordsOnly bool
+	// PasswordLink is whether ForgotPassword sends a link now: the sign-in page
+	// offers "Forgot your password?".
+	PasswordLink bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
 	// Passkeys, and somebody who may sign in with one holds one. It says nothing
 	// of any name, and does not ask Rules.MethodUsable.
@@ -221,9 +224,9 @@ type RotatedKey struct {
 
 // IssuedToken is a minted invite token; Plaintext is shown once.
 type IssuedToken struct {
-	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
-	Plaintext access.Secret
-	ID        string // the token's ID, which RevokeInvite takes
+	ExpiresAt time.Time     // the stored expiry, capped at an issuing key's
+	Plaintext access.Secret // zero for an invite that went by mail
+	ID        string        // the token's ID, which RevokeInvite and SendInvite take
 }
 
 // Methods is what a user can sign in with.
@@ -292,6 +295,12 @@ type Me struct {
 	// provider, linked and with no password and no passkey of its own. Adding one
 	// answers ErrSSOOnly, as does a step-up by either.
 	SSOOnly bool
+	// Mail is whether the app sends mail with links into it now, so that an invite can
+	// go by mail.
+	Mail bool
+	// AddressWaiting is an address of theirs that digits are on their way to
+	// (BeginAddress), asked for in this session; nil for none.
+	AddressWaiting *AddressWaiting
 }
 
 // ListedUser is one row of the admin user list.
@@ -312,6 +321,12 @@ type ListedUser struct {
 	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+	// NoWayIn is whether the user has nothing to sign in with: no password, no passkey,
+	// no link to a provider and no live temporary password.
+	NoWayIn bool
+	// LinkMail is how the mail with the link that RemoveFactors sent is doing, while
+	// NoWayIn is set; empty for none since the app was started.
+	LinkMail InviteMail
 	// Away is why the user's API keys and invitations rest now, empty while they
 	// do not: User.Away, but for a user with a way in of the app's own by now, and in
 	// an app without its provider.
@@ -331,5 +346,7 @@ type ListedToken struct {
 	// IssuerLineage is the LineageIDs of the key named by Token.IssuedByKey,
 	// read with the list; nil for a token no key issued.
 	IssuerLineage []int64
-	Token         access.OneTimeToken
+	// Mail is how the mail of an invite is doing, empty for one by link.
+	Mail  InviteMail
+	Token access.OneTimeToken
 }

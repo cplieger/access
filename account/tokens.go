@@ -42,7 +42,7 @@ func (s *Service) Tokens(ctx context.Context, p access.Principal) ([]ListedToken
 	})
 	listed := make([]ListedToken, 0, len(tokens))
 	for i := range tokens {
-		listed = append(listed, ListedToken{Token: tokens[i], IssuerLineage: slices.Clone(paths[tokens[i].IssuedByKey])})
+		listed = append(listed, ListedToken{Token: tokens[i], Mail: s.inviteMails.about(&tokens[i]), IssuerLineage: slices.Clone(paths[tokens[i].IssuedByKey])})
 	}
 	return listed, nil
 }

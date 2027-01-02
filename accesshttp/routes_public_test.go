@@ -279,6 +279,11 @@ func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Cl
 	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
 }
 
+func (c *tokenCounting) OpenLink(ctx context.Context, cl account.Client, secret access.Secret) (account.LoginResult, error) {
+	c.calls.Add(1)
+	return c.accountAPI.OpenLink(ctx, cl, secret)
+}
+
 func TestTokenOnlyInBody(t *testing.T) {
 	counting := &tokenCounting{}
 	e := newEnv(t, with(passkeys, tokenRequired, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
@@ -289,6 +294,7 @@ func TestTokenOnlyInBody(t *testing.T) {
 		"authInviteAcceptPassword":     inviteBody(t, inviteToken, testPassword),
 		"authInviteAcceptPasskeyBegin": jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
 		"authInviteAcceptOIDC":         jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
+		"authLoginLink":                jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
 	}
 	for _, rt := range e.h.Routes() {
 		if !specNamed(t, rt.Name).tokenBody {

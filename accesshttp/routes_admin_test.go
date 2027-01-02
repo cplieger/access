@@ -92,7 +92,7 @@ func TestAdminUsersCarryMethods(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	views := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK)
-	want := map[string]UserMethodsView{"root@home": {Password: true}, "alice@home": {Password: true, PasskeyCount: 2}, "bob@home": {}}
+	want := map[string]UserMethodsView{"root@home": {Password: true}, "alice@home": {Password: true, PasskeyCount: 2}, "bob@home": {NoWayIn: true}}
 	for _, v := range views {
 		if w, ok := want[v.Username]; !ok || v.Methods == nil || *v.Methods != w {
 			t.Errorf("%s methods %+v, want %+v", v.Username, v.Methods, w)
@@ -269,11 +269,11 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	k2 := mintBy(k1.Plaintext, "k2", adminRights...)
 	k3 := mintBy(k2.Plaintext, "k3", "read", access.RightUsers)
 	k3p := e.keyPrincipal(t, k3.Plaintext)
-	keyInvite, err := e.svc.CreateInvite(t.Context(), k3p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+	keyInvite, err := e.svc.CreateInvite(t.Context(), k3p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite(k3): %v", err)
 	}
-	sessionInvite, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: "invitee@home", Rights: adminRights}, 0)
+	sessionInvite, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: "invitee@home", Rights: adminRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite(root): %v", err)
 	}
@@ -592,7 +592,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), UserAgent: "Firefox"}, account.Credentials{Username: "alice@home", Password: access.NewSecret(testPassword)})); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
-		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee@home", Rights: adminRights}, 0); err != nil {
+		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee@home", Rights: adminRights}, 0, account.DeliverLink); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})

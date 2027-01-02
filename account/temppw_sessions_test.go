@@ -22,7 +22,7 @@ func TestAUsedTemporaryPasswordEndsTheSessionsSinceItsIssue(t *testing.T) {
 		r   account.Rules
 	}{
 		"password": {use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
 			return err
 		}},
 		"passkey": {use: func(t *testing.T, f *sfFixture, ticket access.Secret) error {

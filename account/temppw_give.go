@@ -19,7 +19,8 @@ import (
 // password the stored mode keeps dormant is ErrSSOOnly, a linked one
 // ErrSSOLinked, and so is one who is managed at the provider alone (managedIn)
 // while the app has one: a sign-in of the app's own would go on working once the
-// provider switches them off. The server's command opens such an account.
+// provider switches them off. The server's command opens such an account. Somebody
+// with a passkey alone, whom a mail reaches, is link_only: RemoveFactors helps them.
 //
 // It works only while p's user could still give it: who may help whom is asked
 // again when it is typed and when the new credential is written
@@ -31,27 +32,19 @@ import (
 // The issue is SetTemporaryPassword's: the second factor stays and is asked,
 // the sessions end, and so do the API keys unless keepKeys.
 func (s *Service) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (IssuedTemporaryPassword, error) {
-	r, err := s.beginOver(p.Secure)
-	if err != nil {
-		return IssuedTemporaryPassword{}, err
-	}
-	live, err := requireSession(p)
-	if err != nil {
-		return IssuedTemporaryPassword{}, err
-	}
-	if authErr := s.recentFullAuth(r, p); authErr != nil {
-		return IssuedTemporaryPassword{}, authErr
-	}
-	iss, err := s.newIssue(ctx, live, TemporaryPasswordOptions{KeepKeys: keepKeys}, defaultTemporaryPasswordTTL)
+	r, iss, err := s.beginHelp(ctx, p, keepKeys)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		a, actErr := s.recentActorIn(ctx, tx, r, As(p), s.recentFullAuth)
-		if actErr != nil {
-			return actErr
+		a, target, mode, helpErr := s.helpedIn(ctx, tx, r, p, userID)
+		if helpErr != nil {
+			return helpErr
 		}
-		return s.giveTemporaryIn(ctx, tx, j, r, a, userID, iss)
+		if onlyErr := linkOnlyIn(ctx, tx, &r.Rules, target); onlyErr != nil {
+			return onlyErr
+		}
+		return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
 	})
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
@@ -59,23 +52,60 @@ func (s *Service) GiveTemporaryPassword(ctx context.Context, p access.Principal,
 	return s.issuedTo(&r.Rules, userID, iss), nil
 }
 
-// giveTemporaryIn is GiveTemporaryPassword's change for a, as tx read it.
-func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, iss *tempIssue) error {
-	target, err := s.adminTargetIn(ctx, tx, OpGiveTemporaryPassword, a, userID)
+// beginHelp is what an admin's session needs before it helps somebody back in, with a
+// temporary password drawn for it.
+func (s *Service) beginHelp(ctx context.Context, p access.Principal, keepKeys bool) (opRules, *tempIssue, error) {
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
-		return err
+		return opRules{}, nil, err
 	}
-	mode, err := storedMode(ctx, tx)
+	live, err := requireSession(p)
 	if err != nil {
-		return err
+		return opRules{}, nil, err
+	}
+	if authErr := s.recentFullAuth(r, p); authErr != nil {
+		return opRules{}, nil, authErr
+	}
+	iss, err := s.newIssue(ctx, live, TemporaryPasswordOptions{KeepKeys: keepKeys}, defaultTemporaryPasswordTTL)
+	return r, iss, err
+}
+
+// linkOnlyIn refuses a temporary password for target, who has a passkey alone and an
+// address that a link reaches (link_only): RemoveFactors sends one.
+func linkOnlyIn(ctx context.Context, tx Tx, r *Rules, target *access.User) error {
+	if !reachable(r, target) || !target.PasswordHash.IsZero() {
+		return nil
+	}
+	passkeys, err := tx.PasskeysByUserID(ctx, target.ID)
+	if err == nil && len(passkeys) > 0 {
+		err = refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonLinkOnly})
+	}
+	return err
+}
+
+// helpedIn is p's authority inside tx to help userID back in, with both as tx read them.
+func (s *Service) helpedIn(ctx context.Context, tx Tx, r opRules, p access.Principal, userID int64) (a Actor, target *access.User, mode SSOMode, err error) {
+	if a, err = s.recentActorIn(ctx, tx, r, As(p), s.recentFullAuth); err != nil {
+		return Actor{}, nil, 0, err
+	}
+	if target, err = s.adminTargetIn(ctx, tx, OpGiveTemporaryPassword, a, userID); err != nil {
+		return Actor{}, nil, 0, err
+	}
+	if mode, err = storedMode(ctx, tx); err != nil {
+		return Actor{}, nil, 0, err
 	}
 	managed, err := managedIn(ctx, tx, target)
 	if err != nil {
-		return err
+		return Actor{}, nil, 0, err
 	}
+	return a, target, mode, s.mayHelp(r, a, target, mode, managed)
+}
+
+// mayHelp refuses whom a may not help back in, whatever a Policy says.
+func (s *Service) mayHelp(r opRules, a Actor, target *access.User, mode SSOMode, managed bool) error {
 	giver, _ := a.user()
 	switch {
-	case giver == nil || !s.manages(giver): // whatever a Policy says: it would never work (temporaryGivenIn)
+	case giver == nil || !s.manages(giver): // it would never work (temporaryGivenIn)
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonRightRequired, Right: access.RightUsers})
 	case target.Owner:
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonOutOfBandOnly})
@@ -91,7 +121,7 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 			return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonRightNotHeld, Right: right})
 		}
 	}
-	return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
+	return nil
 }
 
 // given is who gave a temporary password: its GivenBy and GivenUnder.

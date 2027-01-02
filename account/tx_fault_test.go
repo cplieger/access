@@ -203,7 +203,7 @@ func txScenarios() []txScenario {
 				}
 		}},
 		{name: "invite_acceptance", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -282,10 +282,10 @@ func txScenarios() []txScenario {
 		{name: "revoke_api_key_subtree", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			parent := w.usersKey(t)
 			child := w.mint(t, account.As(parent.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-			if _, err := w.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
+			if _, err := w.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.svc.CreateInvite(t.Context(), parent.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
+			if _, err := w.svc.CreateInvite(t.Context(), parent.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 				t.Fatalf("CreateInvite from the parent = %v", err)
 			}
 			p := w.recent(t, w.root)
@@ -298,7 +298,7 @@ func txScenarios() []txScenario {
 				}
 		}},
 		{name: "key_issued_invite_acceptance", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite from the key = %v", err)
 			}

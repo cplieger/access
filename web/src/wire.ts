@@ -18,7 +18,7 @@ export const METHODS = [
   "bypass",
 ] as const;
 /** @internal Go's TokenPurpose constants. */
-export const TOKEN_PURPOSES = ["setup", "invite"] as const;
+export const TOKEN_PURPOSES = ["setup", "invite", "password_link"] as const;
 /** @internal Go's AuthenticatorAttachment constants (WebAuthn L3 §5.4.5). */
 export const ATTACHMENTS = ["platform", "cross-platform"] as const;
 
@@ -199,6 +199,16 @@ export interface ProfileRequest {
   readonly display_name: string;
 }
 
+/** The address the user wants to have as their name, or the one they have. */
+export interface AddressRequest {
+  readonly username: string;
+}
+
+/** The six digits from the mail; spaces are taken out. */
+export interface AddressCodeRequest {
+  readonly code: string;
+}
+
 export interface PasswordRequest {
   readonly password: string;
   /** A code of the authenticator app, while methods.step_up_with_code. */
@@ -264,10 +274,25 @@ export interface TicketRequest {
   readonly ticket: string;
 }
 
-/** A set_credential ticket and the password its holder chose. */
+/** The address, which is the name, of whoever asks for a new password. */
+export interface PasswordForgotRequest {
+  readonly username: string;
+}
+
+/**
+ * A set_credential ticket and the password its holder chose. keep_keys keeps the API keys and
+ * the invites that otherwise end with the old password after a link by mail (Pending.by_link).
+ */
 export interface SetPasswordRequest {
   readonly ticket: string;
   readonly password: string;
+  readonly keep_keys?: boolean;
+}
+
+/** A set_credential ticket; keep_keys is SetPasswordRequest's. */
+export interface SetPasskeyBeginRequest {
+  readonly ticket: string;
+  readonly keep_keys?: boolean;
 }
 
 export interface StepUpCodeRequest {
@@ -368,6 +393,69 @@ export const parseTemporaryPasswordResponse: Validator<TemporaryPasswordResponse
   expires_at: req(time),
 });
 
+/** @internal Go's account.InviteMail constants. */
+export const INVITE_MAILS = ["waiting", "sent", "failed", "unknown"] as const;
+/**
+ * How the mail of an invite is doing: "unknown" is one from before the app was started, which may
+ * never have gone out. Offer adminSendInvite for "failed" and "unknown".
+ */
+export type InviteMail = (typeof INVITE_MAILS)[number];
+
+/** A passkey of somebody else, by which they can say which one is lost. */
+export interface HeldPasskeyView {
+  readonly id: number;
+  readonly name: string;
+  readonly created_at: string;
+  readonly last_used_at?: string;
+}
+
+/** What somebody has beside a password, for the admin who helps them after a loss. */
+export interface FactorsView {
+  readonly totp: boolean;
+  readonly recovery_code: boolean;
+  readonly passkeys: readonly HeldPasskeyView[];
+}
+export const parseFactorsView: Validator<FactorsView> = object({
+  totp: req(bool),
+  recovery_code: req(bool),
+  passkeys: req(
+    list(
+      object<HeldPasskeyView>({
+        id: req(id),
+        name: req(str),
+        created_at: req(time),
+        last_used_at: opt(time),
+      }),
+    ),
+  ),
+});
+
+/**
+ * What the person has lost. With nothing in it the way back is opened once more for somebody with
+ * no_way_in, such as when a mail never came.
+ */
+export interface LostRequest {
+  readonly totp?: boolean;
+  readonly recovery_code?: boolean;
+  /** IDs of FactorsView. */
+  readonly passkeys?: readonly number[];
+  /** Keep the person's API keys and the invites they gave, which end otherwise. */
+  readonly keep_keys?: boolean;
+}
+
+/**
+ * How the person gets in again. With mail a link is on its way to their address, and there is
+ * nothing to hand over. Without it, show temporary_password once.
+ */
+export interface WayBackResponse {
+  readonly mail?: InviteMail;
+  readonly temporary_password?: TemporaryPasswordResponse;
+}
+export const parseWayBackResponse: Validator<WayBackResponse> = object({
+  mail: opt(oneOf(...INVITE_MAILS)),
+  temporary_password: opt(parseTemporaryPasswordResponse),
+});
+
 export interface OwnerRequest {
   readonly owner: boolean;
 }
@@ -387,12 +475,22 @@ export interface SSORequest {
   readonly mode: SSOMode;
 }
 
+/** @internal Go's account.Delivery constants. */
+export const INVITE_DELIVERIES = ["link", "mail"] as const;
+/** How an invite gets to its person. */
+export type InviteDelivery = (typeof INVITE_DELIVERIES)[number];
+
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
   readonly username: string;
   /** What that account may do, at least one: names of Right. */
   readonly rights: readonly string[];
   readonly hours?: number;
+  /**
+   * "link", as without it: the answer has the token, and whoever gives the invite hands it over.
+   * "mail", while me().mail: it goes to the address and the answer's token is empty.
+   */
+  readonly deliver?: InviteDelivery;
 }
 
 // Responses.
@@ -427,6 +525,8 @@ export interface StateResponse {
    * password out of a sign-up and an invitation.
    */
   readonly owner_passwords_only: boolean;
+  /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
+  readonly password_link: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -453,6 +553,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   setup_token_required: req(bool),
   restored: req(bool),
   owner_passwords_only: req(bool),
+  password_link: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -508,6 +609,12 @@ export interface UserMethodsView {
   readonly temporary_password?: TemporaryPasswordView;
   /** The SSO mode keeps this user's password and passkeys dormant. */
   readonly local_methods_dormant: boolean;
+  /**
+   * Nothing to sign in with: say so, and offer adminRemoveFactors with nothing lost, which opens the
+   * way back once more. link_mail is how the mail with the link of the last time is doing.
+   */
+  readonly no_way_in: boolean;
+  readonly link_mail?: InviteMail;
   /** The rights come from the identity provider: an in-app change lasts until the next sign-in. */
   readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
@@ -528,6 +635,8 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   totp: req(bool),
   temporary_password: opt(parseTemporaryPasswordView),
   local_methods_dormant: req(bool),
+  no_way_in: req(bool),
+  link_mail: opt(oneOf(...INVITE_MAILS)),
   rights_from_provider: req(bool),
   waiting_approval: req(bool),
   away: opt(oneOf(...AWAY)),
@@ -691,12 +800,28 @@ export interface Pending {
   readonly methods: readonly PendingMethod[];
   /** Set after a recovery code: the enrolment that follows completes the recovery. */
   readonly recovered?: boolean;
+  /** Set while a link by mail is what goes on (loginLink). */
+  readonly by_link?: PendingByLink;
+}
+
+/**
+ * Whose new password the page asks for, which a password manager needs beside the field, and how
+ * many API keys and invites end with the old one unless the person keeps them (keep_keys). Both
+ * are counted at set_credential, once the second factor is passed, and 0 before it.
+ */
+export interface PendingByLink {
+  readonly username: string;
+  readonly api_keys: number;
+  readonly invites: number;
 }
 export const parsePending: Validator<Pending> = object({
   ticket: req(str),
   next: req(oneOf(...NEXT_STEPS)),
   methods: req(list(oneOf(...PENDING_METHODS))),
   recovered: opt(bool),
+  by_link: opt(
+    object<PendingByLink>({ username: req(str), api_keys: req(count), invites: req(count) }),
+  ),
 });
 
 /**
@@ -1028,7 +1153,23 @@ export interface MeResponse {
   readonly owner: boolean;
   /** The Policy admits one account: hide what cannot apply. */
   readonly single_user: boolean;
+  /** The app sends mail with links into it now: an invite can go by mail. */
+  readonly mail: boolean;
   readonly session: CurrentSessionView;
+  /** Digits are on their way to an address (addressBegin): show the field for them. */
+  readonly address_waiting?: AddressWaitingView;
+}
+
+/** An address that digits are on their way to, asked for in this session. */
+export interface AddressWaitingView {
+  readonly username: string;
+  readonly ends_at: string;
+  /** New digits can be asked for from then on. */
+  readonly again_at: string;
+  /** How many wrong tries are left before the digits end. */
+  readonly tries_left: number;
+  /** The mail never reached the address: say so, and offer to correct it. */
+  readonly failed: boolean;
 }
 export const parseMeResponse: Validator<MeResponse> = object({
   user: req(parseAccountView),
@@ -1037,7 +1178,17 @@ export const parseMeResponse: Validator<MeResponse> = object({
   sso_only: req(bool),
   owner: req(bool),
   single_user: req(bool),
+  mail: req(bool),
   session: req(parseCurrentSessionView),
+  address_waiting: opt(
+    object<AddressWaitingView>({
+      username: req(str),
+      ends_at: req(time),
+      again_at: req(time),
+      tries_left: req(count),
+      failed: req(bool),
+    }),
+  ),
 });
 
 /** The cookie is HttpOnly, so this alone says what came. */
@@ -1236,7 +1387,7 @@ export const parsePasskeyEndpointsResponse: Validator<PasskeyEndpointsResponse> 
   ),
 });
 
-/** token is the plaintext, shown once. */
+/** token is the plaintext, shown once, and empty for an invite that went by mail. */
 export interface TokenResponse {
   readonly token: string;
   readonly expires_at: string;
@@ -1261,6 +1412,8 @@ export interface TokenView {
   /** The user who issued it, or whose key did. */
   readonly issued_by_user?: number;
   readonly issuer_lineage?: readonly number[];
+  /** An invite's that went by mail. */
+  readonly mail?: InviteMail;
 }
 export const parseTokenView: Validator<TokenView> = object({
   id: req(str),
@@ -1272,6 +1425,7 @@ export const parseTokenView: Validator<TokenView> = object({
   issued_by_key: opt(id),
   issued_by_user: opt(id),
   issuer_lineage: opt(ids),
+  mail: opt(oneOf(...INVITE_MAILS)),
 });
 
 /** @internal Go's account.LogClasses(), in its order. */
@@ -1308,6 +1462,7 @@ export const EVENT_KINDS = [
   { kind: "user_deleted", audience: "accounts" },
   { kind: "rights_changed", audience: "accounts" },
   { kind: "user_renamed", audience: "accounts" },
+  { kind: "address_confirmed", audience: "own" },
   { kind: "user_created", audience: "accounts" },
   { kind: "invite_issued", audience: "accounts" },
   { kind: "invite_revoked", audience: "accounts" },
@@ -1321,6 +1476,8 @@ export const EVENT_KINDS = [
   { kind: "temporary_password_withdrawn", audience: "accounts" },
   { kind: "temporary_password_set", audience: "accounts" },
   { kind: "temporary_password_used", audience: "own" },
+  { kind: "password_link_sent", audience: "own" },
+  { kind: "password_link_used", audience: "own" },
   { kind: "oidc_not_admitted", audience: "accounts" },
   { kind: "rights_synced", audience: "accounts" },
   { kind: "totp_added", audience: "own" },
@@ -1354,6 +1511,8 @@ export const AUDIT_KINDS = [
   "login.credential_set",
   "authLoginSecondPasskeyBegin.failure",
   "authLoginSecondPasskeyBegin.rate_limited",
+  "authPasswordForgot.failure",
+  "authPasswordForgot.rate_limited",
   "authLoginSetPasskeyBegin.failure",
   "authLoginSetPasskeyBegin.rate_limited",
   "authPendingTOTPBegin.failure",
@@ -1398,6 +1557,9 @@ export const AUDIT_KINDS = [
   "register.waiting",
   "authMe.failure",
   "authProfile.failure",
+  "authAddressBegin.failure",
+  "authAddressBegin.rate_limited",
+  "authAddressFinish.failure",
   "stepup.failure",
   "stepup.rate_limited",
   "stepup.success",
@@ -1448,14 +1610,19 @@ export const AUDIT_KINDS = [
   "authAdminUserUpdate.failure",
   "authAdminOwner.failure",
   "authAdminTemporaryPassword.failure",
+  "authAdminUserFactors.failure",
+  "authAdminFactorsRemove.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUsersDelete.failure",
   "authAdminOIDCUnlink.failure",
   "authAdminInvite.failure",
+  "authAdminInvite.rate_limited",
   "authAdminKeys.failure",
   "authAdminKeyRevoke.failure",
   "authAdminInviteRevoke.failure",
+  "authAdminInviteSend.failure",
+  "authAdminInviteSend.rate_limited",
   "authAdminTokens.failure",
   "authAdminSecurityLog.failure",
 ] as const;
@@ -1687,6 +1854,8 @@ export const CODES = [
   "rate_limited",
   "held_limit",
   "auth_busy",
+  "mail_busy",
+  "mail_off",
   "accounts_unavailable",
   "auth_mixed_credentials",
   "bad_body",
@@ -1790,6 +1959,7 @@ export const REASONS = [
   "target_not_eligible",
   "unknown_operation",
   "not_enabled_user",
+  "link_only",
   "self_delete",
   "single_owner",
   "not_owner",
@@ -1805,6 +1975,7 @@ export const REASONS = [
   "code_reused",
   "method_locked",
   "current_code_invalid",
+  "code_expired",
   "empty",
   "disallowed_character",
   "not_an_address",

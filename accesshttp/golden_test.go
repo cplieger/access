@@ -83,7 +83,7 @@ func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}, Methods: &UserMethodsView{
-			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true, Away: access.AwayRefused,
+			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true, Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailSent,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
 	}
@@ -123,9 +123,13 @@ func fixtures() []fixture {
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner@home", Password: "fixture-password"}},
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
-		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password"}},
+		{name: "PasswordForgotRequest", request: true, value: PasswordForgotRequest{Username: "alice@home"}},
+		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password", KeepKeys: true}},
+		{name: "SetPasskeyBeginRequest", request: true, value: SetPasskeyBeginRequest{Ticket: "fixture-ticket", KeepKeys: true}},
 		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice@home", TemporaryPassword: "fixture-temporary-password"}},
 		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
+		{name: "AddressRequest", request: true, value: AddressRequest{Username: "alice@home"}},
+		{name: "AddressCodeRequest", request: true, value: AddressCodeRequest{Code: "123456"}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
 		{name: "TOTPFinishRequest", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456", CurrentCode: "654321"}},
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
@@ -158,6 +162,9 @@ func fixtures() []fixture {
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "FactorsView", value: FactorsView{TOTP: true, RecoveryCode: true, Passkeys: []HeldPasskeyView{{ID: 3, Name: "phone", CreatedAt: goldenTime, LastUsedAt: goldenLater}}}},
+		{name: "LostRequest", request: true, value: LostRequest{Passkeys: []Number{3}, TOTP: true, RecoveryCode: true, KeepKeys: true}},
+		{name: "WayBackResponse", value: WayBackResponse{Mail: account.InviteMailWaiting, TemporaryPassword: &TemporaryPasswordResponse{ExpiresAt: goldenLater, TemporaryPassword: "fixture-temporary-password"}}},
 		{name: "TemporaryPasswordRequest", value: TemporaryPasswordRequest{KeepKeys: true}},
 		{name: "TemporaryPasswordResponse", value: TemporaryPasswordResponse{TemporaryPassword: "ABCD-EFGH-JKMN-PQRS", ExpiresAt: goldenLater}},
 		{name: "DeleteRequest", request: true, value: DeleteRequest{Users: []Number{7, 9}, Keys: []Number{5}, Whole: true}},
@@ -166,10 +173,10 @@ func fixtures() []fixture {
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
-		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
+		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72, Deliver: account.DeliverMail}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
+			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},
@@ -184,10 +191,12 @@ func fixtures() []fixture {
 		{name: "PasskeyStepOutcome", value: PasskeyStepOutcome{SignedIn: &PasskeySignedInResponse{SessionID: "s1", User: goldenAccount(), CloneWarning: true}}},
 		{name: "PasskeyStepOutcome.pending", value: PasskeyStepOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextSetCredential, Methods: []PendingMethod{PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "SignInOutcome", value: SignInOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "SignInOutcome.pending", value: SignInOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "SignInOutcome.credentialSet", value: SignInOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
 		{name: "EnrolmentOutcome", value: EnrolmentOutcome{SignedIn: &EnrolledResponse{SessionID: "s1", User: goldenAccount(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
@@ -196,6 +205,7 @@ func fixtures() []fixture {
 		{name: "RegistrationOutcome", value: RegistrationOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "RegistrationOutcome.pending", value: RegistrationOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "RegistrationOutcome.waiting", value: RegistrationOutcome{WaitingApproval: true}},
 		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice@home", Password: "correct horse battery"}},
@@ -211,8 +221,9 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@example.com", CanCreate: true, SuggestedUsername: "alice+2@example.com", Fresh: true}},
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
-			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
+			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true, Mail: true,
+			AddressWaiting: &AddressWaitingView{Username: "alice@work.example", EndsAt: goldenLater, AgainAt: goldenTime, TriesLeft: 5, Failed: true},
+			Session:        CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
 		}},
 		{name: "SessionRenewedResponse", value: SessionRenewedResponse{Renewed: true, NextMS: 3_600_000}},
 		{name: "PasskeyView", value: PasskeyView{
@@ -248,7 +259,8 @@ func fixtures() []fixture {
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
+			Mail: account.InviteMailFailed,
+			ID:   "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
 			IssuerLineage: []Number{3, 5}, IssuedByKey: 5, IssuedByUser: 3,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{

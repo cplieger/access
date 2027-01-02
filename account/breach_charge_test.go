@@ -147,7 +147,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -165,9 +165,9 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(breachedPassword))
+		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(breachedPassword), false)
 		requirePasswordError(t, err, access.PasswordBreached)
-		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, access.NewSecret(breachedPassword))
+		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, access.NewSecret(breachedPassword), false)
 		requireRefusedOn(t, err, "lookup")
 		if n := h.requests.Load(); n != 1 {
 			t.Errorf("breach lookups = %d, want 1 from two IP keys", n)

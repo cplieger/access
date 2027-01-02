@@ -61,14 +61,15 @@ var fastParams = access.Argon2Params{Memory: 7168, Iterations: 5, Parallelism: 1
 // world is one app: a Service over a MemStore, its accesshttp routes on a
 // mux as an app mounts them, served over TLS.
 type world struct {
-	mem    accesstest.DirectStore
-	authn  *access.Authenticator
-	svc    *account.Service
-	h      *accesshttp.Handler
-	srv    *httptest.Server
-	client *http.Client
-	sealer *access.Sealer
-	hasher *access.Hasher
+	mem     accesstest.DirectStore
+	authn   *access.Authenticator
+	svc     *account.Service
+	h       *accesshttp.Handler
+	srv     *httptest.Server
+	client  *http.Client
+	sealer  *access.Sealer
+	hasher  *access.Hasher
+	letters letters
 	// provider is what Rules.OIDC resolves to; nil is single sign-on off.
 	provider atomic.Pointer[oidc.Provider]
 	idp      *accesstest.IdP
@@ -85,9 +86,20 @@ type options struct {
 	bypass bool
 }
 
+// letters is a Mailer that keeps them for the test.
+type letters chan account.Letter
+
+func (p letters) Hold(account.LetterKind) (func(*account.Letter), error) {
+	return func(l *account.Letter) {
+		if l != nil {
+			p <- *l
+		}
+	}, nil
+}
+
 func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Helper()
-	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer()}
+	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer(), letters: make(letters, 16)}
 	authn, err := access.New(w.mem, access.Config{Bypass: func() bool { return o.bypass }, Logger: quiet})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
@@ -113,7 +125,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	}
 	svc, err := account.New(t.Context(), account.Config{
 		Store: w.mem, Policy: pol.make, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		TOTP: account.TOTPConfig{Sealer: w.sealer, Issuer: "Example"},
+		TOTP: account.TOTPConfig{Sealer: w.sealer, Issuer: "Example"}, Mailer: w.letters,
 		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			r := account.Rules{
 				Passkeys: webauthn.Method(rp), OIDC: oidc.Method(w.provider.Load()),

@@ -169,7 +169,13 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if err := s.revokeForIssueIn(ctx, tx, j, target, iss, actor); err != nil || dormant {
 		return err
 	}
-	// Judged once everything is cleared, since Rules.MethodUsable may read it.
+	return s.openAgainIn(ctx, tx, r, target)
+}
+
+// openAgainIn refuses a way back that would lead nowhere: a second factor target kept
+// and cannot pass (ErrSecondFactorUnusable), or no method for the new credential. It is
+// judged once everything is cleared, since Rules.MethodUsable may read it.
+func (s *Service) openAgainIn(ctx context.Context, tx Tx, r opRules, target *access.User) error {
 	if stuck, stuckErr := s.keptFactorStuckIn(ctx, tx, r, asEnabled(target)); stuckErr != nil || stuck {
 		if stuckErr == nil {
 			stuckErr = refuse(ErrSecondFactorUnusable)

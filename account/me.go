@@ -56,6 +56,9 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 		CanLinkOIDC: m.OIDCAvailable && !m.OIDCLinked,
 		SingleUser:  s.singleUser,
 		SSOOnly:     ssoOnly,
+		Mail:        mailOn(&r.Rules),
+
+		AddressWaiting: s.digits.waiting(u.ID, p.SessionID, s.now()),
 		Current: CurrentSession{
 			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime, StepUpTime: p.StepUpTime,
 			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, TrustedDevice: p.TrustedDevice,

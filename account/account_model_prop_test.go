@@ -425,7 +425,7 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 		return
 	}
 	pw := m.newPassword()
-	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw))
+	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw), false)
 	if err != nil || set.CredentialSet == nil {
 		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
 	}

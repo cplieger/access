@@ -158,7 +158,7 @@ func TestTicketIsNoCredential(t *testing.T) {
 func (e *env) storedInvite(t testing.TB) access.Secret {
 	t.Helper()
 	e.createUser(t, "root@home", adminRights)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root@home", 0, 0)), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root@home", 0, 0)), account.NewUser{Username: "invitee@home", Rights: userRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
