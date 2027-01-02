@@ -229,7 +229,7 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	}
 	say := "The app's address is " + to + " now. Open it there."
 	if to == noAddress {
-		to, say = "", "The app has no address now, so no passkey works and no link goes out by mail. Open it by its number in your network."
+		to, say = "", "The app has no address now, so no passkey works and no link goes out by mail. Open the app by its IP address in your network."
 	}
 	takes, err := h.cfg.SetAddress(ctx, to)
 	var took string
@@ -268,7 +268,7 @@ func (h *handler) forget(ctx context.Context) (done, error) {
 	if h.cfg.ResetReach == nil {
 		return done{}, errNoReach
 	}
-	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. It answers by its number, at its HTTPS port: open it there from a device that reaches this port."}, h.cfg.ResetReach(ctx)
+	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. Open the app by its IP address and its HTTPS port, from a device that reaches this port."}, h.cfg.ResetReach(ctx)
 }
 
 // key settles the key and says what people have to do after it.
@@ -277,7 +277,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		return done{}, errNoKey
 	}
 	sealed, err := h.cfg.NewKey(ctx)
-	say := "The app goes by the key file that is there now. Start it again before you do anything else."
+	say := "The app uses the key file that is there now. Start the app again before you do anything else."
 	if sealed > 0 {
 		say += fmt.Sprintf(" Stored values that may no longer open: %d at most. After the start, enter again the passwords and tokens that the app asks for.", sealed)
 	}

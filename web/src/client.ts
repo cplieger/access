@@ -560,7 +560,7 @@ function localRefusal(u: URL, root: URL): AuthErr | undefined {
       status: 0,
       sent: false,
       code: "auth_https_required",
-      error: "This needs HTTPS.",
+      error: "This request needs HTTPS.",
     };
   }
   const page = (globalThis as { readonly location?: Location }).location;
