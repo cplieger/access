@@ -74,8 +74,8 @@ github.com/cplieger/go/measure/v3 v3.0.0-dev.9 h1:rPUm6YXfTVRlvGbZFMOJZoWYL7cgbz
 github.com/cplieger/go/measure/v3 v3.0.0-dev.9/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6 h1:WYjFVRRnuV/HUCqwrf921XESCdUYw0zPFryAEjjekDA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6/go.mod h1:rcgJsKk+gAduuXZwUAuzQwXDorhfkVJ0XWn1zuNrIT8=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.77 h1:q6ZnA4miiLyxQzlcZrqPZA2cBgM1LG7jKpy9lRyb4Pw=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.77/go.mod h1:BBNWdA36lJNvc1Y3ve60zn0DI9ESC+M958WaxmO/wGk=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.79 h1:ixBL5kBNCCyfNHYYDG5X8Uy/2b0S4piV3YVZXL1eArI=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.79/go.mod h1:BBNWdA36lJNvc1Y3ve60zn0DI9ESC+M958WaxmO/wGk=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.58 h1:EDtke/C0tDsXi8nLTkrB+VZRRKESaxn1/wo6/xw4uY0=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.58/go.mod h1:w5O0KrzADUm2L7Zc8Yczqd6fg6J8fndNgu8WcbVtyKA=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.32 h1:rSLUq0De/07ooYkgxGWGo7y4Wg0GdrQKjyeRXq5nM7g=
