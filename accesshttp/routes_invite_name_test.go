@@ -36,8 +36,8 @@ func TestInviteNameOracleMounted(t *testing.T) {
 	t.Run("taken_since_issue_answers_as_spent", func(t *testing.T) {
 		a := do(e.route(t, "authInviteAcceptPassword"), accept(spent.Token))
 		b := do(e.route(t, "authInviteAcceptPassword"), accept(taken.Token))
-		if a.Code != http.StatusUnauthorized || a.Code != b.Code || a.Body.String() != b.Body.String() {
-			t.Errorf("a spent invite answers %d %s, a taken name's %d %s; want the same 401", a.Code, a.Body.String(), b.Code, b.Body.String())
+		if a.Code != http.StatusForbidden || a.Code != b.Code || a.Body.String() != b.Body.String() {
+			t.Errorf("a spent invite answers %d %s, a taken name's %d %s; want the same 403", a.Code, a.Body.String(), b.Code, b.Body.String())
 		}
 		e.requireRefused(t, b, access.CodeTokenInvalid)
 	})

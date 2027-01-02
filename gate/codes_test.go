@@ -13,7 +13,7 @@ import (
 // authenticating is what every authenticating row answers, a fixed list in
 // access.Codes() order.
 var authenticating = []errcode.Code{
-	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
+	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeMixedCredentials,
 }
 

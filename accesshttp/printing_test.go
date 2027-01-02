@@ -91,7 +91,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		// which go/core tests, and a pending
 		// ceremony's public challenge state.
 		Types: []string{
-			"time.Time", "netip.Addr", "http.Client", "slog.Logger", "sealed.Sealer",
+			"time.Time", "netip.Addr", "http.Client", "slog.Logger", "sealed.Sealer", "slogx.Limited",
 			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
 		},
 		Fields: []string{

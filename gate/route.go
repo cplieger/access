@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/scopetoken"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // allowOrder is the methods a Route may have, in the order Allow lists them.
@@ -75,7 +75,7 @@ func checkRoute(authn *access.Authenticator, rt *Route) []error {
 		bad("method %q is not GET, POST, PUT, PATCH or DELETE", rt.Method)
 	}
 	if !validPath(rt.Path) {
-		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
+		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode, holds a space or a letter outside ASCII, or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
 	}
 	switch rt.Class {
 	case Public:
@@ -109,11 +109,9 @@ func validPath(p string) bool {
 }
 
 // canonical reports whether ServeMux serves escaped path p as it is, rather
-// than redirecting to its cleaned form, and every segment of p percent-decodes
-// to neither "." nor ".." (RFC 3986 section 5.2.4 removes them) nor text
-// holding "/" or "\": ServeMux matches the escaped segment and hands a
-// wildcard its decoded value, so /files/%2e%2e and /files/a%2Fb would reach
-// /files/{name}.
+// than redirecting to its cleaned form, and no segment of p can lead out of its
+// place or read as two: ServeMux matches the escaped segment and hands a wildcard
+// its decoded value, so /files/%2e%2e and /files/a%2Fb would reach /files/{name}.
 func canonical(p string) bool {
 	if !strings.HasPrefix(p, "/") {
 		return false
@@ -122,16 +120,7 @@ func canonical(p string) bool {
 	if c != "/" && strings.HasSuffix(p, "/") {
 		c += "/"
 	}
-	if c != p {
-		return false
-	}
-	for seg := range strings.SplitSeq(p, "/") {
-		d, err := url.PathUnescape(seg)
-		if err != nil || d == "." || d == ".." || strings.ContainsAny(d, `/\`) {
-			return false
-		}
-	}
-	return true
+	return c == p && urlform.CheckSegments(p) == ""
 }
 
 // crossChecked reports whether rt runs the cross-origin check: an unsafe

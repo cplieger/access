@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // TestCheckOrigin_accepts pins the host rule's accepted set under
@@ -89,10 +91,10 @@ func TestCheckOrigin_refuses(t *testing.T) {
 func TestCheckOrigin_zeroOriginRefused(t *testing.T) {
 	t.Parallel()
 	rp := mustNew(t, RPConfig{ID: "example.com", DisplayName: "Example"})
-	err := rp.CheckOrigin(access.Origin{})
+	err := rp.CheckOrigin(urlform.Origin{})
 	oe, ok := errors.AsType[*access.OriginError](err)
 	if !ok || oe.Reason != access.OriginRejectNoOrigin {
-		t.Errorf("CheckOrigin(access.Origin{}) = %v, want reason %q", err, access.OriginRejectNoOrigin)
+		t.Errorf("CheckOrigin(urlform.Origin{}) = %v, want reason %q", err, access.OriginRejectNoOrigin)
 	}
 }
 
@@ -169,14 +171,14 @@ func TestNew_originsCannotWiden(t *testing.T) {
 		origins   []string
 		wantIndex int
 		wantEntry string
-		want      access.OriginRejection
+		want      error
 	}{
-		{name: "http_subdomain", origins: []string{"http://subflux.example.com"}, wantIndex: 0, wantEntry: "http://subflux.example.com", want: access.OriginRejectInsecureScheme},
-		{name: "second_entry_not_covered", origins: []string{"https://subflux.example.com", "https://evilexample.com"}, wantIndex: 1, wantEntry: "https://evilexample.com", want: access.OriginRejectHostNotCovered},
-		{name: "ip_host", origins: []string{"https://10.0.0.5"}, wantIndex: 0, wantEntry: "https://10.0.0.5", want: access.OriginRejectIPHost},
-		{name: "bare_host_no_scheme", origins: []string{"subflux.example.com"}, wantIndex: 0, wantEntry: "subflux.example.com", want: access.OriginRejectMalformed},
-		{name: "empty_string_is_not_unset", origins: []string{""}, wantIndex: 0, wantEntry: "", want: access.OriginRejectMalformed},
-		{name: "trailing_dot", origins: []string{"https://subflux.example.com."}, wantIndex: 0, wantEntry: "https://subflux.example.com.", want: access.OriginRejectTrailingDot},
+		{name: "http_subdomain", origins: []string{"http://subflux.example.com"}, wantIndex: 0, wantEntry: "http://subflux.example.com", want: &access.OriginError{Origin: "http://subflux.example.com", RPID: "example.com", Reason: access.OriginRejectInsecureScheme}},
+		{name: "second_entry_not_covered", origins: []string{"https://subflux.example.com", "https://evilexample.com"}, wantIndex: 1, wantEntry: "https://evilexample.com", want: &access.OriginError{Origin: "https://evilexample.com", RPID: "example.com", Reason: access.OriginRejectHostNotCovered}},
+		{name: "ip_host", origins: []string{"https://10.0.0.5"}, wantIndex: 0, wantEntry: "https://10.0.0.5", want: &access.OriginError{Origin: "https://10.0.0.5", RPID: "example.com", Reason: access.OriginRejectIPHost}},
+		{name: "bare_host_no_scheme", origins: []string{"subflux.example.com"}, wantIndex: 0, wantEntry: "subflux.example.com", want: &urlform.OriginError{Reason: urlform.OriginMalformed}},
+		{name: "empty_string_is_not_unset", origins: []string{""}, wantIndex: 0, wantEntry: "", want: &urlform.OriginError{Reason: urlform.OriginMalformed}},
+		{name: "trailing_dot", origins: []string{"https://subflux.example.com."}, wantIndex: 0, wantEntry: "https://subflux.example.com.", want: &urlform.OriginError{Reason: urlform.OriginTrailingDot}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,12 +194,8 @@ func TestNew_originsCannotWiden(t *testing.T) {
 			if le.Index != tt.wantIndex || le.Entry != tt.wantEntry {
 				t.Errorf("New(Origins %q) refused [%d] %q, want [%d] %q", tt.origins, le.Index, le.Entry, tt.wantIndex, tt.wantEntry)
 			}
-			inner, ok := errors.AsType[*access.OriginError](err)
-			if !ok {
-				t.Fatalf("New(Origins %q) error = %v, want the inner *access.OriginError reachable through errors.As", tt.origins, err)
-			}
-			if inner.Reason != tt.want {
-				t.Errorf("New(Origins %q) inner reason = %q, want %q", tt.origins, inner.Reason, tt.want)
+			if !reflect.DeepEqual(le.Err, tt.want) || !errors.Is(err, le.Err) {
+				t.Errorf("New(Origins %q) wraps %#v, want %#v", tt.origins, le.Err, tt.want)
 			}
 		})
 	}
@@ -417,16 +415,12 @@ func registrationBody(t *testing.T, challenge []byte, origin string) io.Reader {
 	return bytes.NewReader(body)
 }
 
-// TestOriginRejections pins each rejection to the stage that produces it:
-// ParseOrigin for the parse stage, CheckOrigin for the policy and list stages.
+// TestOriginRejections pins each rejection to the check that produces it.
 func TestOriginRejections(t *testing.T) {
 	t.Parallel()
-	parse := func(raw string) func(*testing.T) error {
-		return func(*testing.T) error { _, err := access.ParseOrigin(raw); return err }
-	}
 	check := func(cfg RPConfig, origin string) func(*testing.T) error {
 		return func(t *testing.T) error {
-			var o access.Origin
+			var o urlform.Origin
 			if origin != "" {
 				o = mustParseOrigin(t, origin)
 			}
@@ -436,10 +430,6 @@ func TestOriginRejections(t *testing.T) {
 	rp := RPConfig{ID: "example.com", DisplayName: "Example"}
 	listed := RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://a.example.com"}}
 	producers := map[access.OriginRejection]func(*testing.T) error{
-		access.OriginRejectMalformed:      parse("example.com"),
-		access.OriginRejectTrailingDot:    parse("https://sub.example.com."),
-		access.OriginRejectEmptyLabel:     parse("https://sub..example.com"),
-		access.OriginRejectNonASCII:       parse("https://ex\u00e4mple.com"),
 		access.OriginRejectNoOrigin:       check(rp, ""),
 		access.OriginRejectInsecureScheme: check(rp, "http://sub.example.com"),
 		access.OriginRejectIPHost:         check(rp, "https://10.0.0.5"),

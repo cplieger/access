@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -18,7 +19,8 @@ import (
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
-	"github.com/cplieger/access/internal/warnlimit"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
@@ -32,15 +34,18 @@ type AuthenticatorStore interface {
 	APIKeyToucher
 }
 
+// newLimited lets each WARN that could come with every request through once a minute.
+func newLimited() *slogx.Limited { return slogx.NewLimited(time.Minute, 2) }
+
 // Authenticator resolves an HTTP request to a [Principal].
 // Create with [New].
 type Authenticator struct {
-	// proxyWarn limits the unlisted-proxy WARN Authenticate logs, and clearWarn the one
-	// about a key that manages, sent in clear.
-	proxyWarn, clearWarn warnlimit.Limiter
-	sessions             *sessionVerifier
-	keys                 *apiKeyVerifier
-	holds                holds.Registry
+	// warn limits the WARN of Authenticate about an unlisted proxy, and the one about a
+	// key that manages, sent in clear.
+	warn     *slogx.Limited
+	sessions *sessionVerifier
+	keys     *apiKeyVerifier
+	holds    holds.Registry
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
@@ -88,9 +93,9 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Authenticator{cfg: cfg}
-	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now}
-	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
+	a := &Authenticator{cfg: cfg, warn: newLimited()}
+	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now, warn: newLimited()}
+	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now, warn: newLimited()}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
 		a.chain = append(a.chain, external(cfg.Verifier))
@@ -259,7 +264,7 @@ func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, err
 	p.IP = ca.IP()
 	granted, err := a.grant(p)
 	if errors.Is(err, ErrKeyNeedsHTTPS) { // only the script sees the refusal
-		a.clearWarn.On(a.cfg.log()).Warn("access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people or API keys came over plain HTTP; delete it and make a new one")
+		a.warn.Log(r.Context(), a.cfg.log(), slog.LevelWarn, "clear", "access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people or API keys came over plain HTTP; delete it and make a new one")
 	}
 	return granted, err
 }
@@ -275,7 +280,7 @@ func (a *Authenticator) TakesPlainKey(r *http.Request) bool {
 
 // plainKeyOf is TakesPlainKey of a plain request of ca's.
 func (a *Authenticator) plainKeyOf(r *http.Request, ca ClientAddr) bool {
-	_, ok := bearerToken(r)
+	_, ok := textsafe.BearerCredential(r.Header)
 	return ok && a.cfg.PlainKeys != nil && !a.anyCookie(r) && a.cfg.PlainKeys(ca)
 }
 
@@ -358,7 +363,7 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 	if !strings.EqualFold(strings.TrimSpace(first), "https") {
 		return
 	}
-	a.proxyWarn.On(a.cfg.log()).Warn("access.proxy.untrusted", "peer", ca.Peer, "detail", "a request says that it came over HTTPS; if its peer is your TLS proxy, add it to the trusted proxies")
+	a.warn.Log(r.Context(), a.cfg.log(), slog.LevelWarn, "proxy", "access.proxy.untrusted", "peer", ca.Peer, "detail", "a request says that it came over HTTPS; if its peer is your TLS proxy, add it to the trusted proxies")
 }
 
 // grant refuses p if no request may act as it, and otherwise returns it

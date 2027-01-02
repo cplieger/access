@@ -254,7 +254,7 @@ func TestKeySet_DeadEndpoint(t *testing.T) {
 
 		f.clock.advance(time.Second)
 		start = time.Now()
-		f.misses(t, b)
+		f.refetchFails(t, b, access.ErrOIDCDiscovery) // the last attempt's failure
 		if waited := time.Since(start); waited != 0 {
 			t.Errorf("a miss in the shut window waited %v, want 0", waited)
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 func serveAdminUserCreate(h *Handler, c *call) error {
@@ -293,7 +294,7 @@ func logFilter(kinds []string, sort string, seqFrom, seqTo, limit int64) (accoun
 	}
 	// Nothing stands above the largest Seq there is, and account refuses a bound
 	// above it.
-	const last = 1<<53 - 1
+	const last = jsonx.MaxSafeInteger
 	switch from := uint64(seqFrom); { //nolint:gosec // G115: the query decode admits only positive int64s, which a uint64 holds
 	case from > last:
 		f.AfterSeq = from

@@ -8,13 +8,14 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/webauthn/internal/cose"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // fuzzCeremony is a ceremony of kind begun at now at origin, the WebAuthn §16
 // vectors', with challenge, which the fuzz input carries so that a body
 // answering it reaches every step after the client data's; a
 // reauthentication allows creds.
-func fuzzCeremony(kind ceremonyKind, challenge []byte, origin access.Origin, user *access.User, creds []access.PasskeyCredential, now time.Time) *ceremonyState {
+func fuzzCeremony(kind ceremonyKind, challenge []byte, origin urlform.Origin, user *access.User, creds []access.PasskeyCredential, now time.Time) *ceremonyState {
 	st := &ceremonyState{
 		kind:      kind,
 		challenge: challenge,

@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // TestRefusalsQuoteNoResponseBytes: a Go caller hands the finish body to
@@ -23,7 +24,7 @@ func TestRefusalsQuoteNoResponseBytes(t *testing.T) {
 	t.Parallel()
 	const canary = "sk-canary-5ec7e7f00d"
 	repeated := []byte(fmt.Sprintf("{%q:%q,%q:%q}", canary, canary, canary, canary))
-	origin, err := access.ParseOrigin("https://example.com")
+	origin, err := urlform.ParseOrigin("https://example.com")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

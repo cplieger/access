@@ -282,6 +282,11 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.bareCallback(t)
 	}}
+	out[scenarioKey{route, access.CodeOIDCProviderUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: 2 << 20}}, nil) // no usable answer
+		b := newBrowser(t)
+		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
+	}}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: staffOnly, arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := newBrowser(t)

@@ -21,10 +21,11 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 // maxID is the largest ID a JSON number keeps exactly (rule 17).
-const maxID = 1<<53 - 1
+const maxID = jsonx.MaxSafeInteger
 
 var (
 	errHashTaken        = errors.New("accesstest: hash already stored")

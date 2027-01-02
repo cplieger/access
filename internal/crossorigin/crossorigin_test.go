@@ -5,12 +5,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
-func mustOrigin(t *testing.T, raw string) access.Origin {
+func mustOrigin(t *testing.T, raw string) urlform.Origin {
 	t.Helper()
-	o, err := access.ParseOrigin(raw)
+	o, err := urlform.ParseOrigin(raw)
 	if err != nil {
 		t.Fatalf("ParseOrigin(%q): %v", raw, err)
 	}
@@ -26,7 +26,7 @@ func mustOrigin(t *testing.T, raw string) access.Origin {
 // attaches to no request by itself.
 func TestGuardExactOrigin(t *testing.T) {
 	t.Parallel()
-	configured := []access.Origin{mustOrigin(t, "https://app.example"), mustOrigin(t, "https://192.0.2.10:8443")}
+	configured := []urlform.Origin{mustOrigin(t, "https://app.example"), mustOrigin(t, "https://192.0.2.10:8443")}
 	bearer := map[string][]string{"Authorization": {"Bearer ak_test-key"}}
 	for _, tc := range []struct {
 		name    string
@@ -74,9 +74,9 @@ func TestGuardExactOrigin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			origins := func() []access.Origin { return configured }
+			origins := func() []urlform.Origin { return configured }
 			if tc.none {
-				origins = func() []access.Origin { return nil }
+				origins = func() []urlform.Origin { return nil }
 			}
 			var served, denied bool
 			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true })

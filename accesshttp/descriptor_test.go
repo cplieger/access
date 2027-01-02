@@ -155,7 +155,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 }
 
 func TestCodesOrder(t *testing.T) {
-	authCodes := []errcode.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
+	authCodes := []errcode.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
 	refusals := map[Class][]errcode.Code{
 		ClassSession:          {access.CodePersonRequired},
 		ClassRecentAuth:       {access.CodePersonRequired, access.CodeRecentAuthRequired},
@@ -453,7 +453,8 @@ func TestRouteReasons(t *testing.T) {
 				}
 			}
 			want := map[errcode.Code]bool{
-				access.CodeOIDCFailed: s.name == "authOIDCCallback",
+				access.CodeOIDCFailed:              s.name == "authOIDCCallback",
+				access.CodeOIDCProviderUnavailable: s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {
 				if code != access.CodeForbidden && rs.open != want[code] {

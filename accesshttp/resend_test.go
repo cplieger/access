@@ -107,7 +107,7 @@ func TestResendClasses(t *testing.T) {
 		if first.Code != http.StatusOK {
 			t.Fatalf("first status %d, want 200", first.Code)
 		}
-		if errs := e.errs.all(); second.Code != http.StatusUnauthorized || len(errs) == 0 || errs[len(errs)-1].Code != access.CodeTokenInvalid {
+		if errs := e.errs.all(); second.Code != http.StatusForbidden || len(errs) == 0 || errs[len(errs)-1].Code != access.CodeTokenInvalid {
 			t.Errorf("second status %d, errors %+v; want auth_token_invalid", second.Code, errs)
 		}
 		if got := second.Header().Values("Set-Cookie"); len(got) != 0 {

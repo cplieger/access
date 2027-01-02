@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/jsonx"
 )
 
 // Every password or token field of a request is a string the handler wraps
@@ -259,7 +260,7 @@ type PasswordRemoveRequest struct {
 type Number int64
 
 // Range is what a browser reads exactly.
-func (Number) Range() (lo, hi int64) { return 1, 1<<53 - 1 }
+func (Number) Range() (lo, hi int64) { return 1, jsonx.MaxSafeInteger }
 
 func numbers(ns []int64) []Number {
 	if ns == nil {
@@ -276,7 +277,7 @@ func numbers(ns []int64) []Number {
 type Count int64
 
 // Range is what a browser reads exactly.
-func (Count) Range() (lo, hi int64) { return 0, 1<<53 - 1 }
+func (Count) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
 // NameRequest renames a passkey, a session or an API key.
 type NameRequest struct {

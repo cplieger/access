@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // passkeysOff wires passkeys to a relying party that is off now.
@@ -281,7 +282,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 		}
 		return rp
 	}
-	origin, err := access.ParseOrigin("https://" + host)
+	origin, err := urlform.ParseOrigin("https://" + host)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

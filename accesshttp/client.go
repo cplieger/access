@@ -6,6 +6,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // client is what the request tells account about its caller, from the
@@ -13,7 +14,7 @@ import (
 // refusals ahead of admission read none, and presented adds them after.
 func (h *Handler) client(r *http.Request) account.Client {
 	ca := h.acct.Authenticator().ClientAddr(r)
-	sent, _ := access.ParseOrigin(r.Header.Get("Origin"))
+	sent, _ := urlform.ParseOrigin(r.Header.Get("Origin"))
 	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), OriginHeader: sent, UserAgent: r.UserAgent(), ClientAddr: ca, TrustedDevice: r.Header.Get(TrustedDeviceHeader) == wireTrue}
 }
 
@@ -22,14 +23,14 @@ func (h *Handler) client(r *http.Request) account.Client {
 // may mark secure (configuration.md), and https otherwise, since a secure
 // request through a proxy came over TLS. A Host no origin has answers the
 // zero Origin.
-func pageOrigin(r *http.Request, ca access.ClientAddr) access.Origin {
+func pageOrigin(r *http.Request, ca access.ClientAddr) urlform.Origin {
 	scheme := "https://"
 	if ca.Direct && r.TLS == nil {
 		scheme = "http://"
 	}
-	o, err := access.ParseOrigin(scheme + r.Host)
+	o, err := urlform.ParseOrigin(scheme + r.Host)
 	if err != nil {
-		return access.Origin{}
+		return urlform.Origin{}
 	}
 	return o
 }
