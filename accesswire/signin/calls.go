@@ -57,19 +57,19 @@ const (
 
 func codeSpecs() map[errcode.Code]httpwire.Spec {
 	out, all := map[errcode.Code]httpwire.Spec{}, map[errcode.Code]string{
-		CodeAddressElsewhere: "Open the app under the new address, and save it there.",
+		CodeAddressElsewhere: "Open the app under the new address, and save the address there.",
 		CodeAddressHidden:    "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.",
-		CodeAddressByName:    "Open the app by its number in your network, and take the address away there.",
-		CodeAddressDropped:   "Keep the old address among the other names. Remove it once nobody opens the app by it.",
-		CodeAddressShuts:     "Keep the name you opened this page by, or open the app by another one and remove it there.",
+		CodeAddressByName:    "Open the app by its IP address in your network, and remove the address there.",
+		CodeAddressDropped:   "Keep the old address among the other names. Remove the old address once nobody uses it any more.",
+		CodeAddressShuts:     "Keep the name you opened this page by, or open the app by another name and remove this one there.",
 		CodePasskeysStop:     "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
 		CodePeopleLockedOut:  "Give those people a temporary password after the change. It leads to a new passkey, or to a password where everybody may use one. An app without an address has no passkeys, so let everybody use a password first.",
-		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.",
+		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by its IP address.",
 		CodeYoursFirst:       "Set up your own authenticator app first, then ask everybody for a second factor.",
 		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
 		CodeMailInClear:      "Choose an encryption, or leave the name empty for a server that asks for none.",
 		CodeMailNoPassword:   "Type the password that belongs to this name.",
-		CodeMailNoAddress:    "Give the app an address. Each link in a mail begins with it, so nothing but the test goes out without one.",
+		CodeMailNoAddress:    "Give the app an address. Each link in a mail begins with that address, so without one the app sends nothing but the test mail.",
 		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. A passkey needs the app to have an address.",
 	}
 	maps.Copy(all, providerSpecs())
