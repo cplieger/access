@@ -169,7 +169,7 @@ var ErrKeyGone = errors.New("accessadmin: the app alone has its key")
 type KeyGoneError struct{ File string }
 
 func (e *KeyGoneError) Error() string { return ErrKeyGone.Error() + ", and no file at " + e.File }
-func (e *KeyGoneError) Unwrap() error { return ErrKeyGone }
+func (*KeyGoneError) Unwrap() error { return ErrKeyGone }
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	switch req.Verb { // the accounts may wait for these two
