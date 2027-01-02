@@ -76,10 +76,9 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 	return nil
 }
 
-// Owner returns the owner of a single-user app, its one enabled account. A store
-// with nobody enabled is ErrNotFound and a nil user, since setup has not run. A
-// store changed under the running Service that no longer fits answers the
-// ErrNoOwner New would refuse it with. Under a multi-user Policy it is
+// Owner returns the owner of a single-user app, its one enabled account. An app that
+// nobody has set up is ErrNotSetUp and a nil user. A store changed under the running
+// Service that no longer fits is an ErrNoOwner that names the repair. Under a multi-user Policy it is
 // ErrNotSingleUser whatever the store holds.
 func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	if s.closed.Load() {
@@ -88,18 +87,21 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	if !s.singleUser {
 		return nil, ErrNotSingleUser
 	}
-	users, err := read(ctx, s, func(tx Tx) ([]access.User, error) { return tx.ListUsers(ctx) })
-	switch {
-	case err != nil:
-		return nil, err
-	case !anyEnabled(users):
-		return nil, ErrNotFound
-	}
-	owner, err := soleOwner(users)
-	if err != nil {
-		return nil, err
-	}
-	return owner.Clone(), nil
+	owner, err := read(ctx, s, func(tx Tx) (*access.User, error) {
+		if open, err := s.toSetUp(ctx, tx); err != nil || open {
+			return nil, cmp.Or(err, refuse(ErrNotSetUp))
+		}
+		users, err := tx.ListUsers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		u, fitErr := soleOwner(users)
+		if fitErr != nil {
+			return nil, refuse(fitErr)
+		}
+		return u, nil
+	})
+	return owner.Clone(), err
 }
 
 // SetOwner sets userID's owner flag for an owner's full session within

@@ -176,12 +176,13 @@ func TestTakenOffWhileAway(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mode    account.SSOMode
 		local   bool // they had a password before the link
+		gone    bool // the app has no login service any more by then
 		off     func(t *testing.T, s *stay, id int64) masked.Secret
 		steps   func(t *testing.T, s *stay, name string, temp masked.Secret) // before the sign-in
 		back    func(t *testing.T, s *stay, name string, temp masked.Secret)
 		invites bool
 	}{
-		"a_password_of_their_own": {mode: account.SSOAlongside, off: relink, invites: true, steps: func(t *testing.T, s *stay, name string, temp masked.Secret) {
+		"a_password_of_their_own": {mode: account.SSOAlongside, off: relink, invites: true, gone: true, steps: func(t *testing.T, s *stay, name string, temp masked.Secret) {
 			out, err := s.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: temp})
 			if err != nil || out.Pending == nil {
 				t.Fatalf("the temporary password = %+v, %v; want the step for their own", out, err)
@@ -204,7 +205,13 @@ func TestTakenOffWhileAway(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := newStay(t, func(r *account.Rules) { r.OIDCAdmission = account.OIDCAdmission{} })
+			var gone atomic.Bool
+			s := newStay(t, func(r *account.Rules) {
+				r.OIDCAdmission = account.OIDCAdmission{}
+				if gone.Load() {
+					r.OIDC, r.Provisioning = account.Rules{}.OIDC, account.Provisioning{}
+				}
+			})
 			setMode(t, s.mem, tc.mode)
 			if tc.local {
 				linkIdentity(t, s.mem, passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword), s.rig.identity())
@@ -234,6 +241,9 @@ func TestTakenOffWhileAway(t *testing.T) {
 			rest("once the service refuses them")
 			temp := tc.off(t, s, u.ID)
 			rest("once they are off the service")
+			if gone.Store(tc.gone); tc.gone {
+				rest("once the app has no such service")
+			}
 			if tc.steps != nil {
 				tc.steps(t, s, u.Username, temp)
 				rest("before they signed in")

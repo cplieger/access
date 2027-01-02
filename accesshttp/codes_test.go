@@ -49,6 +49,7 @@ var accountSentinels = []struct {
 	{name: "backend", err: access.ErrAuthBackend, code: access.CodeAccountsUnavailable},
 	{name: "service_closed", err: account.ErrServiceClosed, code: access.CodeAccountsUnavailable},
 	{name: "no_owner", err: account.ErrNoOwner, code: access.CodeAccountsUnavailable},
+	{name: "not_set_up", err: account.ErrNotSetUp, code: access.CodeAccountsUnavailable},
 	{name: "not_single_user", err: account.ErrNotSingleUser, code: access.CodeAccountsUnavailable},
 	{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: access.CodeAccountsUnavailable},
 	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeInvalidBody},
