@@ -471,17 +471,17 @@ A new password ends the person's other sign-ins, and a temporary password they g
 
 Your account page may show the API keys beside the password, but no tick and no step ties the two together. Somebody who fears that another person knew the old password looks through that list. It says when each API key was made and last used, and `authKeyRevoke` takes one away. Whoever may invite people looks through the open invitations as well.
 
-What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more and nothing else does, such as between a temporary password and their own ([Is somebody still there](identity.md#is-somebody-still-there)).
+What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more and nothing else does, and work again once the person has signed in ([Is somebody still there](identity.md#is-somebody-still-there)).
 
 ### Owners
 
-An owner is an enabled admin that carries `access.User.Owner`, the break-glass account ([Identity and single sign-on](identity.md#owners) gives the practice). Setup creates its account as an owner. Every change keeps the last enabled one, so a store that is set up always has an owner. `account.New` refuses any other store with `account.ErrNoOwner`, whose text names the repair: restore a backup, or repair the store while the app is stopped. `Service.BreakGlass` reports an owner that lacks the break-glass path ([Break-glass sign-in](identity.md#break-glass-sign-in)).
+An owner is an enabled admin that carries `access.User.Owner`, the break-glass account ([Identity and single sign-on](identity.md#owners) gives the practice). Setup creates its account as an owner. Every change keeps the last enabled one, so a store that is set up always has an owner. `account.New` refuses a store that is set up and has none with `account.ErrNoOwner`, whose text names the repair: restore a backup, or repair the store while the app is stopped. `Service.BreakGlass` reports an owner that lacks the break-glass path ([Break-glass sign-in](identity.md#break-glass-sign-in)).
 
 Under a single-user Policy the store must hold exactly one enabled account, which is its only owner. `New` refuses any other store with the same error, naming what it found.
 
 `Service.SetOwner(ctx, actor, id, owner)` adds or removes an owner, for an owner's session within `Rules.RecentAuth` or an out-of-band actor, under `OpSetOwner`. An owner needs an enabled account holding the break-glass path, a passkey not counting (`owner_needs_break_glass`), and `UpdateUser` refuses to enable an owner that lacks it with the same reason. For every Policy, account refuses a principal that is no owner acting on an owner (`owner_target`), a change of an owner's rights (`owner_rights`), and a change that leaves no enabled owner (`last_owner`).
 
-`Service.Owner(ctx)` returns a single-user app's owner for its admin socket: `ErrNotFound` before setup, and an error naming the repair when the store was changed under the running app. Under a multi-user Policy it answers `ErrNotSingleUser`.
+`Service.Owner(ctx)` returns a single-user app's owner for its admin socket: `ErrNotSetUp` before setup, and an error naming the repair when the store was changed under the running app. Under a multi-user Policy it answers `ErrNotSingleUser`.
 
 `Service.AdmitSetup(ctx, c, token)` admits a call of your own that belongs to the first setup, such as bringing a backup in. It answers nil while nobody has set the app up and `token` is the live setup token, and asks for the token whatever `Rules.SetupTokenRequired` says. In an httpwire table give the row [`accesswire.SetupAccess()`](accesswire.md#a-call-of-the-first-setup).
 

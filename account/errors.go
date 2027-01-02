@@ -144,10 +144,12 @@ var (
 	// at Rules.MaxWaitingRegistrations.
 	ErrRegistrationFull = errors.New("account: registration is full")
 	// ErrNoOwner is New refusing a store that is set up and has no owner, or
-	// under a single-user Policy not exactly one enabled account, its owner,
-	// Service.Owner on such a single-user store, and CreateUser before the first
-	// setup. Its text names the repair.
+	// under a single-user Policy not exactly one enabled account, its owner, and
+	// Service.Owner on such a single-user store. Its text names the repair.
 	ErrNoOwner = errors.New("account: no owner")
+	// ErrNotSetUp is Service.Owner, Service.CreateUser and Service.FindUser without a
+	// name before the first setup.
+	ErrNotSetUp = errors.New("account: nobody has set the app up yet")
 	// ErrNotSingleUser is Service.Owner under a multi-user Policy, and
 	// Service.FindUser without a name where there are several owners.
 	ErrNotSingleUser = errors.New("account: the policy admits more than one account")
