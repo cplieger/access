@@ -14,8 +14,8 @@ import (
 func TestFindUser(t *testing.T) {
 	t.Parallel()
 	f := newPW(t, pwOptions{})
-	if _, err := f.svc.FindUser(t.Context(), socket, ""); !errors.Is(err, account.ErrNotFound) {
-		t.Errorf("the owner of an empty app = %v, want ErrNotFound", err)
+	if _, err := f.svc.FindUser(t.Context(), socket, ""); !errors.Is(err, account.ErrNotSetUp) {
+		t.Errorf("the owner of an empty app = %v, want ErrNotSetUp", err)
 	}
 	root := mustOwner(t, f.mem, "root@home")
 	alice := mustUser(t, f.mem, "alice@home", userRights)
