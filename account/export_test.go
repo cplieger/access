@@ -281,14 +281,14 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
 // HoldScopeOf is which holds an event of kind k ends, "kept", "sessions",
-// "key" or "user", and whether k's row names that right itself.
+// "key", "user_but_keys" or "user", and whether k's row names that right itself.
 func HoldScopeOf(k EventKind) (right string, classified bool) {
 	for i := range eventKinds {
 		if eventKinds[i].kind == k {
 			classified = eventKinds[i].ends != holdsUnclassified
 		}
 	}
-	names := map[holdEnd]string{holdsUnclassified: "unclassified", holdsKept: "kept", holdsOfSessions: "sessions", holdsOfKey: "key", holdsOfUser: "user"}
+	names := map[holdEnd]string{holdsUnclassified: "unclassified", holdsKept: "kept", holdsOfSessions: "sessions", holdsOfKey: "key", holdsButKeys: "user_but_keys", holdsOfUser: "user"}
 	return names[holdScopeOf(k)], classified
 }
 

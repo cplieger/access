@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -23,7 +24,7 @@ func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Ope
 // the stored records alone, never from the request's Principal. ref names a
 // principal's key by user and ID, or a token issuer by ID alone. The key
 // must exist, be unexpired at Config.Now, not be paused and have right, and its user must
-// exist, be enabled and have right too; any failure is a refused
+// exist, be enabled, not be away (restsIn) and have right too; any failure is a refused
 // key_not_current, and a store error is returned as it is, for the caller's
 // Update. The Actor is rebuilt with the user as stored.
 func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
@@ -41,21 +42,37 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 		!s.hasRight(right) || !slices.Contains(key.Rights, right) {
 		return Actor{}, nil, notCurrent
 	}
-	holder, found, err := tx.UserByID(ctx, key.UserID)
-	if err != nil {
-		return Actor{}, nil, err
-	}
-	if !found || !holder.Enabled || !s.counted(holder).May(right) {
-		return Actor{}, nil, notCurrent
+	holder, err := s.keyHolderIn(ctx, tx, key.UserID, right)
+	if err != nil || holder == nil {
+		return Actor{}, nil, cmp.Or(err, notCurrent)
 	}
 	return As(access.Principal{
-		User:             s.counted(holder),
+		User:             holder,
 		Method:           access.MethodAPIKey,
 		KeyID:            key.ID,
 		KeyLabel:         key.Label,
 		Rights:           s.orderRights(key.Rights),
 		AbsoluteDeadline: key.ExpiresAt,
 	}), key, nil
+}
+
+// keyHolderIn is the user userID as the app counts their rights, nil for one who backs no
+// key now: gone, switched off, without right, or away (restsIn).
+func (s *Service) keyHolderIn(ctx context.Context, tx Tx, userID int64, right string) (*access.User, error) {
+	u, found, err := tx.UserByID(ctx, userID)
+	if err != nil || !found || !u.Enabled || !s.counted(u).May(right) {
+		return nil, err
+	}
+	if u.Away != "" {
+		r, err := s.loadRulesIn(ctx, tx)
+		if err != nil {
+			return nil, refuse(err)
+		}
+		if rests, err := restsIn(ctx, tx, &r, u); err != nil || rests {
+			return nil, err
+		}
+	}
+	return s.counted(u), nil
 }
 
 // requireCurrentSecret is the rule on an operation that creates or restores

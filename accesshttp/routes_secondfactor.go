@@ -98,7 +98,7 @@ func serveLoginSetPassword(h *Handler, c *call) error {
 	}
 	ticket := masked.NewSecret(req.Ticket)
 	password := masked.NewSecret(req.Password)
-	out, err := h.acct.SetCredentialPassword(c.r.Context(), c.client, ticket, password, req.KeepKeys)
+	out, err := h.acct.SetCredentialPassword(c.r.Context(), c.client, ticket, password)
 	if err != nil {
 		return err
 	}
@@ -107,12 +107,12 @@ func serveLoginSetPassword(h *Handler, c *call) error {
 }
 
 func serveLoginSetPasskeyBegin(h *Handler, c *call) error {
-	req, err := decodeJSON[SetPasskeyBeginRequest](c.w, c.r)
+	req, err := decodeJSON[TicketRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
 	ticket := masked.NewSecret(req.Ticket)
-	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket, req.KeepKeys)
+	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket)
 	if err != nil {
 		return err
 	}
