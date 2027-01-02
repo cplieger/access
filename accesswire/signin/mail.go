@@ -306,27 +306,27 @@ func (MailOutcome) Values() []string {
 func mailHelp(r mailsend.Reason) string {
 	switch r {
 	case mailsend.ReasonHostUnknown:
-		return "No server has this name. Look for a typing mistake in it."
+		return "No mail server has this host name. Look for a typing mistake in the host name."
 	case mailsend.ReasonUnreachable:
-		return "Nothing answers at this name and port. Check the port, and whether a firewall is in between."
+		return "No mail server answers at this host name and port. Check the port, and whether a firewall is in between."
 	case mailsend.ReasonEncryptionMismatch:
 		return "The server speaks another encryption at this port. Port 465 usually takes TLS, and 587 STARTTLS."
 	case mailsend.ReasonCertificate:
-		return "The server's certificate is not for this name, has run out, or comes from an authority the app does not know. Use the name in the certificate, or put your own authority into the field."
+		return "The mail server's certificate is not for this host name, has run out, or comes from an authority the app does not know. Use the host name in the certificate, or put your own authority into the field."
 	case mailsend.ReasonSignInNotOffered:
-		return "The server offers no way to sign in that the app knows. Leave the name empty if it asks for none."
+		return "The server offers no way to sign in that the app knows. Leave the username empty if the mail server asks for none."
 	case mailsend.ReasonSignInRefused:
-		return "The server refuses this name and password. Many providers ask for an app password."
+		return "The mail server refuses this username and password. Many providers ask for an app password."
 	case mailsend.ReasonRelayRefused:
-		return "The server sends no mail for this app. Type the name and the password it gave you, or let it know the app's address in the network."
+		return "The mail server sends no mail for this app. Type the username and the password of your account there, or allow the app's IP address in the settings of the mail server."
 	case mailsend.ReasonSenderRefused:
-		return "The server does not let the app send from this address. It usually has to be the one the app signs in with."
+		return "The mail server does not let the app send from this address. The sender address usually has to be the address of the account that the app signs in with."
 	case mailsend.ReasonRecipientRefused:
 		return "The server does not take mail for the address the test went to."
 	case mailsend.ReasonTryLater:
 		return "The server asks to try again later. The app does that by itself with a real mail."
 	default:
-		return "The server refused the mail. Its answer says why."
+		return "The mail server refused the mail. Its answer says why."
 	}
 }
 
