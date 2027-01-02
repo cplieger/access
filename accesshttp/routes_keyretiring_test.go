@@ -15,6 +15,7 @@ import (
 // fills {id}, "" for none, and its body.
 type retiringRequest struct {
 	target string
+	right  string // the right that a superseded secret has no more, "" for none
 	body   func(t testing.TB) string
 	invite bool // {id} is an invite the key gave
 }
@@ -37,7 +38,7 @@ var (
 		// Its disable and rights-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
-		"authAdminSSOApply":   {body: literal(`{"mode":"alongside"}`)},
+		"authAdminSSOApply":   {right: access.RightSignIn, body: literal(`{"mode":"alongside"}`)},
 	}
 	keyGrantsNothing = map[string]string{
 		"authAdminUsersDelete":  "deleting an account leaves no way in",
@@ -84,7 +85,8 @@ func TestKeyRoutesClassified(t *testing.T) {
 
 // TestRetiringKeyIssuesNothing checks the retiring-secret rule through the
 // wire: a key presenting the secret a rotation superseded gets 403
-// auth_forbidden, reason key_retiring, from every route in keyIssuing.
+// auth_forbidden, reason key_retiring, from every route in keyIssuing, and
+// auth_right_required where it has lost the route's right with the rotation.
 func TestRetiringKeyIssuesNothing(t *testing.T) {
 	t.Parallel()
 	for name, req := range keyIssuing {
@@ -126,6 +128,12 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 				id = tok.ID
 			}
 			w := do(e.route(t, name), withBearer(e.at(t, name, id, req.body(t)), key.Plaintext))
+			if req.right != "" {
+				if got := e.requireRefused(t, w, access.CodeRightRequired); got.Right != req.right {
+					t.Errorf("right %q, want %s", got.Right, req.right)
+				}
+				return
+			}
 			if got := e.requireRefused(t, w, access.CodeForbidden); got.Reason != account.ReasonKeyRetiring {
 				t.Errorf("reason %q, want %s", got.Reason, account.ReasonKeyRetiring)
 			}
