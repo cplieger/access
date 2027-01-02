@@ -306,43 +306,14 @@ func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page urlform.O
 		}
 	}
 	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), sentTo: u.Username, sentAt: sentAt, generation: u.RecoveryGeneration, binding: b, page: page}
-	if t.stakes, err = s.stakesIn(ctx, tx, &t, next, u); err != nil {
-		return nil, nil, err
-	}
 	return &pending{user: *u, ticket: t}, nil, nil
 }
 
-// stakes is how many API keys and open invites end with the old password, unless the
-// person keeps them.
-type stakes struct{ keys, invites int }
-
-// stakesIn is u's at next, a step of t: zero but for a link's NextSetCredential.
-func (s *Service) stakesIn(ctx context.Context, tx Tx, t *ticket, next Next, u *access.User) (stakes, error) {
-	if t.sentTo == "" || next != NextSetCredential {
-		return stakes{}, nil
-	}
-	keys, err := tx.ListAPIKeysByUserID(ctx, u.ID)
-	if err != nil {
-		return stakes{}, err
-	}
-	invites, err := tx.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, s.now())
-	if err != nil {
-		return stakes{}, err
-	}
-	out := stakes{keys: len(keys)}
-	for i := range invites {
-		if invites[i].IssuedByUser == u.ID {
-			out.invites++
-		}
-	}
-	return out, nil
-}
-
 // endByLinkIn ends, inside the last step's write, what whoever knew the old password
-// may have had or made: every known browser, a temporary password, and, unless the
-// person keeps them, their API keys and the invites they gave. The raised generation
+// may have had: every known browser and a temporary password. The raised generation
 // ends every other link, and the old password goes also where a passkey takes its place.
-func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, entry *pending, u *access.User, actor EventActor) error {
+// API keys and invites stay: a new password is no word about them.
+func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
 	u.PasswordHash = access.Hash{}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
@@ -351,18 +322,5 @@ func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, entry *pen
 		return err
 	}
 	j.add(Event{Kind: EventPasswordLinkUsed, At: s.now(), UserID: u.ID, Actor: actor})
-	if entry.ticket.keepKeys {
-		return nil
-	}
-	withdrawn, err := s.withdrawInvites(ctx, tx, u.ID, actor) // first, while the keys' are there
-	if err != nil {
-		return err
-	}
-	keys, err := deleteUserKeys(ctx, tx, u.ID)
-	if err != nil {
-		return err
-	}
-	s.addKeysRevoked(j, u.ID, keys, actor)
-	j.add(withdrawn...)
 	return nil
 }

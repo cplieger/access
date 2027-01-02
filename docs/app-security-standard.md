@@ -170,7 +170,7 @@ API: [`Config.IdleTimeout` and `Config.TrustedIdleTimeout`](configuration.md#a-t
 
 **2.5. While somebody who came through single sign-on uses the app, it MUST ask the provider whether they are still there once its last answer is an hour old, and after no answer again in some minutes.** The app's session does not depend on the provider's ([NIST][nist-reauth]), so without the question somebody who was removed there keeps their session. [ASVS 7.6.1][asvs-7] asks that the two are coordinated.
 
-- A no MUST end the sessions that came through the provider. The app MUST then also pause the API keys and invitations of a person whom the provider manages alone (rule 3.12), until it lets them in again. A provider that answers and names nobody has said no after an hour of it.
+- A no MUST end the sessions that came through the provider. The app MUST then also pause the API keys and invitations of a person whom the provider manages alone (rule 3.12), until it lets them in again. Somebody who is taken off the provider meanwhile has them back with their next sign-in by another way. A provider that answers and names nobody has said no after an hour of it.
 - When the provider has given no answer for a week, the same MUST happen. The app MUST NOT put anybody out because the provider is down for less than that. An owner is never asked about, and the app MUST NOT end an owner's sessions or pause their keys for a no or a silence. It shows an admin after three days that the provider does not answer.
 - Where the provider cannot be asked, or the app names no claim that lets people in (rule 1.12), a new sign-in through the provider MUST be needed at least once a week. The provider may answer that from a sign-in of its own that is still open, so the operator SHOULD keep that one short.
 - Use sets the question off: a request, an API key, a use the app reports (rule 2.10). So no clock runs for people who are away.
@@ -183,7 +183,7 @@ API: [`oidc.Config.LastingKeys`](identity.md#is-somebody-still-there), and `acce
 
 **2.8. A person MUST be able to list their sessions, and the browsers the account knows, and to end or forget any one of them with only a session. Ending all the others at once MUST need a recent sign-in.** Ending one grants nothing. Ending all could lock the real person out, so it needs proof ([ASVS 7.4.3 and 7.5.2][asvs-7], section 13).
 
-- A recovery, a reset and a suspected compromise MUST end every other session by themselves. After any other change or removal of a password or second factor the person MUST be offered to end the others.
+- A recovery, a reset and a suspected compromise MUST end every other session by themselves. A new password ends them too. After any other change or removal of a password or second factor the person MUST be offered to end the others.
 - The person's own page MUST show the browsers they signed in on, each with a button that signs it out and forgets it, one button that does so everywhere, and below them what happened on the account lately (rule 4.7).
 - A sign-in in the log MUST say which known browser it came from, or that it was a new one (`Event.BrowserID`, `Event.NewBrowser`).
 
@@ -193,7 +193,7 @@ API: `authSessions`, `authSessionRevoke`, `authLogout`, `authSessionsRevokeOther
 
 **2.10. The app MUST report each use that no request shows: a page that is open in front of the person, a film that plays, a task or an agent they started that still runs. It MUST NOT sign anybody out for idleness while one of these goes on.** The limit is there to confirm that the person is [still there][nist-reauth], and only the app knows what its people do while they send no request. A page in the background that does nothing does not count, and a request that only polls or streams counts for nothing by itself. A page left open in front stays signed in, so the help of rule 2.4 says what an unlocked device gives away.
 
-A stream MUST end when its session or key is revoked, expires or loses its user, and when its credential stops verifying for any other reason, such as a changed secret or session cookie past its overlap. That holds also when nothing is sent on it ([ASVS 7.4.1][asvs-7]). It MUST throw away waiting data its principal may no longer read. So the app:
+A stream MUST end when its session or key is revoked, expires or loses its user, and when its credential stops verifying for any other reason, such as a changed secret or session cookie past its overlap. That holds also when nothing is sent on it ([ASVS 7.4.1][asvs-7]). It MUST throw away waiting data its principal may no longer read. A change of how somebody signs in ends the streams of their sessions and none of their API keys. So the app:
 
 - mounts [`authSessionPresent`](configuration.md#a-page-in-front-keeps-its-person-signed-in), which the browser client calls for a page in front, and marks a request that only polls with the `Passive` field of its [`gate.Route`](gate.md#the-classes),
 - passes every held request (a long wait, a stream, a WebSocket) through [`Authenticator.Hold`](primitives.md#held-requests) with the route's own admission check, and serves it as the principal `Hold` returns,
@@ -249,7 +249,7 @@ API: `account` refuses it on every HTTP route (`ReasonOtherUser`).
 
 **3.6. A person MUST be able to change what an API key may do, to switch it off and on, and to give it a new secret, each without a new key. The old secret MAY go on working for at most 24 hours. A key that may be in wrong hands MUST be revoked, never rotated.** The overlap lets programs move to the new secret ([OWASP sheet][owasp-secrets]), and on a stolen key it would keep the thief in. The old secret MUST NOT issue or renew a credential under the key (rule 3.4).
 
-Whoever sets or changes their password MUST be asked whether their API keys and open invitations end with it, ticked at first, since somebody who knew the old password could have made one. After a temporary password nobody asks: whoever gave it has decided.
+A new password MUST leave the person's API keys and open invitations as they are, whoever sets it and by whatever way. Replacing an API key means changing every program that uses it, which is a task of its own. The password and the API keys MAY stand on one page, with nothing that ties them together ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
 
 API: `authKeyRights`, `authKeyPause`, `authKeyResume`, `authKeyRotate`, `authKeyRevoke` and [`Rules.KeyRotationOverlap`](configuration.md#rules).
 
@@ -430,7 +430,7 @@ API: [`Locality.TokenRequired`](configuration.md#local-clients) as `Rules.SetupT
 - The check on the product ports MUST always be active. It MUST first refuse an authority that is not well formed, an IPv6 address without brackets included ([RFC 3986, 3.2.2][rfc3986]). On every port an ambiguous one MUST be refused. While the configuration of the names is broken, only IP addresses, `localhost` and `<app>.internal` pass on the product ports (rule 12.1).
 - The listener of `/metrics` admits IP addresses, `localhost` and the names the operator lists for its scraper, so a rebinding page cannot read it.
 
-API: `NewAuthorities` in `cplieger/go/httpserver` builds the list, and `HTTPSGate` and `HTTPGate` check it first. [`accesswire/signin`](signin-settings.md) saves the address. `ResolveClient` is the one resolver for proxies, and `accesswire.ClientAddr` hands its answer to [`Config.ClientAddr`](configuration.md#authenticator-configuration). An app that maps it by itself MUST set `Secure` from the connection's TLS for a client outside the trusted set, and from `ForwardedHTTPS` alone for a proxy inside it that writes a header of a proxy, whatever the proxy's own connection used. `ForwardedHTTPS` is one `X-Forwarded-Proto` with `https` or `wss`, and a missing or conflicting one reads as plain. A machine inside it that writes none calls for itself, and its own connection counts, so the app MUST trust only a proxy that writes one on every request.
+API: `NewAuthorities` in `cplieger/go/httpserver` builds the list, and `HTTPSGate` and `HTTPGate` check it first. [`accesswire/signin`](signin-settings.md) saves the address. `ResolveClient` is the one resolver for proxies, and `Ports.Visitor` of an app that opens its ports with `OpenPorts` has its answer in the form that [`Config.ClientAddr`](configuration.md#authenticator-configuration) asks for. An app that maps it by itself MUST set `Secure` from the connection's TLS for a client outside the trusted set, and from `ForwardedHTTPS` alone for a proxy inside it that writes a header of a proxy, whatever the proxy's own connection used. `ForwardedHTTPS` is one `X-Forwarded-Proto` with `https` or `wss`, and a missing or conflicting one reads as plain. A machine inside it that writes none calls for itself, and its own connection counts, so the app MUST trust only a proxy that writes one on every request.
 
 **5.6. The app SHOULD show admins when a public client reaches it over plain HTTP or with no trusted proxy configured.** Nobody can close a hole they do not see.
 
@@ -692,7 +692,7 @@ Tick a rule only when the app meets every MUST of it, also in who may do somethi
 | 3.3 | One short list of rights, and every route asks for one or says why not. | here |
 | 3.4 | No key raises itself. Everything else is for its person to tick, and only `view` is ticked at first. | here |
 | 3.5 | Nobody makes a key for somebody else, but the server for an owner. | here |
-| 3.6 | A key's rights, pause and secret change without a new key. A new password asks about the keys. | here |
+| 3.6 | A key's rights, pause and secret change without a new key. A new password leaves the keys as they are. | here |
 | 3.7 | A cookie and a key together are refused. | here |
 | 3.8 | The handler checks the object and its fields. | here |
 | 3.9 | Every refused key gets the same answer. | here |

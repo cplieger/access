@@ -185,7 +185,7 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 	alice, _, ticket := setCredentialTicket(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
 	lockMethod(t, f, "alice@home", access.MethodPassword)
 	before := len(f.events.all())
-	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, masked.NewSecret(chosenPassword), false)
+	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, masked.NewSecret(chosenPassword))
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}

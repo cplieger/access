@@ -277,6 +277,18 @@ func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) masked.Sec
 	return masked.Secret{}
 }
 
+// passwordLink is the secret of a link for a new password that alice was sent.
+func (w *opWorld) passwordLink(t *testing.T) masked.Secret {
+	t.Helper()
+	w.alice.ConfirmedAt = time.Now()
+	secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, time.Hour, time.Now())
+	rec.Username, rec.UserID, rec.Generation = w.alice.Username, w.alice.ID, w.alice.RecoveryGeneration
+	if err := errors.Join(w.mem.UpdateUser(t.Context(), w.alice), w.mem.CreateOneTimeToken(t.Context(), rec)); err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
 // recoveryEvents are a recovered enrolment's finish's entries before the
 // factor it binds, by alice in the session in made, ended being the
 // sessions she held before it (sorted).
@@ -545,12 +557,7 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "OpenLink", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			w.alice.ConfirmedAt = time.Now()
-			secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, time.Hour, time.Now())
-			rec.Username, rec.UserID, rec.Generation = w.alice.Username, w.alice.ID, w.alice.RecoveryGeneration
-			if err := errors.Join(w.mem.UpdateUser(t.Context(), w.alice), w.mem.CreateOneTimeToken(t.Context(), rec)); err != nil {
-				t.Fatal(err)
-			}
+			secret := w.passwordLink(t)
 			return opCall{run: func(ctx context.Context) error {
 				_, err := w.svc.OpenLink(ctx, w.client, secret)
 				return err
@@ -560,7 +567,7 @@ func publicOperations() []operation {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, masked.NewSecret("a-password-of-alices-own-9"), false)
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, masked.NewSecret("a-password-of-alices-own-9"))
 					return err
 				},
 				want: func() []account.Event {
@@ -571,12 +578,12 @@ func publicOperations() []operation {
 		{name: "SetCredentialPasskeyBegin", step: true, class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket, false)
+				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket)
 				return err
 			}, want: none}
 		}},
 		{name: "SetCredentialPasskeyFinish", step: true, class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient), false)
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
@@ -1268,7 +1275,7 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p), target: target.ID,
 				run: func(ctx context.Context) error {
-					_, err := w.svc.GiveTemporaryPassword(ctx, p, target.ID, false)
+					_, err := w.svc.GiveTemporaryPassword(ctx, p, target.ID)
 					return err
 				},
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
