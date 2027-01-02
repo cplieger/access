@@ -30,3 +30,18 @@ func (t *tx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) erro
 	return t.writeOne(ctx, "update access_settings set idle = ?, trusted_idle = ?, second_factor = ?",
 		int64(p.Timeouts.Idle), int64(p.Timeouts.TrustedIdle), p.RequireSecondFactor)
 }
+
+func (t *tx) FactorOff(ctx context.Context) (account.FactorOff, error) {
+	f, _, err := sqlitestore.One(ctx, t, func(r *sql.Rows) (f account.FactorOff, err error) {
+		var user sql.NullInt64
+		err = r.Scan(timeOf{&f.Since}, timeOf{&f.First}, timeOf{&f.Last}, &user)
+		f.UserID = user.Int64
+		return f, err
+	}, "select factor_off, outside_first, outside_last, outside_user from access_settings")
+	return f, err
+}
+
+func (t *tx) SetFactorOff(ctx context.Context, f account.FactorOff) error {
+	return t.writeOne(ctx, "update access_settings set factor_off = ?, outside_first = ?, outside_last = ?, outside_user = nullif(?, 0)",
+		ms(f.Since), ms(f.First), ms(f.Last), f.UserID)
+}

@@ -16,15 +16,15 @@ go get github.com/cplieger/access/accessdb@latest
 
 ## Usage
 
-Give the accounts a file of their own, so that each opens when the other cannot, and give the store to access:
+[A whole small app](../docs/first-app.md) is a program to copy. This is the part with the store. `notes` is your app's own `sqlitestore.Part`, and `firstStart` is for your app to say:
 
 ```go
 cfg := sqlitestore.Config{
 	Dir:     "/config/db",
 	Version: version,
 	Files: []sqlitestore.File{
-		{Name: "accounts", Parts: []sqlitestore.Part{accessdb.Part(), signin.Part()}}, // signin: your settings for it
-		{Name: "app", Parts: []sqlitestore.Part{notes.Part()}},
+		{Name: "accounts", Parts: []sqlitestore.Part{accessdb.Part()}},
+		{Name: "app", Parts: []sqlitestore.Part{notes}},
 	},
 }
 set, err := sqlitestore.Open(ctx, cfg)
@@ -43,6 +43,9 @@ authn, err := access.New(account.AuthStore(store), access.Config{})
 ```
 
 Your app decides what a first start is: a missing file can also mean that a disk is not mounted. The store also goes into `account.Config.Store`.
+
+- **Two files or one?** In a file of their own the accounts open when your app's file cannot, and the other way round. But rows that belong to a person need the file of the accounts, as the next section says. With two files such a part is refused at the start, and the error names the table.
+- **Make the folder with mode 0700,** or let sqlitestore make it. It warns with `sqlitestore.folder.reach_wide` where others on the machine can read it.
 
 ## Your own rows beside the accounts
 
