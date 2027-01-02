@@ -3,15 +3,15 @@ module github.com/cplieger/access/accesswire
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.108
+	github.com/cplieger/access v1.0.0-dev.111
 	github.com/cplieger/access/accessdb v1.0.0-dev.4
-	github.com/cplieger/go/core v1.0.0-dev.26
-	github.com/cplieger/go/health/v2 v2.1.0-dev.31
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.102
-	github.com/cplieger/go/httpwire v1.0.0-dev.148
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.71
-	github.com/cplieger/go/storewire v1.0.0-dev.40
-	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.115
+	github.com/cplieger/go/core v1.0.0-dev.28
+	github.com/cplieger/go/health/v2 v2.1.0-dev.32
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.105
+	github.com/cplieger/go/httpwire v1.0.0-dev.149
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.76
+	github.com/cplieger/go/storewire v1.0.0-dev.41
+	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.116
 )
 
 require (
