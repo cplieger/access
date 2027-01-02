@@ -2050,13 +2050,13 @@
       "policy": "single_owner",
       "route": "authAdminSSOApply",
       "presented": "every_right_key",
-      "code": "person_required"
+      "code": ""
     },
     {
       "policy": "single_owner",
       "route": "authAdminSSOApply",
       "presented": "other_right_key",
-      "code": "person_required"
+      "code": "auth_right_required"
     },
     {
       "policy": "single_owner",
@@ -4720,13 +4720,13 @@
       "policy": "multi_user",
       "route": "authAdminSSOApply",
       "presented": "every_right_key",
-      "code": "person_required"
+      "code": ""
     },
     {
       "policy": "multi_user",
       "route": "authAdminSSOApply",
       "presented": "other_right_key",
-      "code": "person_required"
+      "code": "auth_right_required"
     },
     {
       "policy": "multi_user",

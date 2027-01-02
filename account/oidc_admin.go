@@ -228,7 +228,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 		if rightsErr != nil {
 			return nil, rightsErr, nil
 		}
-		v.syncTo = s.orderRights(rights)
+		v.syncTo = s.orderPeoplesRights(rights)
 	}
 	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {

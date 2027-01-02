@@ -1415,6 +1415,10 @@
     {
       "name": "warning",
       "optional": true
+    },
+    {
+      "name": "keys_only",
+      "optional": true
     }
   ],
   "SSORequest": [
