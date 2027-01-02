@@ -74,9 +74,10 @@ func TestKeyMay(t *testing.T) {
 	f.addKey(t, "key sign-in", rightRead, access.RightSignIn)
 	f.addKey(t, "key backups", rightRead, access.RightBackups)
 	f.addKeyOf(t, f.bob, "user key sign-in", rightRead, access.RightSignIn, access.RightBackups)
+	f.addRotatedKey(t, "key replaced", rightRead, access.RightSignIn, access.RightBackups)
 	may := map[string][]string{
 		"key sign-in": {"sign_in_methods", "trusted_proxies", "secret_retarget"}, "key backups": {"keep_fewer_backups"},
-		"key all": nil, "user key sign-in": nil, "admin": nil,
+		"key all": nil, "user key sign-in": nil, "admin": nil, "key replaced previous": nil,
 	}
 	for cred, want := range may {
 		c, path := bearer(cred), "/feed"
@@ -113,6 +114,7 @@ func TestTheirRows(t *testing.T) {
 	f.addKey(t, "key sign-in", access.RightSignIn)
 	f.addKey(t, "key backups", access.RightBackups)
 	f.addKey(t, "key reads and signs in", rightRead, access.RightSignIn)
+	f.addRotatedKey(t, "key replaced", rightRead, access.RightSignIn, access.RightBackups)
 	carol := &access.User{Username: "carol", Rights: []string{rightRead, access.RightUsers}, Enabled: true}
 	if err := f.store.CreateUser(t.Context(), carol); err != nil {
 		t.Fatal(err)
@@ -148,7 +150,7 @@ func TestTheirRows(t *testing.T) {
 	missing := access.CodeRightRequired
 	for cred, want := range map[string]errcode.Code{
 		"admin": "", "admin stale": ra, "user": missing, "manager": missing,
-		"key all": access.CodePersonRequired, "key reads and signs in": "", "key sign-in": missing,
+		"key all": access.CodePersonRequired, "key reads and signs in": "", "key sign-in": missing, "key replaced previous": access.CodePersonRequired,
 	} {
 		rec := f.postPerson(t, api, "/password/move", cred)
 		var got struct {
@@ -162,7 +164,7 @@ func TestTheirRows(t *testing.T) {
 	f.api = api
 	for cred, want := range map[string][2]errcode.Code{
 		"admin": {}, "admin stale": {ra, ra}, "admin stepped": {ra, ra}, "user": {missing, missing}, "manager": {missing, ""},
-		"key sign-in": {"", missing}, "key backups": {missing, ""}, "key all": {missing, missing}, "manager's key": {missing, ""},
+		"key sign-in": {"", missing}, "key backups": {missing, ""}, "key all": {missing, missing}, "manager's key": {missing, ""}, "key replaced previous": {missing, missing},
 	} {
 		c := cookie(cred)
 		if strings.Contains(cred, "key") {
@@ -294,7 +296,7 @@ func (f *fixture) postPerson(t *testing.T, api *httpwire.API, path, cred string)
 	t.Helper()
 	r := httptest.NewRequestWithContext(gated(t, api), http.MethodPost, "https://example.com/api"+path, http.NoBody)
 	cookieOrKey(cred).apply(f, r)
-	if _, isKey := f.keys[cred]; !isKey {
+	if !strings.HasPrefix(cred, "key ") {
 		r.Header.Set("Account-Expect", strconv.Quote(f.hintOf(t, "/me", cookie(cred))))
 	}
 	rec := httptest.NewRecorder()
