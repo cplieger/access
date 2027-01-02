@@ -50,8 +50,8 @@ const (
 	// cookie it had before its last change came back after the new one was in
 	// use, so two hold copies of it. Say so on the sign-in page.
 	ReasonOldCookie = failreason.OldCookie
-	// ReasonKeyManages is auth_https_required: the API key may manage people or API keys,
-	// so it works over HTTPS alone, where another key works over plain HTTP at home
+	// ReasonKeyManages is auth_https_required: the API key may manage people, API keys or
+	// backups, or set up the sign-in, so it works over HTTPS alone, where another key works over plain HTTP at home
 	// (access.Config.PlainKeys). It was sent in clear: say that a new one is due.
 	ReasonKeyManages = failreason.KeyManages
 	// ReasonSecretInClear is auth_https_required on a row of the app's own, by the guard of

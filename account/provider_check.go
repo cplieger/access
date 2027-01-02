@@ -420,7 +420,7 @@ func (s *Service) syncHeardIn(ctx context.Context, tx Tx, j *journal, r opRules,
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
-	synced, err := s.syncRightsTo(ctx, tx, u, s.orderRights(r.Provisioning.mapped(claims)), "")
+	synced, err := s.syncRightsTo(ctx, tx, u, s.orderPeoplesRights(r.Provisioning.mapped(claims)), "")
 	j.add(synced...)
 	return err
 }

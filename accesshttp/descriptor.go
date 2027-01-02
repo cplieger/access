@@ -397,7 +397,7 @@ var specs = []routeSpec{
 	{name: "authAdminUserFactors", people: true, method: http.MethodGet, path: "/users/{id}/factors", doc: "Answers an account's authenticator app, recovery code and passkeys, for an admin who helps somebody after a loss.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, pathID: pathInt, response: typeOf[FactorsView](), op: "Factors", serve: serveAdminUserFactors},
 	{name: "authAdminFactorsRemove", people: true, method: http.MethodPost, path: "/users/{id}/factors/remove", doc: "Takes from an account what its person has lost, such as their phone, and opens the way back: by a link to their address, or by a temporary password to hand over.", success: http.StatusOK, class: ClassRecentAuth, fullSignIn: true, pathID: pathInt, request: typeOf[LostRequest](), response: typeOf[WayBackResponse](), op: "RemoveFactors", serve: serveAdminFactorsRemove, resend: ResendReplacesSecret},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
-	{name: "authAdminSSOApply", method: http.MethodPost, path: "/sso/apply", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply, resend: ResendConverging},
+	{name: "authAdminSSOApply", method: http.MethodPost, path: "/sso/apply", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightSignIn, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply, resend: ResendConverging},
 	{name: "authAdminUsersDelete", people: true, method: http.MethodPost, path: "/users/delete", doc: "Deletes the listed accounts and API keys, all of them or none.", success: http.StatusOK, class: ClassRecentOrKeyRight, right: access.RightUsers, request: typeOf[DeleteRequest](), response: typeOf[DeletedResponse](), op: "DeleteUsers", serve: serveAdminUsersDelete, resend: ResendConverging},
 	{name: "authAdminOIDCUnlink", people: true, method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink, resend: ResendConverging},
 	{name: "authAdminInvite", people: true, method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once, or sends it to the address by mail.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite, resend: ResendCreatesRevocable},
@@ -708,11 +708,11 @@ var opAnswers = map[string]answers{
 	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadQuery, ""),
-	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
-		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
+		with(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ""),
 	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeUnknownRight, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeRateLimited, access.CodeMailBusy, access.CodeMailOff).
 		with(access.CodeSessionExpired, ReasonSessionGone).

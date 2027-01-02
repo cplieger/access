@@ -273,7 +273,7 @@ func ErrorFor(err error) (Error, bool) {
 	case CodeHTTPSRequired:
 		if errors.Is(err, ErrKeyNeedsHTTPS) {
 			e := NewError(code, failreason.KeyManages, err)
-			e.Detail = "An API key that may manage people or API keys works over HTTPS alone. This one was sent in clear: make a new one, and delete it."
+			e.Detail = "An API key that may manage people, API keys or backups, or set up the sign-in, works over HTTPS alone. This one was sent in clear: make a new one, and delete it."
 			return e, true
 		}
 		if errors.Is(err, ErrSecretNeedsHTTPS) {

@@ -89,12 +89,12 @@ func TestAKeyInClearAtHome(t *testing.T) {
 	}
 }
 
-// TestAKeyThatManagesNeedsHTTPS: a key that may manage people or API keys gets an error
+// TestAKeyThatManagesNeedsHTTPS: a key that opens the app gets an error
 // that says why, also one that was given such a right while its request is open.
 func TestAKeyThatManagesNeedsHTTPS(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	for _, right := range []string{RightUsers, RightAPIKeys} {
+	for _, right := range []string{RightUsers, RightAPIKeys, RightSignIn, RightBackups} {
 		_, err := h.Authenticate(h.ask(t, bearing(h.key(t, "read", right))))
 		e, ok := ErrorFor(err)
 		if !errors.Is(err, ErrKeyNeedsHTTPS) || !errors.Is(err, ErrHTTPSRequired) || !ok || e.Code != CodeHTTPSRequired || e.Reason != "key_manages" || e.Status != http.StatusForbidden || e.Detail == NewError(CodeHTTPSRequired, "", nil).Detail {
