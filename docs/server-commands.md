@@ -32,7 +32,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
 | `new-key` | The app's key file is lost for good, or only one from before a change of the key is left. What was sealed with the lost one opens no more. The page of the app has a button for it too, for whoever still gets in. |
 | `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. With `--proxy <address>` the app trusts the proxy in front of it too. |
-| `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. It forgets all of them. The app then answers by its number, at its HTTPS port. |
+| `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. It forgets all of them. People then open the app by its IP address and its HTTPS port. |
 
 `temporary-password` and `relink-oidc` take one flag: `--reset-second-factor` deletes the person's authenticator app, recovery code and passkeys too.
 
