@@ -22,7 +22,8 @@ func managedIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
 
 // providerAloneIn reports whether the identity provider is the only way in that u
 // has under r: a managed account, or one whose own password and passkeys the mode
-// or OwnerPasswordsOnly keeps asleep.
+// or OwnerPasswordsOnly keeps asleep, that Rules.MethodUsable refuses, or whose passkeys
+// belong to another address.
 func providerAloneIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bool, error) {
 	if u.OIDC.IsZero() || isOwner(u) {
 		return false, nil
@@ -31,11 +32,11 @@ func providerAloneIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bo
 	switch {
 	case err != nil || mode.dormantFor(u):
 		return err == nil, err
-	case !u.PasswordHash.IsZero() && !r.passwordRests(u):
+	case !u.PasswordHash.IsZero() && !r.passwordRests(u) && methodUsable(ctx, tx, r.Rules, u, access.MethodPassword):
 		return false, nil
 	}
-	passkeys, err := tx.PasskeysByUserID(ctx, u.ID)
-	return err == nil && len(passkeys) == 0, err
+	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
+	return err == nil && n == 0, err
 }
 
 // requireOwnMethods is the check, inside tx, of every operation by which a

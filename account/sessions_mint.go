@@ -477,6 +477,9 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	if err != nil {
 		return err
 	}
+	if err := backIn(ctx, tx, u); err != nil {
+		return err
+	}
 	j.created(&d.session)
 	if replaced.ID != "" {
 		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: replaced.UserID, SessionIDs: []string{replaced.ID}}, LogDetailSignedInAgain)

@@ -43,13 +43,9 @@ type Pending struct {
 }
 
 // ByLink is what a pending sign-in that a link opened has to tell: its page knows no
-// name yet, and its person says whether their API keys and invites end with the old
-// password.
+// name yet.
 type ByLink struct {
 	Username string
-	// APIKeys and Invites are how many there are, at NextSetCredential alone: once
-	// the second factor is passed.
-	APIKeys, Invites int
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
@@ -99,10 +95,6 @@ type ticket struct {
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
 	failed    bool // a second step on it was refused and journalled
-	// keepKeys is the person's word, at a link's end, that their API keys and the
-	// invites they gave stay (stakes).
-	keepKeys bool
-	stakes   stakes
 	// proved marks a recovery's NextSetCredential reached through
 	// the second factor the user kept, so the chosen password needs no
 	// enrolment under Rules.RequireSecondFactor.
@@ -352,7 +344,7 @@ func (v *pending) ticketPurpose() pendingPurpose {
 func (v *pending) answer(id string) *Pending {
 	p := &Pending{Ticket: masked.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
 	if v.ticket.sentTo != "" {
-		p.ByLink = &ByLink{Username: v.user.Username, APIKeys: v.ticket.stakes.keys, Invites: v.ticket.stakes.invites}
+		p.ByLink = &ByLink{Username: v.user.Username}
 	}
 	return p
 }

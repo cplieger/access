@@ -27,11 +27,9 @@ import type {
   RegisterPasskeyBeginRequest,
   RegisterPasswordRequest,
   SecondFactorProof,
-  SetPasskeyBeginRequest,
   SetPasswordRequest,
   SetupPasswordRequest,
   StepUpCodeRequest,
-  TemporaryPasswordRequest,
   TicketRequest,
   TokenRequest,
   TOTPFinishRequest,
@@ -103,12 +101,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authLoginLink: { method: "loginLink", call: (c, b: TokenRequest) => c.loginLink(b) },
   authLoginSetPassword: {
     method: "loginSetPassword",
-    call: (c, b: SetPasswordRequest) =>
-      c.loginSetPassword(b.ticket, b.password, { keepKeys: b.keep_keys === true }),
+    call: (c, b: SetPasswordRequest) => c.loginSetPassword(b.ticket, b.password),
   },
   authLoginSetPasskeyBegin: {
     method: "loginSetPasskeyBegin",
-    call: (c, b: SetPasskeyBeginRequest) => c.loginSetPasskeyBegin(b),
+    call: (c, b: TicketRequest) => c.loginSetPasskeyBegin(b),
     answer: CREATION,
   },
   authLoginSetPasskeyFinish: {
@@ -302,7 +299,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
   },
   authAdminTemporaryPassword: {
     method: "adminTemporaryPassword",
-    call: (c, b: TemporaryPasswordRequest | undefined) => c.adminTemporaryPassword(7, b),
+    call: (c) => c.adminTemporaryPassword(7),
   },
   authAdminUserFactors: { method: "adminUserFactors", call: (c) => c.adminUserFactors(7) },
   authAdminFactorsRemove: {

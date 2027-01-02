@@ -633,36 +633,6 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			}
 		})
 	}
-	t.Run("set_password", func(t *testing.T) {
-		t.Parallel()
-		p := newPW(t, pwOptions{options: keyOptions(options{rules: func() account.Rules {
-			r := keyRules()
-			return r
-		}}, nil)})
-		admin := passwordUser(t, p.mem, p.hasher, "root@home", goodPassword)
-		admin.Rights = adminRights
-		if err := p.mem.UpdateUser(t.Context(), admin); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		fam := newFamily(t, p.fixture, admin, 0)
-		tok := tokens{
-			childInvite:   seedToken(t, p.mem, access.PurposeInvite, fam.c.key.ID, 24*time.Hour),
-			grandInvite:   seedToken(t, p.mem, access.PurposeInvite, fam.g.key.ID, 24*time.Hour),
-			sessionInvite: seedToken(t, p.mem, access.PurposeInvite, 0, 24*time.Hour),
-		}
-		pr, _ := p.signedInVia(t, admin, access.MethodPassword)
-		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); err != nil {
-			t.Fatalf("SetPassword = %v", err)
-		}
-		if n := len(keysOf(t, p.mem, admin.ID)); n != 0 {
-			t.Errorf("keys = %d, want none", n)
-		}
-		for name, invite := range map[string]access.OneTimeToken{"child's": tok.childInvite, "grandchild's": tok.grandInvite, "session-issued": tok.sessionInvite} {
-			if tokenStored(t, p.mem, invite) {
-				t.Errorf("the %s invite outlived the keys", name)
-			}
-		}
-	})
 }
 
 // userTear is a Store whose Update transactions list no user gone, and
