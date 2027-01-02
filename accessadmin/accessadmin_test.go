@@ -483,7 +483,7 @@ func TestANewKey(t *testing.T) {
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
 		t.Errorf("new-key with a key there = %d, %q", code, say)
 	}
-	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_gone)") || !strings.Contains(say, "Do not stop or restart the app") || !strings.Contains(say, "/config/keys/app.key") {
+	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_file_gone)") || !strings.Contains(say, "Do not stop or restart the app") || !strings.Contains(say, "/config/keys/app.key") {
 		t.Errorf("new-key while only the app has the key = %d, %q; want the file put back first", code, say)
 	}
 	if code, _, say := newHost(t).run(t, "new-key"); code != 1 || !strings.Contains(say, "(no_key_file)") {
