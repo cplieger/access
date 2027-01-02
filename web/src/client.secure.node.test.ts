@@ -72,7 +72,7 @@ describe("a credential call off a secure origin", () => {
       status: 0,
       sent: false,
       code: "auth_https_required",
-      error: "This needs HTTPS.",
+      error: "This request needs HTTPS. Use the app's https:// address.",
     });
     expect(await client.me()).toMatchObject({ ok: false, code: "auth_https_required" });
     expect(urls).toEqual([]);
@@ -101,7 +101,7 @@ describe("a credential call off a secure origin", () => {
         status: 0,
         sent: false,
         code: "auth_https_required",
-        error: "This needs HTTPS.",
+        error: "This request needs HTTPS. Use the app's https:// address.",
       });
       expect(urls).toEqual([]);
       expect(sent).toEqual([]);

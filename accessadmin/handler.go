@@ -44,7 +44,8 @@ type Config struct {
 	// does, so data it cannot read is an error and no key. It makes a file where none is,
 	// and takes one from before a change of the key where that is there. It never replaces one:
 	// where the right file is there, or one of another installation, or another call was faster,
-	// it answers [ErrKeyThere]. The app goes by the key from its next start. Nil is an app that keeps nothing sealed.
+	// it answers [ErrKeyThere], and [ErrKeyGone] while the running app has its key and no file
+	// does. accessdb.NewKey does all of it. The app goes by the key from its next start. Nil is an app that keeps nothing sealed.
 	NewKey func(ctx context.Context) (sealed int, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
@@ -159,6 +160,17 @@ var (
 // nor replaces.
 var ErrKeyThere = errors.New("accessadmin: the key file is there")
 
+// ErrKeyGone is what Config.NewKey answers while the running app has its key and the file in
+// its place has not: it is missing, damaged or another one. A stop would lose the key. A
+// [KeyGoneError] says where the file belongs.
+var ErrKeyGone = errors.New("accessadmin: the app alone has its key")
+
+// KeyGoneError is [ErrKeyGone] with the path of the key file.
+type KeyGoneError struct{ File string }
+
+func (e *KeyGoneError) Error() string { return ErrKeyGone.Error() + ", and no file at " + e.File }
+func (*KeyGoneError) Unwrap() error   { return ErrKeyGone }
+
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	switch req.Verb { // the accounts may wait for these two
 	case newKey:
@@ -217,7 +229,7 @@ func (h *handler) move(ctx context.Context, to, proxy string) (done, error) {
 	}
 	say := "The app's address is " + to + " now. Open it there."
 	if to == noAddress {
-		to, say = "", "The app has no address now, so no passkey works and no link goes out by mail. Open it by its number in your network."
+		to, say = "", "The app has no address now, so no passkey works and no link goes out by mail. Open the app by its IP address in your network."
 	}
 	takes, err := h.cfg.SetAddress(ctx, to)
 	var took string
@@ -256,7 +268,7 @@ func (h *handler) forget(ctx context.Context) (done, error) {
 	if h.cfg.ResetReach == nil {
 		return done{}, errNoReach
 	}
-	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. It answers by its number, at its HTTPS port: open it there from a device that reaches this port."}, h.cfg.ResetReach(ctx)
+	return done{say: "The app trusts no proxy any more, and it has no certificate of another program and no names for monitoring. Open the app by its IP address and its HTTPS port, from a device that reaches this port."}, h.cfg.ResetReach(ctx)
 }
 
 // key settles the key and says what people have to do after it.
@@ -265,7 +277,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		return done{}, errNoKey
 	}
 	sealed, err := h.cfg.NewKey(ctx)
-	say := "The app goes by the key file that is there now. Start it again before you do anything else."
+	say := "The app uses the key file that is there now. Start the app again before you do anything else."
 	if sealed > 0 {
 		say += fmt.Sprintf(" Stored values that may no longer open: %d at most. After the start, enter again the passwords and tokens that the app asks for.", sealed)
 	}

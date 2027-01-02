@@ -279,9 +279,9 @@ func TestAdmitCodes(t *testing.T) {
 			status                int
 			logged                bool
 		}{
-			{err: &access.Error{Code: "app_undeclared", Status: http.StatusForbidden}, name: "undeclared", code: access.CodeInternalError, status: 500, detail: "Something went wrong on the server.", logged: true},
-			{err: errors.New("boom"), name: "plain_error", code: access.CodeInternalError, status: 500, detail: "Something went wrong on the server.", logged: true},
-			{err: &access.Error{Code: "app_maintenance", Status: http.StatusOK}, name: "success_status", code: access.CodeInternalError, status: 500, detail: "Something went wrong on the server.", logged: true},
+			{err: &access.Error{Code: "app_undeclared", Status: http.StatusForbidden}, name: "undeclared", code: access.CodeInternalError, status: 500, detail: "The server could not finish this request. Look into the server's log.", logged: true},
+			{err: errors.New("boom"), name: "plain_error", code: access.CodeInternalError, status: 500, detail: "The server could not finish this request. Look into the server's log.", logged: true},
+			{err: &access.Error{Code: "app_maintenance", Status: http.StatusOK}, name: "success_status", code: access.CodeInternalError, status: 500, detail: "The server could not finish this request. Look into the server's log.", logged: true},
 			{err: maintenance, name: "app_code", code: "app_maintenance", status: 503, detail: "Down for maintenance.", reason: "nightly", retry: "30"},
 			{err: fmt.Errorf("wrapped: %w", &access.Error{Code: access.CodeRegistrationClosed, Status: http.StatusOK, Detail: "ignored"}), name: "access_code_wrapped", code: access.CodeRegistrationClosed, status: 403, detail: "Sign-ups are closed."},
 		} {

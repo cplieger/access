@@ -424,10 +424,10 @@ func TestAProxy(t *testing.T) {
 		{[]string{"set-address", name, "--proxy", "0.0.0.0/0"}, 1, []string{"0.0.0.0/0"}, []string{"(proxy_invalid)"}},
 		{[]string{"set-address", name, "--proxy", "172.20.0.1"}, 1, []string{"172.20.0.1"}, []string{"at the moment", "(addresses_unread)"}},
 		{[]string{"set-address", name, "--proxy", "192.0.2.64"}, 1, []string{"192.0.2.64"}, []string{"as many proxies", "(too_many_proxies)"}},
-		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"it is saved", "start the app again. This is a whole network", "(not_in_force)"}},
+		{[]string{"set-address", name, "--proxy", "192.0.2.0/24"}, 1, []string{"192.0.2.0/24"}, []string{"the new setting is saved", "start the app again. This is a whole network", "(not_in_force)"}},
 		{[]string{"set-address", name, "--proxy", "192.0.2.65"}, 1, []string{"192.0.2.65"}, []string{"next start", "(internal_error)"}},
-		{[]string{"set-address", late, "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", late}, []string{"it is saved", "do not work any more: 2.", "trusts the proxy 172.20.0.5 now.", "(not_in_force)"}},
-		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"is none. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
+		{[]string{"set-address", late, "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", late}, []string{"the new setting is saved", "do not work any more: 2.", "trusts the proxy 172.20.0.5 now.", "(not_in_force)"}},
+		{[]string{"set-address", "notes", "--proxy", "172.20.0.5"}, 1, []string{"172.20.0.5", "notes"}, []string{"does not work here. The app trusts the proxy 172.20.0.5 now.", "(address_invalid)"}},
 		{[]string{"reset-reach"}, 0, []string{"reset"}, []string{"trusts no proxy any more"}},
 	} {
 		did = nil
@@ -459,16 +459,20 @@ func TestAProxy(t *testing.T) {
 }
 
 // TestANewKey says how much no longer opens and how people get in, works while the
-// accounts are not open, and makes nothing while the old key is there.
+// accounts are not open, and makes nothing while the old key is there, in its file or in the
+// running app alone.
 func TestANewKey(t *testing.T) {
 	t.Parallel()
 	made := 0
 	h := newHost(t, func(h *host) {
 		h.newKey = func(context.Context) (int, error) {
-			if made++; made > 1 {
+			switch made++; made {
+			case 1:
+				return 7, nil
+			case 2:
 				return 0, accessadmin.ErrKeyThere
 			}
-			return 7, nil
+			return 0, &accessadmin.KeyGoneError{File: "/config/keys/app.key"}
 		}
 	})
 	h.open = false
@@ -478,6 +482,9 @@ func TestANewKey(t *testing.T) {
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
 		t.Errorf("new-key with a key there = %d, %q", code, say)
+	}
+	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_file_gone)") || !strings.Contains(say, "Do not stop or restart the app") || !strings.Contains(say, "/config/keys/app.key") {
+		t.Errorf("new-key while only the app has the key = %d, %q; want the file put back first", code, say)
 	}
 	if code, _, say := newHost(t).run(t, "new-key"); code != 1 || !strings.Contains(say, "(no_key_file)") {
 		t.Errorf("new-key of an app with none = %d, %q", code, say)
