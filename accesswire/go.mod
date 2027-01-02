@@ -3,7 +3,7 @@ module github.com/cplieger/access/accesswire
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.107
+	github.com/cplieger/access v1.0.0-dev.110
 	github.com/cplieger/access/accessdb v1.0.0-dev.4
 	github.com/cplieger/go/core v1.0.0-dev.23
 	github.com/cplieger/go/health/v2 v2.1.0-dev.27
