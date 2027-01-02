@@ -210,14 +210,14 @@ func txScenarios() []txScenario {
 			}
 			return acceptCall(w, inv), acceptedCheck(w, inv)
 		}},
-		{name: "set_password_revoking_keys", counted: "alice@home", prep: setPasswordRevoking(goodPassword)},
-		{name: "first_password_revoking_keys", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		{name: "set_password", counted: "alice@home", prep: setPasswordCheck(goodPassword)},
+		{name: "first_password", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			u := storedUser(t, w.mem, w.alice.ID)
 			u.PasswordHash = access.Hash{}
 			if err := w.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			return setPasswordRevoking("")(t, w)
+			return setPasswordCheck("")(t, w)
 		}},
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
@@ -339,17 +339,17 @@ func txScenarios() []txScenario {
 	}
 }
 
-// setPasswordRevoking is SetPassword from a recent session of alice, who
+// setPasswordCheck is SetPassword from a recent session of alice, who
 // holds another session and a key, proving current.
-func setPasswordRevoking(current string) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+func setPasswordCheck(current string) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 	return func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 		p := w.recent(t, w.alice)
 		putSession(t, w.mem, liveSession(t, w.alice))
 		w.storedKey(t, w.alice, "read")
 		return func(ctx context.Context) error { _, err := w.setPassword(ctx, p, current, newPassword); return err },
 			func(t *testing.T) {
-				if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 0 || len(sessionsOf(t, w.mem, w.alice.ID)) != 1 {
-					t.Error("want the new password, no key and only the rotated session")
+				if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 1 {
+					t.Error("want the new password, the key and only the rotated session")
 				}
 			}
 	}

@@ -4,6 +4,19 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A new password leaves the API keys alone
+
+API keys and open invitations stay now whenever a password is replaced: by the person, by a link in a mail, by a temporary password and after a lost phone. Before, they ended unless somebody chose to keep them.
+
+1. **Take the tick for the API keys out** of every form for a password, "End my API keys and open invitations too".
+2. **Send no `keep_keys`.** `authPasswordSet`, `authLoginSetPassword`, `authLoginSetPasskeyBegin` and `authAdminFactorsRemove` refuse a body that has it, with `invalid_body`. `authAdminTemporaryPassword` takes no body.
+3. **`by_link` has the username alone.** `api_keys` and `invites` are gone from it.
+4. **In the web client** call `adminTemporaryPassword(id)` and `loginSetPassword(ticket, password)`. Write `TicketRequest` for `SetPasskeyBeginRequest`. `TemporaryPasswordRequest` is gone.
+5. **In Go** `KeepKeys` is gone from `account.PasswordChange`, `account.TemporaryPasswordOptions` and `account.Lost`. `SetCredentialPassword`, `SetCredentialPasskeyBegin` and `GiveTemporaryPassword` lose their last argument. `ByLink.APIKeys`, `ByLink.Invites` and `IssuedTemporaryPassword.KeysEnded` are gone.
+6. **On the server** `temporary-password` and `relink-oidc` have no `--keep-keys`. Take it out of your scripts, or the command stops with a message about it.
+
+Whoever wants API keys to end takes them away in the list of API keys ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
+
 ## An API key may do whatever its person ticks
 
 Until now some changes were a person's alone. An API key makes them too now, once its person has ticked it, so a program can set the whole app up. The [security standard](app-security-standard.md) says so in rules 4.2, 4.6 and 8.4.

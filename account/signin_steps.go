@@ -156,7 +156,7 @@ func (s *Service) spendTicketIn(ctx context.Context, tx Tx, j *journal, entry *p
 		return nil
 	}
 	if entry.ticket.sentTo != "" {
-		if err := s.endByLinkIn(ctx, tx, j, entry, u, actor); err != nil {
+		if err := s.endByLinkIn(ctx, tx, j, u, actor); err != nil {
 			return err
 		}
 	}

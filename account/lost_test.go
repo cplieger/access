@@ -30,7 +30,7 @@ func (w *linkWorld) alices(t *testing.T) []access.PasskeyCredential {
 // TestALostPhone: one write takes the authenticator app away and opens the way back, by
 // a link to the confirmed address or by a temporary password where no mail can go there.
 // Whoever has the phone has nothing: every sign-in, every known browser and the password
-// end with it.
+// end with it. Their API key and the invite they gave stay.
 func TestALostPhone(t *testing.T) {
 	t.Parallel()
 	linked := func(u *access.User) { u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"} }
@@ -57,7 +57,7 @@ func TestALostPhone(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RemoveFactors = %v", err)
 			}
-			w.requireLeft(t, "without the phone", 0, 0, 0, 0)
+			w.requireLeft(t, "without the phone", 0, 0, 1, 1)
 			if _, found := totpRecord(t, w.mem, w.alice.ID); found {
 				t.Error("the authenticator app is still there")
 			}
@@ -100,7 +100,7 @@ func TestALostPhone(t *testing.T) {
 				t.Error("alice got no note about what the admin did")
 			}
 			ticket := w.open(t, link, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
+			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword))
 			if err != nil || out.CredentialSet == nil {
 				t.Fatalf("the new password = %+v, %v", out, err)
 			}
@@ -174,7 +174,7 @@ func TestALostPasskey(t *testing.T) {
 	keys := w.alices(t)
 
 	var pe *account.PolicyError
-	if _, err := w.svc.GiveTemporaryPassword(t.Context(), w.giver(t), w.alice.ID, false); !errors.As(err, &pe) || pe.Reason != account.ReasonLinkOnly {
+	if _, err := w.svc.GiveTemporaryPassword(t.Context(), w.giver(t), w.alice.ID); !errors.As(err, &pe) || pe.Reason != account.ReasonLinkOnly {
 		t.Errorf("a temporary password for her = %v, want link_only", err)
 	}
 	if _, err := w.lose(t, account.Lost{Passkeys: []int64{keys[0].ID, 4711}}); !errors.Is(err, account.ErrNotFound) {

@@ -115,80 +115,41 @@ func sameIDs(got []string, want ...string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)))
 }
 
-func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
+// TestSetPasswordLeavesTheKeys: a new password ends no API key and no invite, whether it
+// takes the place of an old one or is the first.
+func TestSetPasswordLeavesTheKeys(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T) (*pwFixture, *faultStore, *access.User, access.Principal) {
-		fs := newFaultStore()
-		p := newPW(t, pwOptions{
-			store: fs,
+	for name, current := range map[string]string{"changed": goodPassword, "first": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{})
+			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+			if current == "" {
+				u.PasswordHash = access.Hash{}
+				if err := p.mem.UpdateUser(t.Context(), u); err != nil {
+					t.Fatalf("UpdateUser: %v", err)
+				}
+			}
+			p.keyPrincipal(t, u, "read")
+			p.keyPrincipal(t, u, "write")
+			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+			_, rec := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
+			rec.Username, rec.Rights, rec.IssuedByUser = "new@home", userRights, u.ID
+			if err := p.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
+				t.Fatalf("CreateOneTimeToken: %v", err)
+			}
+			if _, err := p.svc.SetPassword(t.Context(), localClient, pr, toPassword(current, newPassword)); err != nil {
+				t.Fatalf("SetPassword = %v", err)
+			}
+			invites, err := p.mem.LiveOneTimeTokens(t.Context(), []access.TokenPurpose{access.PurposeInvite}, time.Now())
+			if keys := keysOf(t, p.mem, u.ID); err != nil || len(keys) != 2 || len(invites) != 1 {
+				t.Errorf("keys = %d, invites = %d (%v); want both keys and the invite", len(keys), len(invites), err)
+			}
+			if !p.verifies(t, u, newPassword) {
+				t.Error("the new password does not work")
+			}
 		})
-		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-		p.keyPrincipal(t, u, "read")
-		p.keyPrincipal(t, u, "write")
-		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		return p, fs, u, pr
 	}
-	t.Run("one_commit", func(t *testing.T) {
-		t.Parallel()
-		p, fs, u, pr := setup(t)
-		fs.resetRecord()
-		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); err != nil {
-			t.Fatalf("SetPassword = %v", err)
-		}
-		if keys := keysOf(t, p.mem, u.ID); len(keys) != 0 {
-			t.Errorf("keys after SetPassword = %d, want none", len(keys))
-		}
-		hashUpdate, keysUpdate := 0, 0
-		for _, c := range fs.recorded() {
-			switch c.name {
-			case "UpdateUser":
-				hashUpdate = c.update
-			case "DeleteUserAPIKeys":
-				keysUpdate = c.update
-			}
-		}
-		if hashUpdate == 0 || hashUpdate != keysUpdate {
-			t.Errorf("the hash write ran in Update %d and the key delete in Update %d, want one Update", hashUpdate, keysUpdate)
-		}
-		if n := len(eventsOf(p.events, account.EventKeyRevoked)); n != 2 {
-			t.Errorf("EventKeyRevoked = %d, want 2", n)
-		}
-	})
-	t.Run("kept", func(t *testing.T) {
-		t.Parallel()
-		p, _, u, pr := setup(t)
-		invite := seedToken(t, p.mem, access.PurposeInvite, 0, 24*time.Hour)
-		ch := toPassword(goodPassword, newPassword)
-		ch.KeepKeys = true
-		if _, err := p.svc.SetPassword(t.Context(), localClient, pr, ch); err != nil {
-			t.Fatalf("SetPassword = %v", err)
-		}
-		if keys := keysOf(t, p.mem, u.ID); len(keys) != 2 || !tokenStored(t, p.mem, invite) {
-			t.Errorf("keys = %d and the invite stored = %t, want both keys and the invite", len(keys), tokenStored(t, p.mem, invite))
-		}
-		if n := len(eventsOf(p.events, account.EventKeyRevoked)); n != 0 || !p.verifies(t, u, newPassword) {
-			t.Errorf("EventKeyRevoked = %d and the new password works = %t, want none and true", n, p.verifies(t, u, newPassword))
-		}
-	})
-	t.Run("key_delete_fails", func(t *testing.T) {
-		t.Parallel()
-		p, fs, u, pr := setup(t)
-		fs.failCall("DeleteUserAPIKeys")
-		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, access.ErrAuthBackend) {
-			t.Fatalf("SetPassword with a failing key delete = %v, want ErrAuthBackend", err)
-		}
-		if keys := keysOf(t, p.mem, u.ID); len(keys) != 2 {
-			t.Errorf("keys = %d, want both", len(keys))
-		}
-		if !p.verifies(t, u, goodPassword) {
-			t.Error("the old hash is gone though the key delete failed")
-		}
-		for _, kind := range []account.EventKind{account.EventPasswordChanged, account.EventKeyRevoked, account.EventUserSessionsRevoked} {
-			if n := len(eventsOf(p.events, kind)); n != 0 {
-				t.Errorf("%s events = %d, want none", kind, n)
-			}
-		}
-	})
 }
 
 func keysOf(t *testing.T, s account.Store, userID int64) []access.Key {

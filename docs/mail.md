@@ -47,7 +47,7 @@ An admin can still correct a name with `authAdminUserUpdate`. The person confirm
 4. The step `set_credential` takes the new password (`loginSetPassword`) or a passkey (`loginSetPasskeyBegin` and `loginSetPasskeyFinish`). `by_link.username` belongs beside the field, so that a password manager saves the right name.
 5. The last answer is `credential_set`. It signs nobody in, and the person signs in with the new password next.
 
-At step 4 every sign-in, every known browser and the old password end. API keys and open invitations end too, unless the person keeps them: `by_link.api_keys` and `by_link.invites` say how many there are, and `keep_keys` keeps them.
+At step 4 every sign-in, every known browser and the old password end. API keys and open invitations stay, as with every other new password ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
 
 **A mailbox alone opens an account without a second factor.** With one, it changes nothing.
 
