@@ -195,7 +195,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
 - Whoever has an authenticator app signs in with a passkey. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
 - Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can be set up after it, and that gives the old app up for good. Unless your app requires a second factor, the password alone then opens the account until the person sets up a new app. So wait if the file may come back.
-- An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
+- An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its IP address, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
 - A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a week, since access lets a lasting key go that does not open.
 
