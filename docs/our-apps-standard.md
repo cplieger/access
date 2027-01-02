@@ -161,6 +161,7 @@ Keeping strangers out of the folder is the owner's part (rule 8.10). Whoever can
 - A person or an API key with the right `settings` MAY set the backups up: choose the folder and the hour, switch the nightly ones on, and keep more of them. That ends nothing, so a program may do it for its person.
 - Before a restore the app MUST say which backup it is and from when, that everything made since will be gone, and what stays. It goes on only once the person has confirmed that. A key's call says which backup it means, and is asked for no more.
 - Before each of these acts the app MUST write into the security log who does it and to which backup, and MUST NOT go on when it cannot. The line comes first, since the restore replaces the open store, while today's accounts stay and the line with them (rule 8.7). It says what was asked for. After its start the app shows how that went. The host command and the first setup write none, since nobody is signed in there.
+- In an app that keeps its settings in another file than its accounts, a change of these settings goes into the app's own record of who changed what, in the same save, and rule 10.4 holds for that record too.
 - A key MAY start a backup, with a right for it, and then the app MUST limit how often. That harms nothing, as long as it cannot fill the disk.
 - The app MUST NOT offer a backup as a download, since that takes everybody's names and addresses to whatever device asked.
 
