@@ -36,7 +36,8 @@ const (
 var ErrSet = errors.New("jwk: JWK Set refused")
 
 // privateMembers are the private parameters of RSA (RFC 7518 §6.3.2), EC
-// (§6.2.2), OKP (RFC 8037 §2) and AKP (RFC 9964 §3) keys, and k (§6.4.1).
+// (§6.2.2) and OKP (RFC 8037 §2) keys, k (§6.4.1) and priv, the only one of an
+// AKP key (RFC 9964 §3).
 var privateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
 
 type family uint8
@@ -138,11 +139,16 @@ func (s Set) All() iter.Seq[Key] { return slices.Values(s.keys) }
 // whatever the key's crv, use or key_ops.
 func classify(m map[string]jsontext.Value) (k Key, ok bool, err error) {
 	kty, _ := jsonmember.String(m["kty"])
-	if kty == "RSA" || kty == "EC" || kty == "OKP" || kty == "AKP" {
-		for _, name := range privateMembers {
-			if _, found := m[name]; found {
-				return Key{}, false, fmt.Errorf("a %s key publishes the private member %q", kty, name)
-			}
+	var private []string
+	switch kty {
+	case "RSA", "EC", "OKP":
+		private = privateMembers
+	case "AKP":
+		private = []string{"priv"}
+	}
+	for _, name := range private {
+		if _, found := m[name]; found {
+			return Key{}, false, fmt.Errorf("the %s key publishes the private member %q", kty, name)
 		}
 	}
 	switch kty {
@@ -296,7 +302,9 @@ func akpKey(m map[string]jsontext.Value) (crypto.PublicKey, family, bool) {
 		return nil, familyNone, false
 	}
 	b, ok := uintMember(m, "pub")
-	if !ok {
+	// FIPS 204 Algorithm 22 puts t1 behind 32 bytes of seed. Where it is zero, Algorithm 8
+	// uses nothing secret, and anybody can make a signature that verifies.
+	if !ok || len(b) < 32 || !slices.ContainsFunc(b[32:], func(c byte) bool { return c != 0 }) {
 		return nil, familyNone, false
 	}
 	pub, err := mldsa.NewPublicKey(params, b) // refuses any other size

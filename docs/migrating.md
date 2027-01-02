@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A login service may sign with ML-DSA
 
-Nothing to do. An ID token signed with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) is taken now. It is the kind of signature made to withstand quantum computers. Your login service chooses how it signs ([Accepted algorithms](oidc-checks.md#accepted-algorithms)).
+Nothing to do. An ID token signed with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) is taken now. It is the kind of signature made to withstand quantum computers. Your login service chooses how it signs. It has to name the kind in its discovery document and publish the key, as for every other kind. One that publishes the private half of such a key is refused now ([Accepted algorithms](oidc-checks.md#accepted-algorithms)).
 
 ## The security standard is two pages
 

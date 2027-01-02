@@ -123,7 +123,8 @@ A token's header names one algorithm. The key that verifies it has to be of that
 
 | The key | Result |
 | --- | --- |
-| an `RSA`, `EC`, `OKP` or `AKP` key that carries a private member: `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv` | the whole set is refused |
+| an `RSA`, `EC` or `OKP` key that carries a private member: `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k` or `priv` | the whole set is refused |
+| an `AKP` key that carries `priv`, one of a kind outside the table above too | the whole set is refused |
 | more than 100 keys, or an entry of `keys` that is not an object | the whole set is refused |
 | a key type or curve outside the table above, such as `oct`, Ed448, X25519 or secp256k1 | skipped |
 | a required member that is missing or of the wrong type | skipped |
@@ -133,7 +134,7 @@ A token's header names one algorithm. The key that verifies it has to be of that
 | RSA whose modulus has the fingerprint of the Infineon key generator flaw, CVE-2017-15361, whose private key can be recovered | skipped |
 | EC whose `x` or `y` is not exactly 32, 48 or 66 bytes for its curve, or whose point is not on the curve | skipped |
 | Ed25519 whose `x` is not 32 bytes, or encodes one of the curve's eight small-order points, under which one signature verifies any message | skipped |
-| ML-DSA without an `alg`, which names its kind, or whose `pub` is not exactly 1,312, 1,952 or 2,592 bytes for it | skipped |
+| ML-DSA without an `alg`, which names its kind, or whose `pub` is not exactly 1,312, 1,952 or 2,592 bytes for it or is zero behind its first 32 bytes, under which anybody can make a signature | skipped |
 | any other key, one without `use` and `key_ops` too | usable |
 
 A refused set, or one left with no usable key, fails `NewProvider`.

@@ -1,6 +1,7 @@
 package jwk_test
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -102,7 +103,11 @@ func TestParse_PrivateMemberRefusesSet(t *testing.T) {
 		"SLH":    {"kty": "AKP", "alg": "SLH-DSA-SHA2-128s", "pub": b64(make([]byte, 32))},
 	}
 	for kind, base := range bases {
-		for _, member := range []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"} {
+		members := []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
+		if base["kty"] == "AKP" {
+			members = []string{"priv"}
+		}
+		for _, member := range members {
 			t.Run(kind+" "+member, func(t *testing.T) {
 				t.Parallel()
 				good := rsaJWK("good", oddWithBits(2048), 65537)
@@ -627,6 +632,8 @@ func TestParse_AKP(t *testing.T) {
 				"a byte short":      with(key, "pub", b64(make([]byte, c.size-1))),
 				"a byte more":       with(key, "pub", b64(make([]byte, c.size+1))),
 				"padded":            with(key, "pub", key["pub"].(string)+"="),
+				"all zero":          with(key, "pub", b64(make([]byte, c.size))),
+				"zero but the seed": with(key, "pub", b64(append(bytes.Repeat([]byte{7}, 32), make([]byte, c.size-32)...))),
 				"encryption":        with(key, "use", "enc"),
 				"signing alone":     with(key, "key_ops", []string{"sign"}),
 				"kty of an OKP key": with(key, "kty", "OKP"),
@@ -637,6 +644,15 @@ func TestParse_AKP(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a kind not accepted, beside an RSA key", func(t *testing.T) {
+		t.Parallel()
+		// Only priv is private in an AKP key: d could be anything in a kind to come.
+		other := map[string]any{"kty": "AKP", "alg": "SLH-DSA-SHA2-128s", "pub": b64(make([]byte, 32)), "d": "AQAB"}
+		s := mustParse(t, jwkSet(t, other, rsaJWK("rsa", oddWithBits(2048), 65537)))
+		if got := keyIDs(s); !slices.Equal(got, []string{"rsa"}) {
+			t.Errorf("keys = %q; want [rsa]", got)
+		}
+	})
 	t.Run("another set's alg", func(t *testing.T) {
 		t.Parallel()
 		key := akpJWK(t, "k", "ML-DSA-44", mldsa.MLDSA44())

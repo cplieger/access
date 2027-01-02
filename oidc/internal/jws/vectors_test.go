@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	json "encoding/json/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,12 +118,12 @@ func TestVector_MLDSA(t *testing.T) {
 		}
 		return b
 	}
-	seen := 0
+	var seen []string
 	for _, e := range file.Examples {
 		if e.Appendix != "A.1 JOSE" {
 			continue
 		}
-		seen++
+		seen = append(seen, e.Set)
 		t.Run(e.Set, func(t *testing.T) {
 			t.Parallel()
 			input := string(unhex(e.Input))
@@ -138,8 +139,8 @@ func TestVector_MLDSA(t *testing.T) {
 			wantPayload(t, input+"."+b64(unhex(e.Signature)), allAlgs, keys, string(want))
 		})
 	}
-	if seen != 3 {
-		t.Errorf("read %d JOSE examples; RFC 9964 Appendix A.1 has 3", seen)
+	if want := []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}; !slices.Equal(seen, want) {
+		t.Errorf("read the JOSE examples %q; RFC 9964 Appendix A.1 has %q", seen, want)
 	}
 }
 
