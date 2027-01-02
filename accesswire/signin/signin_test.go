@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/reachapi"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -647,6 +648,14 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
 	}
+	w.stuck = errors.New("the ports are busy")
+	_, err = w.set.SetAddress(t.Context(), w.accounts, home)
+	if e, ok := errors.AsType[interface {
+		error
+		Saved() bool
+	}](err); !ok || !e.Saved() || !errors.Is(err, w.stuck) || w.stored(t) != home {
+		t.Errorf("an address that the app does not go by yet = %v, stored %q; want it to say that it is saved", err, w.stored(t))
+	}
 }
 
 // Where account refuses the rules that would follow, nothing is saved: here a
@@ -715,6 +724,34 @@ func TestASectionForOthers(t *testing.T) {
 	}
 }
 
+// TestTheProxiesOfTheApp: storewire's section for them stands on this page in every app, saved
+// by an owner alone.
+func TestTheProxiesOfTheApp(t *testing.T) {
+	w := newWorld(t)
+	reach := must(reachapi.New(&reachapi.Config{
+		File: func() (*sqlitestore.DB, error) { return w.db, nil },
+		Save: httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}, Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+	}))
+	set := must(signin.New(signin.Config{
+		App: "notes", Title: "Notes", ReadRight: "settings", Landed: reach.Apply,
+		Sections: []settings.Definition{reach.Definition()}, Rows: []settingsapi.Row{reach.Row()},
+	}))
+	adapter, err := set.Adapter(w.accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for i := range adapter.Endpoints {
+		if n := adapter.Endpoints[i].Name; strings.HasPrefix(n, "signin.reach.") {
+			calls = append(calls, n)
+		}
+	}
+	slices.Sort(calls)
+	if want := []string{"signin.reach.get", "signin.reach.save"}; !slices.Equal(calls, want) {
+		t.Errorf("the calls are %q, want %q", calls, want)
+	}
+}
+
 // TestBesideTheAppsOwnSettings: an app has settings of its own, and one table takes both.
 func TestBesideTheAppsOwnSettings(t *testing.T) {
 	w := newWorld(t)
@@ -732,6 +769,9 @@ func TestBesideTheAppsOwnSettings(t *testing.T) {
 	adapter := must(w.set.Adapter(w.accounts, own))
 	if _, err := w.table(adapter); err != nil {
 		t.Fatalf("one table with both = %v", err)
+	}
+	if all := w.set.Settings(); all == own.Settings || all.Part().Name != w.set.Part().Name {
+		t.Error("Settings is not the set whose tables Part names")
 	}
 	names := map[string]bool{}
 	for i := range adapter.Endpoints {
