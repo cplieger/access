@@ -218,7 +218,7 @@ func TestNewKeyBesideABrokenStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := settle(t.Context()); err == nil || errors.Is(err, accessadmin.ErrKeyGone) != warned {
-			t.Errorf("with %q in its place NewKey = %v; want the store's error, and key_gone: %t", now, err, warned)
+			t.Errorf("with %q in its place NewKey = %v; want the store's error, and key_file_gone: %t", now, err, warned)
 		}
 	}
 }
