@@ -106,20 +106,31 @@ func TestWhoMaySave(t *testing.T) {
 func TestEveryChangeIsAnOwners(t *testing.T) {
 	w := setUp(t, at(home))
 	w.enter(t, "settings alone", w.person(t, "one@example.org", "settings"), time.Now())
-	before, tried := w.dump(t), 0
-	for _, e := range must(w.set.Adapter(w.accounts)).Endpoints {
-		if e.Method == http.MethodGet {
-			continue
-		}
-		tried++
+	changes := slices.DeleteFunc(must(w.set.Adapter(w.accounts)).Endpoints, func(e httpwire.Endpoint) bool { return e.Method == http.MethodGet })
+	if len(changes) < 7 {
+		t.Errorf("%d calls, want four saves, an import, its check and the test mail", len(changes))
+	}
+	empty := func(who string, e *httpwire.Endpoint) reply {
+		return w.sendBody(t, who, at(home), e.Method, strings.TrimPrefix(e.Path, "/signin"), "", "{}")
+	}
+	before := w.dump(t)
+	for i := range changes {
 		for _, who := range []string{"admin", "settings alone", "key"} {
-			if got := w.sendBody(t, who, at(home), e.Method, strings.TrimPrefix(e.Path, "/signin"), "", "{}"); got.code != http.StatusForbidden || got.says() != "auth_right_required" {
-				t.Errorf("%q on %s = %d %s, want auth_right_required", who, e.Name, got.code, got.says())
+			if got := empty(who, &changes[i]); got.code != http.StatusForbidden || got.says() != "auth_right_required" {
+				t.Errorf("%q on %s = %d %s, want auth_right_required", who, changes[i].Name, got.code, got.says())
 			}
 		}
 	}
-	if tried < 7 || w.dump(t) != before {
-		t.Errorf("%d calls tried, want four saves, an import, its check and the test mail, and nothing changed", tried)
+	if w.dump(t) != before {
+		t.Error("a refused call changed something")
+	}
+	w.send(t, "owner", at(home), http.MethodGet, "/address", "", nil) // so its page knows who is signed in
+	for i := range changes {
+		for _, who := range []string{"owner", "key, sign-in"} {
+			if got := empty(who, &changes[i]); got.code == http.StatusUnauthorized || got.code == http.StatusForbidden {
+				t.Errorf("%q on %s = %d %s, want it let in and refused for its empty body alone", who, changes[i].Name, got.code, got.says())
+			}
+		}
 	}
 }
 
@@ -414,9 +425,14 @@ func TestStay(t *testing.T) {
 	if got := w.set.Timeouts(); got != (access.SessionTimeouts{Idle: access.DefaultIdleTimeout, TrustedIdle: access.DefaultTrustedIdleTimeout}) {
 		t.Errorf("at first %+v, want access's own", got)
 	}
-	for _, v := range []map[string]any{{"trusted_days": 0, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": 59_999}, {"trusted_days": 36_501, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": 3_153_600_000_001}} {
+	for _, v := range []map[string]any{{"trusted_days": 0, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": 59_999}, {"trusted_days": 36_501, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": int64(3_153_600_000_001)}} {
 		if got, _ := w.save(t, at(home), "/stay", v); got.code != http.StatusBadRequest {
 			t.Errorf("%v = %d %s", v, got.code, got.says())
+		}
+	}
+	for _, ms := range []int64{60_000, 60_001, 3_153_600_000_000} {
+		if got, _ := w.save(t, at(home), "/stay", map[string]any{"trusted_days": 14, "other_ms": ms}); got.code != http.StatusOK || w.set.Timeouts().Idle != time.Duration(ms)*time.Millisecond {
+			t.Errorf("%d ms = %d %s, and %s counts", ms, got.code, got.says(), w.set.Timeouts().Idle)
 		}
 	}
 	if got, _ := w.save(t, at(home), "/stay", map[string]any{"trusted_days": 14, "other_ms": 3_600_000}); got.code != http.StatusOK {
