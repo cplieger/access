@@ -154,15 +154,34 @@ func TestSwitchedOffAtTheProvider(t *testing.T) {
 	}
 }
 
-// TestRelinkedWhileAway: whoever the service lets in no more gets a way back from the
-// server, and their API keys and invitations rest until they have used it.
-func TestRelinkedWhileAway(t *testing.T) {
+// TestTakenOffWhileAway: whoever the service lets in no more, and who is taken off it on
+// the server, is back once they have signed in another way. Until then their API keys and
+// invitations rest, whatever ways in they have.
+func TestTakenOffWhileAway(t *testing.T) {
 	t.Parallel()
+	relink := func(t *testing.T, s *stay, id int64) masked.Secret {
+		t.Helper()
+		issued, err := s.svc.AdminRelinkOIDC(t.Context(), account.OutOfBand("socket"), id, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatalf("AdminRelinkOIDC = %v", err)
+		}
+		return issued.Password
+	}
+	signIn := func(t *testing.T, s *stay, name, pw string) {
+		t.Helper()
+		if _, err := s.login(t.Context(), localClient, name, pw); err != nil {
+			t.Fatalf("the sign-in with a password = %v", err)
+		}
+	}
 	for name, tc := range map[string]struct {
-		mode account.SSOMode
-		back func(t *testing.T, s *stay, name string, temp masked.Secret)
+		mode    account.SSOMode
+		local   bool // they had a password before the link
+		off     func(t *testing.T, s *stay, id int64) masked.Secret
+		steps   func(t *testing.T, s *stay, name string, temp masked.Secret) // before the sign-in
+		back    func(t *testing.T, s *stay, name string, temp masked.Secret)
+		invites bool
 	}{
-		"a_password_of_their_own": {mode: account.SSOAlongside, back: func(t *testing.T, s *stay, name string, temp masked.Secret) {
+		"a_password_of_their_own": {mode: account.SSOAlongside, off: relink, invites: true, steps: func(t *testing.T, s *stay, name string, temp masked.Secret) {
 			out, err := s.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: temp})
 			if err != nil || out.Pending == nil {
 				t.Fatalf("the temporary password = %+v, %v; want the step for their own", out, err)
@@ -170,17 +189,26 @@ func TestRelinkedWhileAway(t *testing.T) {
 			if _, err := s.svc.SetCredentialPassword(t.Context(), localClient, out.Pending.Ticket, masked.NewSecret(chosenPassword)); err != nil {
 				t.Fatalf("SetCredentialPassword = %v", err)
 			}
-		}},
-		"another_account_at_the_service": {mode: account.SSOOnly, back: func(t *testing.T, s *stay, name string, temp masked.Secret) {
+		}, back: func(t *testing.T, s *stay, name string, _ masked.Secret) { signIn(t, s, name, chosenPassword) }},
+		"another_account_at_the_service": {mode: account.SSOOnly, off: relink, back: func(t *testing.T, s *stay, name string, temp masked.Secret) {
 			if err := s.adminLink(t, localClient, s.pendingFor(t, "another"), name, temp.Reveal()); err != nil {
 				t.Fatalf("the new link = %v", err)
 			}
 		}},
+		"the_password_that_was_asleep": {mode: account.SSOForLinked, local: true, off: func(t *testing.T, s *stay, id int64) masked.Secret {
+			if err := s.svc.AdminUnlinkOIDC(t.Context(), account.OutOfBand("socket"), id); err != nil {
+				t.Fatalf("AdminUnlinkOIDC = %v", err)
+			}
+			return masked.Secret{}
+		}, back: func(t *testing.T, s *stay, name string, _ masked.Secret) { signIn(t, s, name, goodPassword) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newStay(t, func(r *account.Rules) { r.OIDCAdmission = account.OIDCAdmission{} })
 			setMode(t, s.mem, tc.mode)
+			if tc.local {
+				linkIdentity(t, s.mem, passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword), s.rig.identity())
+			}
 			u, _ := s.signIn(t)
 			key, err := s.svc.CreateAPIKey(t.Context(), account.OutOfBand("socket"), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			if err != nil {
@@ -194,8 +222,8 @@ func TestRelinkedWhileAway(t *testing.T) {
 				if _, err := s.bearer(t, key.Plaintext); failreason.Of(err) != failreason.ProviderWithdrew {
 					t.Errorf("their API key %s = %v, want it to rest", when, err)
 				}
-				if tc.mode == account.SSOOnly {
-					return // nobody accepts an invitation with a password there
+				if !tc.invites {
+					return
 				}
 				if _, err := s.accept(t, invitation); !errors.Is(err, access.ErrTokenInvalid) || !inviteUsable(t, s.mem, invitation) {
 					t.Errorf("their invitation %s = %v, want it to rest", when, err)
@@ -204,22 +232,65 @@ func TestRelinkedWhileAway(t *testing.T) {
 			s.rig.idp.Forget()
 			s.wait(61 * time.Minute)
 			rest("once the service refuses them")
-			issued, err := s.svc.AdminRelinkOIDC(t.Context(), account.OutOfBand("socket"), u.ID, account.TemporaryPasswordOptions{})
-			if err != nil {
-				t.Fatalf("AdminRelinkOIDC = %v", err)
+			temp := tc.off(t, s, u.ID)
+			rest("once they are off the service")
+			if tc.steps != nil {
+				tc.steps(t, s, u.Username, temp)
+				rest("before they signed in")
 			}
-			rest("before they used the temporary password")
-			tc.back(t, s, u.Username, issued.Password)
+			tc.back(t, s, u.Username, temp)
 			if _, err := s.bearer(t, key.Plaintext); err != nil {
 				t.Errorf("their API key once they are back = %v, want it to work", err)
 			}
-			if _, err := s.accept(t, invitation); err != nil && tc.mode != account.SSOOnly {
+			if _, err := s.accept(t, invitation); tc.invites && err != nil {
 				t.Errorf("their invitation once they are back = %v, want it to work", err)
 			}
 			if got := storedUser(t, s.mem, u.ID).Away; got != "" {
 				t.Errorf("Away = %q once they are back, want none", got)
 			}
 		})
+	}
+}
+
+// TestAPasskeyOfAnotherAddress is no way in, so the service is the only one.
+func TestAPasskeyOfAnotherAddress(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u, _ := s.signIn(t)
+	addPasskey(t, s.mem, u, "old.example")
+	key := s.mint(t, account.OutOfBand("socket"), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
+	s.rig.idp.Forget()
+	s.wait(61 * time.Minute)
+	if _, err := s.authn.Recheck(t.Context(), key.p); failreason.Of(err) != failreason.ProviderWithdrew {
+		t.Errorf("their API key = %v, want it to rest", err)
+	}
+}
+
+// TestAKeyThatRestsWritesNothing: the service's no can come after a request was let in
+// and before it writes. An invitation the key gave waits for its person.
+func TestAKeyThatRestsWritesNothing(t *testing.T) {
+	t.Parallel()
+	s := newStay(t, nil)
+	u := mustUser(t, s.mem, "ann@home", adminRights)
+	linkIdentity(t, s.mem, u, s.rig.identity())
+	key := s.mint(t, account.OutOfBand("socket"), u.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+	invite := func(name string) (account.IssuedToken, error) {
+		return s.svc.CreateInvite(t.Context(), key.p, account.NewUser{Username: name, Rights: plainRights}, 0, account.DeliverLink)
+	}
+	first, err := invite("first@home")
+	if err != nil {
+		t.Fatalf("CreateInvite = %v", err)
+	}
+	u = storedUser(t, s.mem, u.ID)
+	u.Away = access.AwayRefused
+	if err := s.mem.UpdateUser(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invite("second@home"); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonKeyNotCurrent {
+		t.Errorf("CreateInvite once the service refused its person = %v, want key_not_current", err)
+	}
+	if _, err := s.accept(t, first.Plaintext); !errors.Is(err, access.ErrTokenInvalid) || !inviteUsable(t, s.mem, first.Plaintext) {
+		t.Errorf("the key's invitation = %v, want it refused and kept", err)
 	}
 }
 

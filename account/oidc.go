@@ -910,7 +910,7 @@ func (s *Service) guardUnlinkIn(ctx context.Context, tx Tx, u *access.User) erro
 }
 
 // unlink takes u's link off. What rests, since the provider lets u in no more, goes on
-// resting until they have a way in again (spendTicketIn, seenIn). The caller writes u.
+// resting until they have signed in again (backIn, seenIn). The caller writes u.
 func (s *Service) unlink(ctx context.Context, tx Tx, u *access.User) error {
 	r, err := s.loadRulesIn(ctx, tx)
 	if err != nil {
@@ -926,6 +926,16 @@ func (s *Service) unlink(ctx context.Context, tx Tx, u *access.User) error {
 		u.Away = why
 	}
 	return nil
+}
+
+// backIn ends the rest of what u has, whom unlink took off the provider, once they have
+// signed in by another way.
+func backIn(ctx context.Context, tx Tx, u *access.User) error {
+	if u.Away == "" || !u.OIDC.IsZero() {
+		return nil
+	}
+	u.Away = ""
+	return tx.UpdateUser(ctx, u)
 }
 
 // unlinkWriteIn removes target's link and ends every session of it, each

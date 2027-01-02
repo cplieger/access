@@ -36,8 +36,9 @@ func TestANewPasswordLeavesTheKeys(t *testing.T) {
 		return out
 	}
 	for name, tc := range map[string]struct {
-		rules func(r *account.Rules)
-		run   func(t *testing.T, w *linkWorld)
+		rules   func(r *account.Rules)
+		run     func(t *testing.T, w *linkWorld)
+		passkey bool // in place of a password
 	}{
 		"changed": {run: func(t *testing.T, w *linkWorld) { change(t, w, masked.NewSecret(goodPassword)) }},
 		"the_first": {run: func(t *testing.T, w *linkWorld) {
@@ -51,7 +52,7 @@ func TestANewPasswordLeavesTheKeys(t *testing.T) {
 			}
 			password(t, w, redeem(t, w, issued.Password))
 		}},
-		"given_on_the_server_then_a_passkey": {run: func(t *testing.T, w *linkWorld) {
+		"given_on_the_server_then_a_passkey": {passkey: true, run: func(t *testing.T, w *linkWorld) {
 			issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
 			if err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
@@ -88,9 +89,8 @@ func TestANewPasswordLeavesTheKeys(t *testing.T) {
 			if got := w.left(t); got["keys"] != 1 || got["invites"] != 1 {
 				t.Errorf("afterwards alice has %d API keys and %d invites, want the one of each", got["keys"], got["invites"])
 			}
-			old := storedUser(t, w.mem, w.alice.ID).PasswordHash
-			if old.Key() == w.alice.PasswordHash.Key() && name != "the_first" {
-				t.Error("the old password is still there")
+			if w.verifies(t, w.alice, goodPassword) || w.verifies(t, w.alice, chosenPassword) == tc.passkey {
+				t.Errorf("the old password works: %t, the new one: %t", w.verifies(t, w.alice, goodPassword), w.verifies(t, w.alice, chosenPassword))
 			}
 		})
 	}

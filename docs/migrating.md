@@ -15,7 +15,8 @@ API keys and open invitations stay now whenever a password is replaced: by the p
 5. **In Go** `KeepKeys` is gone from `account.PasswordChange`, `account.TemporaryPasswordOptions` and `account.Lost`. `SetCredentialPassword`, `SetCredentialPasskeyBegin` and `GiveTemporaryPassword` lose their last argument. `ByLink.APIKeys`, `ByLink.Invites` and `IssuedTemporaryPassword.KeysEnded` are gone.
 6. **On the server** `temporary-password` and `relink-oidc` have no `--keep-keys`. Take it out of your scripts, or the command stops with a message about it.
 
-7. **A stream or a WebSocket of an API key** no longer ends when its person changes how they sign in. Those of their sessions end as before.
+7. **A stream or a WebSocket of an API key** no longer ends when its person changes how they sign in, or is linked to the login service. Those of their sessions end as before.
+8. **Whoever the login service refuses, and you take off it,** has their API keys and invitations back once they have signed in another way, and no longer at once.
 
 Whoever fears that somebody else knew the password takes away the API keys and the open invitations they do not know ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
 
@@ -788,7 +789,7 @@ An owner signs in with a password while the identity provider or the proxy is do
 While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.
 
 - `ResetSecondFactor` now answers `account.ErrResetLeavesEnrolment` and changes nothing for a user it would leave a password and no usable passkey, while the rule is on.
-- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. It deletes the user's API keys unless `KeepKeys` is set.
+- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. `KeepKeys` [is gone again](#a-new-password-leaves-the-api-keys-alone): the API keys stay.
 - After a reset, a new password, a change of role, owner flag or enabled state, or the removal of a factor with `EndOtherSessions`, a browser may bind the user's first second factor only once the user signed in on it again. So a reset made while the rule is off, or one that leaves a passkey, does not bring the phone back when a setting changes later. A user who holds no second factor while the rule is on and whose role changes needs a temporary password. So does a user you reset for a lost phone before this upgrade: that reset did not end the phone's trust.
 - `ratelimit.Limiter.DeviceCookie(acct, generation, presented)` seals a counter of the caller's, which `Binding.Generation` answers. Only a caller of `ratelimit` itself passes it: 0 when it has none. `account` seals `User.RecoveryGeneration`. A browser known before the upgrade stays known, except for binding a first second factor to an account whose `RecoveryGeneration` rose before.
 - `SetPassword` answers a known browser its device cookie anew for a first password too.
@@ -807,7 +808,7 @@ While `Rules.RequireSecondFactor` is on, a user with a password and no second fa
 
 Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.
 
-- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin, unless `KeepKeys` is set.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin. Both [leave the invites alone again](#a-new-password-leaves-the-api-keys-alone) since then, and so does `SetPassword`.
 - `AdminUnlinkOIDC` and `ResetSecondFactor` for an admin.
 - `SetPassword` by an admin while `Rules.RevokeKeysOnCredentialChange` is on.
 - `SetOwner` that takes the owner flag away.
@@ -1361,7 +1362,7 @@ First setup by passkey is removed: `Service.SetupPasskeyBegin`, `Service.SetupPa
 End every session and void every unused temporary password when you upgrade from an earlier release: a session's recorded sign-in times and a temporary password's issuer are not carried over. An earlier release set `AuthTime` at a step-up by an authenticator-app code, which this release reads as a full sign-in ([step 5](#5-ask-for-a-full-sign-in-where-a-codes-step-up-no-longer-counts-as-one)), and a temporary password an admin issued over HTTP is no longer checked against its issuer when it is spent ([step 17](#17-drop-the-temporary-passwords-issuer)), so one issued by an admin who lost that right since would still work.
 
 - Before the first start on this release, delete every stored session and every stored temporary password. Each person signs in once more.
-- Issue each person who still needs a temporary password a new one on your admin socket with `SetTemporaryPassword`, which runs only for an `account.OutOfBand` caller; set `KeepKeys` if their API keys should stay.
+- Issue each person who still needs a temporary password a new one on your admin socket with `SetTemporaryPassword`, which runs only for an `account.OutOfBand` caller. `KeepKeys` [is gone again](#a-new-password-leaves-the-api-keys-alone): the API keys stay.
 
 ### What else changes
 
