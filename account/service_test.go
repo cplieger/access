@@ -1,8 +1,6 @@
 package account_test
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -87,9 +85,6 @@ func TestNewRefuses(t *testing.T) {
 		{name: "nil_hasher", field: "Hasher", edit: func(c *account.Config) { c.Hasher = nil }},
 		{name: "nil_limiter", field: "Limiter", edit: func(c *account.Config) { c.Limiter = nil }},
 		{name: "nil_rules", field: "Rules", edit: func(c *account.Config) { c.Rules = nil }},
-		{name: "failure_key_31", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = c.FailureKey[:31] }},
-		{name: "failure_key_33", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = append(c.FailureKey, 'x') }},
-		{name: "failure_key_nil", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = nil }},
 		// Config.Rights: a name is stored for good and quoted bare in a
 		// WWW-Authenticate right attribute (RFC 6750 §3), and a form shows
 		// each label once.
@@ -142,7 +137,6 @@ func TestNewRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := base
-			cfg.FailureKey = bytes.Clone(base.FailureKey)
 			tc.edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err == nil {
@@ -154,9 +148,6 @@ func TestNewRefuses(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.field) {
 				t.Errorf("New() error = %q, want it to name %s", err, tc.field)
-			}
-			if printcheck.Leak(err.Error(), string(testFailureKey[:31])) {
-				t.Errorf("New() error = %q holds the failure key", err)
 			}
 		})
 	}
@@ -210,35 +201,6 @@ func TestNewRefuses(t *testing.T) {
 			t.Errorf("New(BreachFailOpen, nil client) error = %v, want a *RulesError for Breach matching ErrRulesInvalid", err)
 		}
 	})
-	t.Run("caller_key_slice_not_kept", func(t *testing.T) {
-		t.Parallel()
-		cfg := otherProcess(t, base)
-		cfg.FailureKey = bytes.Clone(testFailureKey)
-		svc, err := account.New(t.Context(), cfg)
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
-		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
-		names := []string{"alice@home", "bob@home", ""}
-		before := make([]string, len(names))
-		for i, n := range names {
-			before[i] = account.FailureName(svc, n)
-		}
-		clear(cfg.FailureKey)
-		for i, n := range names {
-			if got := account.FailureName(svc, n); got != before[i] {
-				t.Errorf("FailureName(%q) after zeroing the caller's key = %s, want %s", n, got, before[i])
-			}
-		}
-		other, err := account.New(t.Context(), otherProcess(t, cfg))
-		if err != nil {
-			t.Fatalf("New(zeroed key): %v", err)
-		}
-		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if account.FailureName(other, "alice@home") == before[0] {
-			t.Error("a Service under another key names alice's records the same")
-		}
-	})
 }
 
 func TestServicePrinting(t *testing.T) {
@@ -247,8 +209,9 @@ func TestServicePrinting(t *testing.T) {
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		setOIDC(c, func() *oidc.Provider { return nil })
 	}})
-	if got := account.FailureName(f.svc, "alice@home"); len(got) != 64 {
-		t.Fatalf("FailureName = %q, want 64 hex characters", got)
+	key := account.StrangersKey(f.svc)
+	if len(key) < 20 {
+		t.Fatalf("the key of this run = %q, want a random one", key)
 	}
 	// The sweep goroutine stores the Service's atomic fields, which fmt and
 	// reflect read without atomics, so it ends before the first read.
@@ -270,8 +233,8 @@ func TestServicePrinting(t *testing.T) {
 		slog.New(slog.NewJSONHandler(&js, nil)).Info("s", "svc", f.svc, "value", value)
 		routes["slog text"], routes["slog json"] = text.String(), js.String()
 		for route, got := range routes {
-			if printcheck.Leak(got, string(testFailureKey)) {
-				t.Errorf("%s printed the failure key in a KeyForms form: %s", route, got)
+			if printcheck.Leak(got, key) {
+				t.Errorf("%s printed the key of this run in a KeyForms form: %s", route, got)
 			}
 		}
 	})

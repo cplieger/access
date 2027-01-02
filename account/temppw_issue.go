@@ -208,7 +208,7 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, dorma
 			return err
 		}
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodPassword})
+	return tx.DeleteAuthFailures(ctx, s.failureName(u.ID, u.Username), []access.Method{access.MethodPassword})
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under

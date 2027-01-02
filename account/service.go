@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -66,11 +67,10 @@ type Service struct {
 	cancel       context.CancelFunc
 	done         chan struct{} // closed once the sweep and the last question have ended
 	hooks        testHooks
-	// failureKey is Config.FailureKey, masked; it is revealed only to build
-	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey masked.Secret
-	rights     []Right
-	totp       TOTPConfig
+	// strangers is the key of failureName for a name nobody has, made anew by New.
+	strangers masked.Secret
+	rights    []Right
+	totp      TOTPConfig
 	// totpUnwired is a zero Config.TOTP: totp is Away then, and no rule counts on it.
 	totpUnwired bool
 	firstOwner  FirstOwner
@@ -130,8 +130,7 @@ type testHooks struct {
 	stepLockWait func(ctx context.Context)
 }
 
-// New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
-// half-set TOTP, a keyless PendingSealer, a list
+// New refuses a nil collaborator, a half-set TOTP, a keyless PendingSealer, a list
 // of rights completeRights refuses, a negative CleanupInterval, MaxPending or
 // Log* field, a Rules value checkRules refuses, each naming its field, and a
 // store that is set up and has no owner (ErrNoOwner). It trims the security log,
@@ -169,7 +168,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		clock:         cfg.Now,
 		hooks:         hooks,
 		rights:        rights,
-		failureKey:    masked.NewSecret(string(cfg.FailureKey)),
+		strangers:     masked.NewSecret(rand.Text()),
 		interval:      cfg.CleanupInterval,
 		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
 		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
@@ -261,9 +260,6 @@ func validateConfig(cfg Config) error {
 		if nilcheck.Is(f.v) {
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
-	}
-	if len(cfg.FailureKey) != failureKeySize {
-		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
 	}
 	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err

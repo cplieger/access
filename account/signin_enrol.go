@@ -385,7 +385,7 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 			return err
 		}
 	}
-	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
+	if err := tx.DeleteAuthFailures(ctx, s.failureName(u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
 		return err
 	}
 	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
