@@ -180,6 +180,8 @@ The lasting keys of the login service are not in the hook. access seals one agai
 
 ## When the key file is gone
 
+This is about an app that started without its key. While it still runs with its key, put the file back before you stop it ([The key file is gone while the app runs](server-commands.md#the-key-file-is-gone-while-the-app-runs)).
+
 A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`) and, from v1.0.0-dev.52 on, one from before the last change of the key (`Newer`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
 
 ```go
@@ -193,7 +195,7 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - Passkeys, API keys and passwords without a second factor work as before. The API keys of people whom the login service manages alone go on for a week.
 - Whoever has an authenticator app signs in with a passkey. A code of the app answers `auth_second_factor_unavailable`, and nothing counts against the person.
 - Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can be set up after it, and that gives the old app up for good. Unless your app requires a second factor, the password alone then opens the account until the person sets up a new app. So wait if the file may come back.
-- An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
+- An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its IP address, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
 - A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
 - Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a week, since access lets a lasting key go that does not open.
 

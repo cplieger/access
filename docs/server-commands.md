@@ -32,7 +32,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
 | `new-key` | The app's key file is lost for good, or only one from before a change of the key is left. What was sealed with the lost one opens no more. The page of the app has a button for it too, for whoever still gets in. |
 | `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. With `--proxy <address>` the app trusts the proxy in front of it too. |
-| `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. It forgets all of them. The app then answers by its number, at its HTTPS port. |
+| `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. The command removes every trusted proxy, the two files of that certificate and all names for monitoring. People then open the app by its IP address and its HTTPS port. |
 
 `temporary-password` and `relink-oidc` take one flag: `--reset-second-factor` deletes the person's authenticator app, recovery code and passkeys too.
 
@@ -42,7 +42,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there, or a file that is damaged or of another installation. If there is no good copy of the right one, stop the app, move that file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`, which `accessdb.NewKey` is for an app on `accessdb`. It refuses with `key_file_gone` while the running app has its key and the file has not ([below](#the-key-file-is-gone-while-the-app-runs)), and with `key_there` while the file that the app needs is there, or was one at its start that is damaged or of another installation. After `key_there`, and with no good copy of the right file, stop the app, move the file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -51,6 +51,21 @@ A refusal says why, with a code in brackets, and changes nothing but what it nam
 When the whole login service is gone, do not use `relink-oidc`: it would remove a link that works again once the service is back. Give an owner a temporary password. They sign in with it and change how people sign in.
 
 Offer a way to switch the password sign-in on again if your app has a setting that switches it off. Of the settings, these commands change the address and what `reset-reach` forgets, and nothing else.
+
+## The key file is gone while the app runs
+
+Somebody deleted the key file, put another one in its place or took the right to read it. The running app still has its key in memory, so nothing is lost until it stops. `new-key` answers `key_file_gone`.
+
+1. Do not stop, restart or update the app.
+2. Put the app's own key file back where the message says, from a backup or from where it went, with the same owner and rights.
+3. Run `new-key` again. When it answers `key_there`, the right file is back, and you can restart the app as usual.
+
+**If there is no copy,** the key goes with the next stop. Get ready for it while the app still runs:
+
+1. Sign in as an owner with a passkey, without the authenticator app, to see that you get in.
+2. Let each person with an authenticator app add a passkey.
+3. Look for the passwords and tokens that you once entered in the app.
+4. Stop the app, move a wrong file away, start the app and run `new-key`.
 
 ## Add them to your app
 
@@ -73,8 +88,8 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	// With the section of storewire's reachapi, so that --proxy and reset-reach work:
 	AddProxy:   reach.AddProxy,
 	ResetReach: reach.Reset,
-	// So that new-key works: counts with Set.CheckKey what is sealed, makes a key where no file is, or takes the one from before that is there, and tells the store with Set.NewKey:
-	NewKey: app.newKey,
+	// So that new-key works, with the key file that the app opened at its start, or nil where it could not:
+	NewKey: accessdb.NewKey(store, keys, keyFile),
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
 defer srv.Close()
