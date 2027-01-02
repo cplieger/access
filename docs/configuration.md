@@ -434,7 +434,7 @@ A new password ends the person's other sign-ins, and a temporary password they g
 
 Your account page may show the API keys beside the password, but no tick and no step ties the two together. Somebody who fears that another person knew the old password looks through that list. It says when each API key was made and last used, and `authKeyRevoke` takes one away. Whoever may invite people looks through the open invitations as well.
 
-What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more and nothing else does, such as between a temporary password and their own ([Is somebody still there](identity.md#is-somebody-still-there)).
+What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more and nothing else does, and work again once the person has signed in ([Is somebody still there](identity.md#is-somebody-still-there)).
 
 ### Owners
 
