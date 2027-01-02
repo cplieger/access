@@ -174,7 +174,12 @@ create table access_settings(
 	idle          integer,
 	trusted_idle  integer,
 	second_factor integer,
-	check((idle is null) = (second_factor is null) and (trusted_idle is null) = (second_factor is null))
+	factor_off    integer,
+	outside_first integer,
+	outside_last  integer,
+	outside_user  integer,
+	check((idle is null) = (second_factor is null) and (trusted_idle is null) = (second_factor is null)),
+	check((outside_first is null) = (outside_last is null) and (outside_user is null) = (outside_last is null) and (outside_last is null or factor_off is not null))
 ) strict;
 insert into access_settings(id) values(1);
 
