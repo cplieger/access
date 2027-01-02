@@ -20,7 +20,7 @@ Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. 
 
 ## Where a request comes from
 
-`accesswire.ClientAddr(r, trusted...)` is the resolver for `access.Config.ClientAddr` when your app stands behind a proxy. `trusted` is the addresses and networks of the proxies your app trusts, read anew for each request. [Authenticator configuration](configuration.md#authenticator-configuration) says what a proxy has to write.
+`httpserver` says it: give `access.Config.ClientAddr` the answer of `ports.Visitor(r)`, where `ports` is what `OpenPorts` gave you. [Authenticator configuration](configuration.md#authenticator-configuration) has the line, and says what a proxy has to write.
 
 ## Cross-origin writes
 
