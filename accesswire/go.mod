@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/access/accessdb v1.0.0-dev.4
 	github.com/cplieger/go/core v1.0.0-dev.26
 	github.com/cplieger/go/health/v2 v2.1.0-dev.31
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.102
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.104
 	github.com/cplieger/go/httpwire v1.0.0-dev.148
 	github.com/cplieger/go/sqlitestore v1.0.0-dev.71
 	github.com/cplieger/go/storewire v1.0.0-dev.40
