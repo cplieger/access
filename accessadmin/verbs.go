@@ -26,13 +26,13 @@ const (
 	noAddress = "none" // set-address without a name
 )
 
-const issueArgs = "<user> [--keep-keys] [--reset-second-factor]"
+const issueArgs = "<user> [--reset-second-factor]"
 
 var verbs = []Verb{
 	{setupToken, "", "Prints the code for the first start. Every earlier code ends."},
-	{temporaryPassword, issueArgs, "Prints a password that works once within a day, for somebody who cannot sign in. Their API keys end without --keep-keys."},
-	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them. For an owner use temporary-password with --reset-second-factor and --keep-keys."},
-	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys end without --keep-keys."},
+	{temporaryPassword, issueArgs, "Prints a password that works once within a day, for somebody who cannot sign in. Their API keys stay."},
+	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them. For an owner use temporary-password with --reset-second-factor."},
+	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys stay."},
 	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
 	{setAddress, "<https://name>|none [--proxy <address>]", "Sets the address people open the app by, for when nobody can open it to change that there. With --proxy the app trusts the proxy in front of it too."},
 	{resetReach, "", "Forgets every proxy, the certificate of another program and the names for monitoring, for when one of them shuts everybody out."},
@@ -64,7 +64,6 @@ type request struct {
 	Proxy             string   `json:"proxy,omitempty"`
 	Label             string   `json:"label,omitempty"`
 	Rights            []string `json:"rights,omitempty"`
-	KeepKeys          bool     `json:"keep_keys,omitempty"`
 	ResetSecondFactor bool     `json:"reset_second_factor,omitempty"`
 }
 
@@ -139,8 +138,6 @@ func (q *request) take(rest []string) (int, error) {
 			return 0, errors.New("too many arguments")
 		}
 		q.User = arg
-	case issues && arg == "--keep-keys":
-		q.KeepKeys = true
 	case issues && arg == "--reset-second-factor":
 		q.ResetSecondFactor = true
 	case q.Verb == createKey && (flag == "--label" || flag == "--right"), q.Verb == setAddress && flag == "--proxy":

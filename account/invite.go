@@ -189,7 +189,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, userID int64, acto
 }
 
 // endInvitesIn is withdrawInvites, journalled: for an admin's or the host's end
-// of every session of userID, and the deletion of its keys at a new credential.
+// of every session of userID.
 func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	withdrawn, err := s.withdrawInvites(ctx, tx, userID, actor)
 	j.add(withdrawn...)
@@ -381,6 +381,11 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 	if polErr := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: tok.Rights}); polErr != nil {
 		return refuse(polErr)
 	}
+	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser) // first: an invite of somebody away is kept
+	if err != nil || giver == nil {
+		acc.spent = err == nil
+		return err
+	}
 	if tok.IssuedByKey != 0 {
 		var current bool
 		decision := Decision{Op: OpInvite, Rights: tok.Rights}
@@ -388,11 +393,6 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 			acc.spent = err == nil
 			return err
 		}
-	}
-	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser)
-	if err != nil || giver == nil {
-		acc.spent = err == nil
-		return err
 	}
 	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
 	if tok.Mailed {

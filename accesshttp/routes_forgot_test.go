@@ -107,44 +107,42 @@ func addForgotScenarios(out map[scenarioKey]scenario) {
 }
 
 // TestForgottenPassword is a new password by a link in the mail, over HTTP: the same
-// answer for every address (OWASP Forgot Password Cheat Sheet), the steps' names and
-// numbers, and the person's choice about their keys on both ways to its end.
+// answer for every address (OWASP Forgot Password Cheat Sheet), and on both ways to its
+// end the person's API key stays.
 func TestForgottenPassword(t *testing.T) {
 	t.Parallel()
 	for _, passkey := range []bool{false, true} {
-		for _, keep := range []bool{false, true} {
-			t.Run(map[bool]string{false: "password", true: "passkey"}[passkey]+map[bool]string{false: "", true: "_keeping"}[keep], func(t *testing.T) {
-				t.Parallel()
-				box := make(mailbox, 4)
-				e := newEnv(t, with(passkeys, mailing(box)))
-				e.confirmedUser(t, "alice@home")
-				alice := e.user(t, "alice@home")
-				if _, err := e.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: "deploy", Rights: userRights}); err != nil {
-					t.Fatalf("CreateAPIKey: %v", err)
+		t.Run(map[bool]string{false: "password", true: "passkey"}[passkey], func(t *testing.T) {
+			t.Parallel()
+			box := make(mailbox, 4)
+			e := newEnv(t, with(passkeys, mailing(box)))
+			e.confirmedUser(t, "alice@home")
+			alice := e.user(t, "alice@home")
+			if _, err := e.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: "deploy", Rights: userRights}); err != nil {
+				t.Fatalf("CreateAPIKey: %v", err)
+			}
+			nobody, known := e.forgot(t, "nobody@home"), e.forgot(t, "alice@home")
+			for who, w := range map[string]*httptest.ResponseRecorder{"nobody": nobody, "alice": known} {
+				if w.Code != http.StatusAccepted || w.Body.Len() != 0 {
+					t.Errorf("%s's address: %d %q, want 202 with nothing in it", who, w.Code, w.Body)
 				}
-				nobody, known := e.forgot(t, "nobody@home"), e.forgot(t, "alice@home")
-				for who, w := range map[string]*httptest.ResponseRecorder{"nobody": nobody, "alice": known} {
-					if w.Code != http.StatusAccepted || w.Body.Len() != 0 {
-						t.Errorf("%s's address: %d %q, want 202 with nothing in it", who, w.Code, w.Body)
-					}
-				}
-				token := box.next(t, account.LetterPasswordLink)
-				out := signInOutcome(t, e, do(e.route(t, "authLoginLink"), e.post(t, "authLoginLink", jsonBody(t, TokenRequest{Token: token}))))
-				if out.Pending == nil || out.Pending.Next != account.NextSetCredential || out.Pending.ByLink == nil || *out.Pending.ByLink != (PendingByLink{Username: "alice@home", APIKeys: 1}) {
-					t.Fatalf("the link answers %+v, want the step for alice's new password with her one API key", out.Pending)
-				}
-				ticket := out.Pending.Ticket
-				if passkey {
-					id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, SetPasskeyBeginRequest{Ticket: ticket, KeepKeys: keep}))
-					credentialSetOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
-				} else {
-					credentialSetOnly(t, e, do(e.route(t, "authLoginSetPassword"), e.post(t, "authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: ticket, Password: chosenPassword, KeepKeys: keep}))))
-				}
-				keys, err := e.mem.ListAPIKeysByUserID(t.Context(), alice.ID)
-				if want := map[bool]int{false: 0, true: 1}[keep]; err != nil || len(keys) != want {
-					t.Errorf("afterwards alice has %d API keys (%v), want %d", len(keys), err, want)
-				}
-			})
-		}
+			}
+			token := box.next(t, account.LetterPasswordLink)
+			out := signInOutcome(t, e, do(e.route(t, "authLoginLink"), e.post(t, "authLoginLink", jsonBody(t, TokenRequest{Token: token}))))
+			if out.Pending == nil || out.Pending.Next != account.NextSetCredential || out.Pending.ByLink == nil || out.Pending.ByLink.Username != "alice@home" {
+				t.Fatalf("the link answers %+v, want the step for alice's new password", out.Pending)
+			}
+			ticket := out.Pending.Ticket
+			if passkey {
+				id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
+				credentialSetOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
+			} else {
+				credentialSetOnly(t, e, do(e.route(t, "authLoginSetPassword"), e.post(t, "authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: ticket, Password: chosenPassword}))))
+			}
+			keys, err := e.mem.ListAPIKeysByUserID(t.Context(), alice.ID)
+			if err != nil || len(keys) != 1 {
+				t.Errorf("afterwards alice has %d API keys (%v), want the one she had", len(keys), err)
+			}
+		})
 	}
 }

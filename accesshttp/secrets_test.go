@@ -56,7 +56,7 @@ func (a *recordingAccount) OpenLink(_ context.Context, _ account.Client, secret 
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
 
-func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password masked.Secret, _ bool) (account.LoginResult, error) {
+func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password masked.Secret) (account.LoginResult, error) {
 	a.record("authLoginSetPassword", ticket, password)
 	return account.LoginResult{SignedIn: signedIn}, nil
 }

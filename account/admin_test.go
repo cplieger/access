@@ -335,14 +335,10 @@ func inviteCases() map[string]inviteCase {
 			return account.EventActor{OutOfBand: "socket"}, change(t, w, account.OutOfBand("socket"), target)
 		}
 	}
-	setPassword := func(keepKeys bool) func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
-		return func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
-			p := w.f.sessionPrincipal(t, target, time.Now())
-			ch := toPassword("", newPassword)
-			ch.KeepKeys = keepKeys
-			_, err := w.f.svc.SetPassword(t.Context(), localClient, p, ch)
-			return actorOf(p), err
-		}
+	setPassword := func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		p := w.f.sessionPrincipal(t, target, time.Now())
+		_, err := w.f.svc.SetPassword(t.Context(), localClient, p, toPassword("", newPassword))
+		return actorOf(p), err
 	}
 	issue := func(in account.TemporaryPasswordOptions) func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
 		return func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
@@ -358,7 +354,6 @@ func inviteCases() map[string]inviteCase {
 		}
 	}
 	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return deleteUser(ctx, w.f.svc, w.pr, id) }
-	keep := account.TemporaryPasswordOptions{KeepKeys: true}
 	return map[string]inviteCase{
 		"disable_admin": {rights: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
 		"demote_admin":  {rights: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Rights: new(userRights)}))},
@@ -375,11 +370,8 @@ func inviteCases() map[string]inviteCase {
 			_, err := w.f.svc.SetOwner(t.Context(), account.As(w.pr), target.ID, false)
 			return actorOf(w.pr), err
 		}},
-		"temporary_password":              {rights: adminRights, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"temporary_password_keeping_keys": {rights: adminRights, run: byHost(issue(keep))},
-		"temporary_password_of_a_user":    {rights: userRights, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"relink":                          {rights: adminRights, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
-		"relink_keeping_keys":             {rights: adminRights, run: byHost(relink(keep))},
+		"temporary_password": {rights: adminRights, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"relink":             {rights: adminRights, run: byHost(relink(account.TemporaryPasswordOptions{}))},
 		"unlink": {rights: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
 			target.PasswordHash = someHash // what the target signs in with once unlinked
 			linkIdentity(t, w.f.mem, target, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "target"})
@@ -391,8 +383,7 @@ func inviteCases() map[string]inviteCase {
 			}
 			return w.f.svc.ResetSecondFactor(t.Context(), host, target.ID)
 		})},
-		"password_change_ending_keys":  {rights: adminRights, withdrawn: true, run: setPassword(false)},
-		"password_change_keeping_keys": {rights: adminRights, run: setPassword(true)},
+		"password_change": {rights: adminRights, run: setPassword},
 	}
 }
 
@@ -434,7 +425,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 // back in, and neither does whoever held the account before a change gave it
 // back: each such change withdraws every open invite that admin or one of their
 // keys issued, and nobody else's, and logs each withdrawal. A change that takes no
-// admin's authority away, or keeps the keys, withdraws none.
+// admin's authority away, a new password among them, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
 	for name, tc := range inviteCases() {

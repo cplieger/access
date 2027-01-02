@@ -10,15 +10,12 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// PasswordChange is a person's new password.
+// PasswordChange is a person's new password. Their API keys and the invites they gave
+// stay as they are.
 type PasswordChange struct {
 	// Current is the password they hold, zero for somebody who has none.
 	Current  masked.Secret
 	Password masked.Secret
-	// KeepKeys keeps their API keys, and the invites they or a key of theirs gave.
-	// All of them end otherwise: a password is often changed because somebody else
-	// may know it, and whoever did could have made some.
-	KeepKeys bool
 }
 
 // SetPassword sets p's own password, for a full session within RecentAuth
@@ -77,7 +74,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 	if err != nil {
 		return PasswordSet{}, err
 	}
-	ch := credentialChange{keepKeys: change.KeepKeys}
+	var ch credentialChange
 	var shown masked.Secret
 	err = s.issuingChange(ctx, byClient(As(p), c).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
@@ -134,7 +131,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	if err != nil {
 		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
-	ch := credentialChange{keepKeys: change.KeepKeys}
+	var ch credentialChange
 	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
 		if commitErr != nil {
@@ -357,23 +354,18 @@ func (s *Service) ownCheck(ctx context.Context, c Client, userID int64) (*rateli
 	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Browser: browser})
 }
 
-// credentialChange is what a password set or change wrote besides the hash, and
-// keepKeys what it leaves alone.
+// credentialChange is what a password set or change wrote besides the hash.
 type credentialChange struct {
 	sessions []string // the other sessions revoked
-	keys     []int64  // the keys deleted, unless they were to be kept
-	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
-	keepKeys bool
 }
 
 // changeCredential writes u's new credential inside tx, deletes a live
-// temporary password, then rotates p's
-// session, revokes every other session of the user and, unless ch.keepKeys,
-// deletes the user's keys and their tokens and withdraws their invites, all in the caller's Update. A u, as tx read it, that is a dormant
+// temporary password, then rotates p's session and revokes every other session of
+// the user, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly, and one whose password rests ErrPasswordOwnerOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Client, p access.Principal, u *access.User, ch *credentialChange, proved bool) error {
-	*ch = credentialChange{keepKeys: ch.keepKeys}
+	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
 	}
@@ -401,25 +393,14 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Clie
 	if err != nil {
 		return err
 	}
-	if ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID); err != nil {
-		return err
-	}
-	if ch.keepKeys {
-		return nil
-	}
-	if ch.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(As(p))); err != nil { // first, while the keys' are there
-		return err
-	}
-	ch.keys, err = deleteUserKeys(ctx, tx, u.ID)
+	ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID)
 	return err
 }
 
-// addCredentialChange adds a credential change's entries: kind, the
-// revoked sessions, one EventKeyRevoked per deleted key, then the invites.
+// addCredentialChange adds a credential change's entries: kind, then the
+// revoked sessions.
 func (s *Service) addCredentialChange(j *journal, kind EventKind, p access.Principal, ch *credentialChange) {
 	actor, userID := eventActor(As(p)), p.User.ID
 	j.add(Event{Kind: kind, At: s.now(), UserID: userID, Method: access.MethodPassword, Actor: actor})
 	s.addRevoked(j, userID, ch.sessions, actor)
-	s.addKeysRevoked(j, userID, ch.keys, actor)
-	j.add(ch.invites...)
 }

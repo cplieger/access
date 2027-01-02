@@ -388,8 +388,7 @@ func (m *accountModel) signIn(rt *rapid.T) {
 // issueTemp is an out-of-band temporary password for an enabled user.
 func (m *accountModel) issueTemp(rt *rapid.T) {
 	u := m.pickUser(rt, "target", func(u *modelUser) bool { return u.enabled })
-	keep := rapid.Bool().Draw(rt, "keepKeys")
-	issued, err := m.f.svc.SetTemporaryPassword(m.t.Context(), socket, u.id, account.TemporaryPasswordOptions{KeepKeys: keep})
+	issued, err := m.f.svc.SetTemporaryPassword(m.t.Context(), socket, u.id, account.TemporaryPasswordOptions{})
 	dormant := m.dormant(u)
 	if err != nil || issued.Dormant != dormant {
 		rt.Fatalf("SetTemporaryPassword(%s) = dormant %v, %v; want dormant %v", u.name, issued.Dormant, err, dormant)
@@ -402,9 +401,6 @@ func (m *accountModel) issueTemp(rt *rapid.T) {
 		u.password = ""
 	}
 	m.endSessions(u.id, nil)
-	if !keep {
-		m.revokeKeys(u.id)
-	}
 }
 
 // redeemTemp signs in with a live temporary password, and chooses a new
@@ -426,7 +422,7 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 		return
 	}
 	pw := m.newPassword()
-	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, masked.NewSecret(pw), false)
+	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, masked.NewSecret(pw))
 	if err != nil || set.CredentialSet == nil {
 		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
 	}
@@ -460,7 +456,6 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 		pw = norm.NFD.String(u.password)
 	}
 	change := toPassword(current, pw)
-	change.KeepKeys = rapid.Bool().Draw(rt, "keepKeys")
 	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), change)
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
@@ -478,9 +473,6 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 	u.password = pw
 	next := m.rotate(s, set.Issued.Token)
 	m.endSessions(u.id, &next)
-	if !change.KeepKeys {
-		m.revokeKeys(u.id)
-	}
 }
 
 func (m *accountModel) stepUp(rt *rapid.T) {
