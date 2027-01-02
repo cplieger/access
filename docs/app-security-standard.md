@@ -599,7 +599,7 @@ access does not keep this record in the accounts store yet, and ships nothing th
 
 ## The browser
 
-**11.3. Sign-in, setup, the start of every flow, every change of a cookie and every write that a cookie carries MUST prove that it came from the app's own origin. It MUST be refused when it does not.** The proof is `Sec-Fetch-Site: same-origin`, or, where that header is missing, one `Origin` that equals a configured one in scheme, host and port. The [OWASP sheet][owasp-csrf] names it as a primary defence.
+**11.3. Sign-in, setup, the start of every flow, every change of a cookie and every write that a cookie carries MUST prove that it came from the app's own origin. It MUST be refused when it does not.** The proof is `Sec-Fetch-Site: same-origin`, or, where that header is missing, one `Origin` that equals a configured one in scheme, host and port. For the app's own calls the address that a direct request was sent to counts too, when the check of rule 5.4 admits it. Behind a proxy it MUST NOT, since a proxy can leave the port out of `Host` or write another name, and the page can then be that of another service. The [OWASP sheet][owasp-csrf] names it as a primary defence.
 
 - A safe method MUST NOT change anything.
 - The single sign-on callback is the one request accepted from another site, and only for the flow that its sealed cookie names (rule 1.10). The `Lax` cookie of rule 2.3 lets it arrive.
