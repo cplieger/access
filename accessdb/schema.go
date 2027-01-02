@@ -124,6 +124,9 @@ create table access_tokens(
 	username      text not null,
 	issued_by_key integer not null,
 	issued_by_user integer not null,
+	user_id       integer not null,
+	generation    integer not null,
+	mailed        integer not null,
 	created_at    integer,
 	expires_at    integer
 ) strict, without rowid;
