@@ -45,6 +45,12 @@ const (
 	// SecondFactorRule is a session whose sign-in proved no second factor
 	// while the app requires one.
 	SecondFactorRule = "second_factor_rule"
+	// KeyManages is an API key that may manage people or API keys, sent in clear. It is
+	// the refusal's public Reason.
+	KeyManages = "key_manages"
+	// SecretInClear is an API key sent in clear for a call that takes a secret. It is the
+	// refusal's public Reason.
+	SecretInClear = "secret_in_clear"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
 )

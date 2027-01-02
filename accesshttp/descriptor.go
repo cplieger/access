@@ -668,7 +668,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
-	"KeySelf": none(access.CodeHTTPSRequired, access.CodeKeyRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
+	"KeySelf": none(access.CodeKeyRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
 	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
@@ -756,7 +756,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 	case ClassRecentAuth:
 		as = slices.Concat(as, none(access.CodePersonRequired), recent)
 	case ClassKey:
-		as = append(as, none(access.CodeKeyRequired)...)
+		as = append(as, none(access.CodeKeyRequired)...).with(access.CodeHTTPSRequired, "", ReasonKeyManages)
 	case ClassKeyRight:
 		as = append(as, none(access.CodePersonRequired, access.CodeRightRequired)...)
 	case ClassRecentOrKeyRight:

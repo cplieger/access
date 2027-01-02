@@ -3,7 +3,8 @@ package account
 import "github.com/cplieger/access"
 
 // transport is access.ErrHTTPSRequired for a plain request (secure false):
-// no operation that takes, presents or issues a credential serves one.
+// no operation that takes, presents or issues a credential serves one. KeySelf alone,
+// which does none of that, takes an API key over plain HTTP.
 func transport(secure bool) error {
 	if secure {
 		return nil

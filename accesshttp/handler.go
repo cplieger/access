@@ -134,9 +134,15 @@ func (h *Handler) methodChecked(next http.Handler, s *routeSpec, d *Descriptor) 
 	})
 }
 
-// securedOnly answers a plain request before anything else reads it.
+// securedOnly answers a plain request before anything else reads it, the Admit hook
+// included, but for an API key of the home network (access.Config.PlainKeys) on a route
+// for API keys alone.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.Class == ClassKey && s.serves(r.Method) && h.acct.Authenticator().TakesPlainKey(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if err := admission.Plain(h.acct.Authenticator(), r); err != nil {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, &authnError{err: err})
 			return

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // GET /apikeys/self answers an API key its own entry and no other, whatever it
@@ -66,5 +67,69 @@ func TestKeySelf(t *testing.T) {
 			t.Errorf("the new secret gets %+v, want key %d and no overlap left", got, old.Key.ID)
 		}
 		e.requireRefused(t, do(e.route(t, "authKeySelf"), withBearer(e.at(t, "authKeySelf", "", ""), old.Plaintext)), access.CodeKeyInvalid)
+	})
+	// What the route refuses in clear it refuses before the app's Admit hook, whose budget
+	// a stranger would spend otherwise, as every other route does.
+	t.Run("the_hook_hears_of_no_refused_one", func(t *testing.T) {
+		t.Parallel()
+		for name, takes := range map[string]func(access.ClientAddr) bool{"never": nil, "not_from_there": func(access.ClientAddr) bool { return false }} {
+			asked := 0
+			e := newEnv(t, envOptions{
+				authn: func(_ *env, c *access.Config) { c.PlainKeys = takes },
+				handler: func(c *Config) {
+					c.Admit, c.AdmitCodes = func(*http.Request, string) error { asked++; return nil }, []errcode.Code{"app_busy"}
+				},
+			})
+			e.createUser(t, "root@home", adminRights)
+			k := e.mintKey(t, "root@home", account.NewKey{Label: "widget", Rights: []string{"read"}})
+			r := withBearer(e.at(t, "authKeySelf", "", ""), k.Plaintext)
+			r.TLS = nil
+			e.requireRefused(t, do(e.route(t, "authKeySelf"), r), access.CodeHTTPSRequired)
+			if asked != 0 {
+				t.Errorf("keys in clear %s: the hook was asked %d times, want none", name, asked)
+			}
+		}
+	})
+	t.Run("over_https_nobody_asks_where_from", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) {
+			c.PlainKeys = func(access.ClientAddr) bool { t.Error("PlainKeys was asked about a request over HTTPS"); return false }
+		}})
+		e.createUser(t, "root@home", adminRights)
+		ask(t, e, e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}}).Plaintext)
+	})
+	t.Run("in_clear_at_home", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.PlainKeys = func(access.ClientAddr) bool { return true } }})
+		e.createUser(t, "root@home", adminRights)
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "widget", Rights: []string{"read"}})
+		ops := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{"read", access.RightUsers}})
+		plain := func(route string, key access.Secret) *http.Request {
+			r := withBearer(e.at(t, route, "", ""), key)
+			r.TLS = nil
+			return r
+		}
+		got := decoded[KeyView](t, e, do(e.route(t, "authKeySelf"), plain("authKeySelf", k.Plaintext)), http.StatusOK)
+		if got.ID != Number(k.Key.ID) {
+			t.Errorf("a key in clear gets %+v, want its own entry", got)
+		}
+		refused := e.requireRefused(t, do(e.route(t, "authKeySelf"), plain("authKeySelf", ops.Plaintext)), access.CodeHTTPSRequired)
+		if refused.Reason != ReasonKeyManages {
+			t.Errorf("a key that manages people is refused with the reason %q, want %s", refused.Reason, ReasonKeyManages)
+		}
+		used := func() time.Time {
+			key, _, err := e.mem.APIKeyByID(t.Context(), k.Key.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return key.LastUsedAt
+		}
+		before := used()
+		for _, route := range []string{"authKeys", "authAdminUsers", "authMe", "authLoginPassword", "authLogout"} {
+			e.requireRefused(t, do(e.route(t, route), plain(route, k.Plaintext)), access.CodeHTTPSRequired)
+		}
+		if !used().Equal(before) {
+			t.Error("a route that takes nothing in clear counted the key as used")
+		}
 	})
 }
