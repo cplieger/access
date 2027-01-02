@@ -180,6 +180,8 @@ The lasting keys of the login service are not in the hook. access seals one agai
 
 ## When the key file is gone
 
+This is about an app that started without its key. While it still runs with its key, put the file back before you stop it ([The key file is gone while the app runs](server-commands.md#the-key-file-is-gone-while-the-app-runs)).
+
 A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`) and, from v1.0.0-dev.52 on, one from before the last change of the key (`Newer`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
 
 ```go
