@@ -86,7 +86,7 @@ func TestWhoMaySave(t *testing.T) {
 	for who, want := range map[string]string{
 		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "auth_right_required", "key, sign-in": "", "": "auth_required",
 	} {
-		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true}} {
+		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_ms": 3_600_000}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true}} {
 			w := setUp(t, at(home))
 			tag, before := w.tag(t, section), w.dump(t)
 			got := w.send(t, who, at(home), http.MethodPut, section, tag, value)
@@ -145,7 +145,7 @@ func TestAProgramSetsTheSignInUp(t *testing.T) {
 	w.update(t, func(ctx context.Context, tx account.Tx) error {
 		return tx.DeleteAPIKey(ctx, access.KeyRef{ID: id, UserID: w.owner.ID})
 	})
-	if got := put("/stay", map[string]any{"trusted_days": 14, "other_minutes": 60}); got.code != http.StatusUnauthorized {
+	if got := put("/stay", map[string]any{"trusted_days": 14, "other_ms": 3_600_000}); got.code != http.StatusUnauthorized {
 		t.Errorf("a revoked key = %d %s, want 401", got.code, got.raw)
 	}
 }
@@ -156,7 +156,7 @@ func TestTheLogNamesTheKey(t *testing.T) {
 	const key = "key, sign-in"
 	w, r := setUp(t, at(home)), newRelay(t)
 	id := w.key(t, key, w.owner.ID, "settings", access.RightSignIn)
-	stay := map[string]any{"trusted_days": 14, "other_minutes": 60}
+	stay := map[string]any{"trusted_days": 14, "other_ms": 3_600_000}
 	mail := map[string]any{"value": atHome(r.port()), "secrets": map[string]any{"password": "secret-1"}}
 	after := func(who string) []string {
 		w.send(t, who, at(home), http.MethodPut, "/stay", w.tag(t, "/stay"), stay)
@@ -177,7 +177,7 @@ func TestTheLogNamesTheKey(t *testing.T) {
 	}
 	relayAt := fmt.Sprintf("127.0.0.1:%d (none)", r.port())
 	want := []string{
-		fmt.Sprintf("signin.stay_changed [other_minutes, trusted_days] owner@example.org %d", id),
+		fmt.Sprintf("signin.stay_changed [other_ms, trusted_days] owner@example.org %d", id),
 		fmt.Sprintf("signin.mail_changed [enabled, encryption, from, host, port, secrets.password] owner@example.org %d", id),
 		fmt.Sprintf("signin.mail_tested [%s] owner@example.org %d", relayAt, id),
 	}
@@ -414,12 +414,12 @@ func TestStay(t *testing.T) {
 	if got := w.set.Timeouts(); got != (access.SessionTimeouts{Idle: access.DefaultIdleTimeout, TrustedIdle: access.DefaultTrustedIdleTimeout}) {
 		t.Errorf("at first %+v, want access's own", got)
 	}
-	for _, v := range []map[string]any{{"trusted_days": 0, "other_minutes": 30}, {"trusted_days": 7, "other_minutes": 0}, {"trusted_days": 36_501, "other_minutes": 30}} {
+	for _, v := range []map[string]any{{"trusted_days": 0, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": 59_999}, {"trusted_days": 36_501, "other_ms": 1_800_000}, {"trusted_days": 7, "other_ms": 3_153_600_000_001}} {
 		if got, _ := w.save(t, at(home), "/stay", v); got.code != http.StatusBadRequest {
 			t.Errorf("%v = %d %s", v, got.code, got.says())
 		}
 	}
-	if got, _ := w.save(t, at(home), "/stay", map[string]any{"trusted_days": 14, "other_minutes": 60}); got.code != http.StatusOK {
+	if got, _ := w.save(t, at(home), "/stay", map[string]any{"trusted_days": 14, "other_ms": 3_600_000}); got.code != http.StatusOK {
 		t.Fatalf("the save = %d %v", got.code, got.body)
 	}
 	want := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 14 * 24 * time.Hour}
@@ -636,8 +636,8 @@ func TestValuesThatCannotBeRead(t *testing.T) {
 		"an address that is none": {"address", `{"address":"notes","aliases":["` + moved + `"]}`, "value.address", false, false, "", []string{moved}, stayed},
 		"a number as the address": {"address", `{"address":"https://192.0.2.7","aliases":[]}`, "value.address", false, false, "", nil, stayed},
 		"a further name":          {"address", `{"address":"` + home + `","aliases":["` + moved + `","http://a.example.org"]}`, "value.aliases[1]", false, false, home, []string{moved}, stayed},
-		"no time":                 {"stay", `{"trusted_days":0,"other_minutes":-5}`, "value.other_minutes", false, false, home, nil, stayed},
-		"too long a time":         {"stay", `{"trusted_days":213504,"other_minutes":307445735}`, "value.other_minutes", false, false, home, nil, stayed},
+		"no time":                 {"stay", `{"trusted_days":0,"other_ms":-5}`, "value.other_ms", false, false, home, nil, stayed},
+		"too long a time":         {"stay", `{"trusted_days":213504,"other_ms":18446744073710}`, "value.other_ms", false, false, home, nil, stayed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t, at(home))
@@ -819,7 +819,7 @@ func TestAnAddressThatAccountRefuses(t *testing.T) {
 // the times: what it says is offered.
 func TestAFileOfAnotherInstallation(t *testing.T) {
 	other, w := setUp(t, at(moved)), setUp(t, at(home))
-	if got, _ := other.save(t, at(moved), "/stay", map[string]any{"trusted_days": 30, "other_minutes": 600}); got.code != http.StatusOK {
+	if got, _ := other.save(t, at(moved), "/stay", map[string]any{"trusted_days": 30, "other_ms": 36_000_000}); got.code != http.StatusOK {
 		t.Fatalf("the save there = %d %v", got.code, got.body)
 	}
 	if got, _ := other.save(t, at(moved), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": true}); got.code != http.StatusOK {
@@ -833,7 +833,7 @@ func TestAFileOfAnotherInstallation(t *testing.T) {
 	if got := w.sendBody(t, "owner", at(home), http.MethodPost, "/import", "", file.raw); got.code != http.StatusOK {
 		t.Fatalf("the import = %d %v", got.code, got.body)
 	}
-	for section, is := range map[string]map[string][2]any{"/address": {"address": {home, moved}}, "/stay": {"trusted_days": {7.0, 30.0}, "other_minutes": {30.0, 600.0}}, "/factors": {"owner_passwords_only": {false, true}}} {
+	for section, is := range map[string]map[string][2]any{"/address": {"address": {home, moved}}, "/stay": {"trusted_days": {7.0, 30.0}, "other_ms": {1_800_000.0, 36_000_000.0}}, "/factors": {"owner_passwords_only": {false, true}}} {
 		got := w.send(t, "admin", at(home), http.MethodGet, section, "", nil)
 		value, _ := got.body["value"].(map[string]any)
 		offered, _ := got.body["offered"].(map[string]any)
