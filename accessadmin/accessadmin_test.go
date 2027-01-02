@@ -161,7 +161,7 @@ func TestSomebodyCannotSignIn(t *testing.T) {
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
 		t.Fatalf("the sign-in with it = %+v, %v; want a password of her own asked", out.Pending, err)
 	}
-	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, access.NewSecret(password)); err != nil {
+	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, access.NewSecret(password), false); err != nil {
 		t.Fatalf("her own password = %v", err)
 	}
 	if out, err = h.accounts.PasswordLogin(t.Context(), client, account.Credentials{Username: "alice@home", Password: access.NewSecret(password)}); err != nil || out.SignedIn.User == nil {

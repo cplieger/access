@@ -124,7 +124,7 @@ func TestActivityOfAStolenTemporaryPassword(t *testing.T) {
 	thief := clientAt(66)
 	out, err := f.step1(t.Context(), thief, "alice@home", temporary)
 	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), thief, ticket, access.NewSecret(chosenPassword)); err != nil {
+	if _, err := f.svc.SetCredentialPassword(t.Context(), thief, ticket, access.NewSecret(chosenPassword), false); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
 	page, err := f.svc.Activity(t.Context(), f.sessionPrincipal(t, storedUser(t, f.mem, alice.ID), time.Now()), account.ActivityFilter{})

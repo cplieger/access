@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
@@ -35,6 +36,18 @@ type Pending struct {
 	// also needs Rules.MethodUsable's yes as it stands then.
 	Methods   []access.Method
 	Recovered bool // a NextEnrol that completes a recovery
+	// ByLink is set while a link by mail is what goes on.
+	ByLink *ByLink
+}
+
+// ByLink is what a pending sign-in that a link opened has to tell: its page knows no
+// name yet, and its person says whether their API keys and invites end with the old
+// password.
+type ByLink struct {
+	Username string
+	// APIKeys and Invites are how many there are, at NextSetCredential alone: once
+	// the second factor is passed.
+	APIKeys, Invites int
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
@@ -57,6 +70,11 @@ type ticket struct {
 	temporary access.Hash
 	// given is who gave that password.
 	given given
+	// sentTo is the address of the link by mail that opened the ticket, empty for
+	// every other: the old password stays in force until the ticket's end, and
+	// the link is asked again there (recoveryGoesOnIn), with sentAt, when it was made.
+	sentTo string
+	sentAt time.Time
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
 	staged access.Hash
@@ -69,8 +87,8 @@ type ticket struct {
 	// binding is step 1's browser, its reservation's, which every later
 	// step's Attempt passes.
 	binding ratelimit.Binding
-	// generation is the user's RecoveryGeneration a temporary password's
-	// ticket was minted under; the ticket goes on only while it is stored.
+	// generation is the user's RecoveryGeneration a ticket that recovers was
+	// minted under; the ticket goes on only while it is stored.
 	generation uint64
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
@@ -79,11 +97,19 @@ type ticket struct {
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
 	failed    bool // a second step on it was refused and journalled
-	// proved marks a temporary password's NextSetCredential reached through
+	// keepKeys is the person's word, at a link's end, that their API keys and the
+	// invites they gave stay (stakes).
+	keepKeys bool
+	stakes   stakes
+	// proved marks a recovery's NextSetCredential reached through
 	// the second factor the user kept, so the chosen password needs no
 	// enrolment under Rules.RequireSecondFactor.
 	proved bool
 }
+
+// recovers reports whether t came by a temporary password or a link by mail: it leads
+// to a new credential and never to a session.
+func (t *ticket) recovers() bool { return !t.temporary.IsZero() || t.sentTo != "" }
 
 // backs reports whether t is an existing user's ticket: a next step and no
 // draft. A draft's ticket backs nothing; its draft backs its creation.
@@ -322,5 +348,9 @@ func (v *pending) ticketPurpose() pendingPurpose {
 
 // answer is v, a pending sign-in stored under id, as the caller sees it.
 func (v *pending) answer(id string) *Pending {
-	return &Pending{Ticket: access.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
+	p := &Pending{Ticket: access.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
+	if v.ticket.sentTo != "" {
+		p.ByLink = &ByLink{Username: v.user.Username, APIKeys: v.ticket.stakes.keys, Invites: v.ticket.stakes.invites}
+	}
+	return p
 }

@@ -1,6 +1,8 @@
 import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "../client.js";
 import type { AuthResult } from "../transport.js";
 import type {
+  AddressCodeRequest,
+  AddressRequest,
   CodeRequest,
   DeleteRequest,
   FactorRemovalRequest,
@@ -8,11 +10,13 @@ import type {
   InviteRequest,
   KeyRightsRequest,
   LoginRequest,
+  LostRequest,
   NameRequest,
   NewKeyRequest,
   NewUserRequest,
   OwnerRequest,
   PasswordChangeRequest,
+  PasswordForgotRequest,
   PasswordRemoveRequest,
   PasswordRequest,
   PendingAttemptRequest,
@@ -23,6 +27,7 @@ import type {
   RegisterPasskeyBeginRequest,
   RegisterPasswordRequest,
   SecondFactorProof,
+  SetPasskeyBeginRequest,
   SetPasswordRequest,
   SetupPasswordRequest,
   StepUpCodeRequest,
@@ -91,13 +96,19 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "loginRecoveryCode",
     call: (c, b: CodeRequest) => c.loginRecoveryCode(b.ticket, b.code),
   },
+  authPasswordForgot: {
+    method: "passwordForgot",
+    call: (c, b: PasswordForgotRequest) => c.passwordForgot(b),
+  },
+  authLoginLink: { method: "loginLink", call: (c, b: TokenRequest) => c.loginLink(b) },
   authLoginSetPassword: {
     method: "loginSetPassword",
-    call: (c, b: SetPasswordRequest) => c.loginSetPassword(b.ticket, b.password),
+    call: (c, b: SetPasswordRequest) =>
+      c.loginSetPassword(b.ticket, b.password, { keepKeys: b.keep_keys === true }),
   },
   authLoginSetPasskeyBegin: {
     method: "loginSetPasskeyBegin",
-    call: (c, b: TicketRequest) => c.loginSetPasskeyBegin(b),
+    call: (c, b: SetPasskeyBeginRequest) => c.loginSetPasskeyBegin(b),
     answer: CREATION,
   },
   authLoginSetPasskeyFinish: {
@@ -195,6 +206,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
   },
   authMe: { method: "me", call: (c) => c.me() },
   authProfile: { method: "updateProfile", call: (c, b: ProfileRequest) => c.updateProfile(b) },
+  authAddressBegin: { method: "addressBegin", call: (c, b: AddressRequest) => c.addressBegin(b) },
+  authAddressFinish: {
+    method: "addressFinish",
+    call: (c, b: AddressCodeRequest) => c.addressFinish(b),
+  },
   authStepUpPassword: {
     method: "stepUpPassword",
     call: (c, b: PasswordRequest) => c.stepUpPassword(b),
@@ -288,6 +304,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "adminTemporaryPassword",
     call: (c, b: TemporaryPasswordRequest | undefined) => c.adminTemporaryPassword(7, b),
   },
+  authAdminUserFactors: { method: "adminUserFactors", call: (c) => c.adminUserFactors(7) },
+  authAdminFactorsRemove: {
+    method: "adminRemoveFactors",
+    call: (c, b: LostRequest) => c.adminRemoveFactors(7, b),
+  },
   authAdminOwner: { method: "adminSetOwner", call: (c, b: OwnerRequest) => c.adminSetOwner(7, b) },
   authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
   authAdminSSOReadiness: {
@@ -308,6 +329,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "adminRevokeInvite",
     call: (c) => c.adminRevokeInvite("7"),
   },
+  authAdminInviteSend: { method: "adminSendInvite", call: (c) => c.adminSendInvite("7") },
   authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
 };
 

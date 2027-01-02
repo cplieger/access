@@ -119,7 +119,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authLoginSetPassword", "", jsonOf(t, accesshttp.SetPasswordRequest{Ticket: ticket.Reveal(), Password: newPassword}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, access.NewSecret(newPassword))
+					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, access.NewSecret(newPassword), false)
 					return err
 				},
 			}
@@ -128,7 +128,7 @@ func proofCases() []proofCase {
 		// policy holds no other account.
 		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
 			w.createUser(t, "alice@home", userRights, false)
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")))
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")), false)
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 			}
@@ -180,7 +180,7 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authInviteAcceptPassword", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}
@@ -195,7 +195,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authInviteAcceptPasskeyFinish", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}
@@ -232,6 +232,24 @@ func proofCases() []proofCase {
 				_, err := w.svc.PasskeyRegisterFinish(ctx, p, id, body)
 				return err
 			})
+		}},
+		{route: "authAddressFinish", events: []account.EventKind{account.EventAddressConfirmed}, arrange: func(t testing.TB, w *world) attempt {
+			c := sessionCred(w.session(t, "root@home", 0))
+			p := w.principal(t, c)
+			w.turnOn(func(r *account.Rules) { r.Mail = true })
+			if _, err := w.svc.BeginAddress(t.Context(), client(), p, "root@home"); err != nil {
+				t.Fatalf("BeginAddress: %v", err)
+			}
+			digits := (<-w.letters).Secret.Reveal()
+			return attempt{
+				req: func() *http.Request {
+					return w.post(t, "authAddressFinish", "", jsonOf(t, accesshttp.AddressCodeRequest{Code: digits}), c)
+				},
+				call: func(ctx context.Context) error {
+					_, err := w.svc.FinishAddress(ctx, client(), p, digits)
+					return err
+				},
+			}
 		}},
 		{route: "authStepUpPasskeyFinish", events: []account.EventKind{account.EventSteppedUp}, arrange: func(t testing.TB, w *world) attempt {
 			dev := w.enrolPasskey(t, "root@home")

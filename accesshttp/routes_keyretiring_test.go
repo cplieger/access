@@ -16,6 +16,7 @@ import (
 type retiringRequest struct {
 	target string
 	body   func(t testing.TB) string
+	invite bool // {id} is an invite the key gave
 }
 
 func literal(body string) func(testing.TB) string { return func(testing.TB) string { return body } }
@@ -31,7 +32,8 @@ var (
 		"authAdminUserCreate": {body: func(t testing.TB) string {
 			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights})
 		}},
-		"authAdminInvite": {body: literal(`{"username":"invitee@home","rights":["read"]}`)},
+		"authAdminInvite":     {body: literal(`{"username":"invitee@home","rights":["read"]}`)},
+		"authAdminInviteSend": {invite: true, body: literal("")},
 		// Its disable and rights-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
@@ -43,7 +45,7 @@ var (
 		"authKeyRevoke":         "revoking the caller's own key removes access",
 		"authKeyRename":         "a label is no authentication state",
 	}
-	keyReads = []string{"authKeys", "authKeySelf", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
+	keyReads = []string{"authKeys", "authKeySelf", "authAdminUsers", "authAdminUserFactors", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
 )
 
 // TestKeyRoutesClassified fails on a route a key can reach that the walk
@@ -87,7 +89,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 	for name, req := range keyIssuing {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t, envOptions{})
+			e := newEnv(t, mailing(make(mailbox, 1)))
 			e.rootSession(t)
 			e.createUser(t, "dave@home", userRights)
 			dave := e.user(t, "dave@home")
@@ -105,6 +107,14 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			id := ""
 			if req.target != "" {
 				id = e.userID(t, req.target)
+			}
+			if req.invite {
+				_, tok := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
+				tok.Rights, tok.Username, tok.IssuedByKey, tok.IssuedByUser = []string{"read"}, "invitee@home", key.Key.ID, e.user(t, "root@home").ID
+				if err := e.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
+					t.Fatalf("CreateOneTimeToken: %v", err)
+				}
+				id = tok.ID
 			}
 			w := do(e.route(t, name), withBearer(e.at(t, name, id, req.body(t)), key.Plaintext))
 			if got := e.requireRefused(t, w, access.CodeForbidden); got.Reason != account.ReasonKeyRetiring {

@@ -39,6 +39,8 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseFactorsView,
+  parseWayBackResponse,
   parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
@@ -72,6 +74,11 @@ import type {
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
+  FactorsView,
+  LostRequest,
+  WayBackResponse,
+  AddressCodeRequest,
+  AddressRequest,
   ProfileRequest,
   Readiness,
   RedirectRequest,
@@ -95,6 +102,8 @@ import type {
   RecoveryCodeIssuedResponse,
   RecoveryCodeResponse,
   PasskeyRegisteredResponse,
+  PasswordForgotRequest,
+  SetPasskeyBeginRequest,
   TicketRequest,
   TokenRequest,
   TokenResponse,
@@ -201,11 +210,30 @@ export interface AuthClient {
   ): Promise<Settled<PasskeyStepOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
-  /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
-  loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
+  /**
+   * Asks for a link for a new password, while state().password_link. The answer is the same for
+   * every address: say that a link is on its way if this account can get mail.
+   */
+  passwordForgot(r: PasswordForgotRequest): Promise<Settled<void>>;
+  /**
+   * Opens the link a mail brought: a pending sign-in with by_link, whose steps end in
+   * credential_set and never in a session. Call it when the person presses a button, never as the
+   * page loads, since mail scanners open links. It may be opened again until the new password is
+   * set; auth_token_invalid then.
+   */
+  loginLink(r: TokenRequest): Promise<Settled<SignInOutcome>>;
+  /**
+   * A set_credential step's password: credential_set, or pending enrol under "Require a second
+   * factor". o.keepKeys is the person's choice after a link (Pending.by_link).
+   */
+  loginSetPassword(
+    ticket: string,
+    password: string,
+    o?: { readonly keepKeys?: boolean },
+  ): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
-    r: TicketRequest,
+    r: SetPasskeyBeginRequest,
   ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
@@ -280,6 +308,17 @@ export interface AuthClient {
    */
   me(): Promise<Settled<MeResponse>>;
   updateProfile(r: ProfileRequest): Promise<Settled<MeResponse>>;
+  /**
+   * Sends six digits to an address the person wants as their name, or to the one they have, which
+   * confirms it. me().address_waiting is there while they are on their way. Without mail a new
+   * address is theirs at once, and address_waiting is absent. Call it through withStepUp.
+   */
+  addressBegin(r: AddressRequest): Promise<Settled<MeResponse>>;
+  /**
+   * Takes the digits. After auth_code_invalid read me() again: address_waiting says how many tries
+   * are left, and is gone with the digits. auth_username_taken is told here, never before.
+   */
+  addressFinish(r: AddressCodeRequest): Promise<Settled<MeResponse>>;
   stepUpPassword(r: PasswordRequest): Promise<Settled<void>>;
   /** Offered only while methods.totp.usable. */
   stepUpCode(code: string): Promise<Settled<void>>;
@@ -389,6 +428,15 @@ export interface AuthClient {
     id: number,
     r?: TemporaryPasswordRequest,
   ): Promise<Settled<TemporaryPasswordResponse>>;
+  /** What somebody has beside a password: ask them which of it is lost. */
+  adminUserFactors(id: number): Promise<Settled<FactorsView>>;
+  /**
+   * Takes from somebody what they have lost and opens the way back: a link goes to their confirmed
+   * address, or the answer has a temporary password to hand over. Every sign-in and the password
+   * end. It needs a recent full sign-in, and whoever does it can get into the account. For somebody
+   * with a passkey alone it takes the place of adminTemporaryPassword, which answers link_only.
+   */
+  adminRemoveFactors(id: number, r: LostRequest): Promise<Settled<WayBackResponse>>;
   /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
@@ -405,6 +453,11 @@ export interface AuthClient {
   adminTokens(): Promise<Settled<readonly TokenView[]>>;
   /** Withdraws one live invite by its TokenView id; a withdrawn, spent or expired one is `not_found`. */
   adminRevokeInvite(id: string): Promise<Settled<void>>;
+  /**
+   * Sends a live invite to its address by mail, while me().mail. A new one takes its place, so read
+   * the list again: the link from before ends.
+   */
+  adminSendInvite(id: string): Promise<Settled<TokenResponse>>;
   adminKeys(): Promise<Settled<readonly KeyView[]>>;
   adminRevokeKey(id: number): Promise<Settled<void>>;
   /**
@@ -774,9 +827,11 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
-    loginSetPassword: (ticket, password) =>
+    passwordForgot: (r) => empty("POST", p("/password/forgot"), r),
+    loginLink: (r) => json("POST", p("/login/link"), parseSignInOutcome, { body: r }),
+    loginSetPassword: (ticket, password, choice) =>
       json("POST", p("/login/set-password"), parseSignInOutcome, {
-        body: { ticket, password },
+        body: { ticket, password, ...(choice?.keepKeys === true ? { keep_keys: true } : {}) },
       }),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
@@ -841,6 +896,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => signedInAs("GET", p("/me")),
     updateProfile: (r) => signedInAs("POST", p("/profile/set-display-name"), r),
+    addressBegin: (r) => signedInAs("POST", p("/address/begin"), r),
+    addressFinish: (r) => signedInAs("POST", p("/address/finish"), r),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
@@ -922,6 +979,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
         body: r,
       }),
+    adminUserFactors: (id) => json("GET", p(`/users/${String(id)}/factors`), parseFactorsView),
+    adminRemoveFactors: (id, r) =>
+      json("POST", p(`/users/${String(id)}/factors/remove`), parseWayBackResponse, { body: r }),
     adminSetOwner: (id, r) =>
       json("POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
         body: r,
@@ -933,6 +993,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
     adminRevokeInvite: (id) => withSegment(id, (seg) => empty("DELETE", p(`/invites/${seg}`))),
+    adminSendInvite: (id) =>
+      withSegment(id, (seg) => json("POST", p(`/invites/${seg}/send`), parseTokenResponse)),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),
     adminRevokeKey: (id) => empty("DELETE", p(`/admin/apikeys/${String(id)}`)),
     adminSecurityLog: (q) =>

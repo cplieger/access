@@ -41,7 +41,7 @@ func usernameTaken(t *testing.T, f *fixture, name string) bool {
 func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
-	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Rights: plainRights}, 0)
+	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Rights: plainRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -78,7 +78,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	}
 	t.Run("policy", func(t *testing.T) {
 		g := newAdminWorld(t, options{}, refuseInvited{})
-		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -150,7 +150,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("expiry_cap", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -163,7 +163,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		}
 		open := newKeyIssuer(t, 0)
 		now := open.clock.now()
-		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil || !inv.ExpiresAt.Equal(now.Add(7*24*time.Hour)) {
 			t.Errorf("an unexpiring key's default invite = %v, %v; want 7 days", inv.ExpiresAt, err)
 		}
@@ -213,7 +213,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ki := newKeyIssuer(t, time.Hour)
-			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -240,7 +240,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("accepted", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -281,7 +281,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		}
 		var tokens []account.IssuedToken
 		for _, p := range []access.Principal{k, k2} {
-			inv, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -310,7 +310,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 					return err
 				},
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 					return err
 				},
 				"CreateAPIKey": func() error {

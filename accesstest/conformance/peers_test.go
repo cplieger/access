@@ -259,7 +259,7 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 	t.Run("invite_revoke", func(t *testing.T) {
 		t.Parallel()
 		w, aliceKey, bobKey := setup(t)
-		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: plainRights}, time.Hour); err != nil {
+		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: plainRights}, time.Hour, account.DeliverLink); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		invites := func() []access.OneTimeToken {

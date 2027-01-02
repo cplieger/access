@@ -32,6 +32,7 @@ type recoveryMatch struct {
 	hash     access.Hash
 	next     Next
 	methods  []access.Method
+	stakes   stakes
 }
 
 // SignInWithRecoveryCode verifies a saved recovery code and returns a
@@ -57,7 +58,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 		return s.stepAnswered(ctx, c, ticket, &entry, access.MethodRecoveryCode, LoginResult{}, err)
 	}
 	next := entry
-	next.ticket.next, next.ticket.methods, next.ticket.failed = m.next, m.methods, false
+	next.ticket.next, next.ticket.methods, next.ticket.stakes, next.ticket.failed = m.next, m.methods, m.stakes, false
 	next.ticket.recovered = m.hash.Key()
 	minted, err := s.replaceTicket(ticket, &next)
 	if err != nil {
@@ -158,10 +159,12 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	at, actor := s.signInActor(u, nil)
 	j.addReenabled(reenabled, t.ref, at, actor)
 	m.next = NextEnrol
-	if !entry.ticket.temporary.IsZero() {
+	if entry.ticket.recovers() {
 		m.next = NextSetCredential
 	}
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, m.next, false)
+	if m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, m.next, false); err == nil {
+		m.stakes, err = s.stakesIn(ctx, tx, &entry.ticket, m.next, u)
+	}
 	return refused, err
 }
 
@@ -289,7 +292,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		multiFactor:    true,
-		credentialOnly: !entry.ticket.temporary.IsZero(),
+		credentialOnly: entry.ticket.recovers(),
 		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
@@ -509,7 +512,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		multiFactor:    true,
-		credentialOnly: !entry.ticket.temporary.IsZero(),
+		credentialOnly: entry.ticket.recovers(),
 		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },

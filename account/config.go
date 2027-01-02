@@ -54,6 +54,9 @@ type Config struct {
 	// is at most once; the security log, appended in the same Update, is
 	// the durable record.
 	OnEvent func(Event)
+	// Mailer sends the mails of the sign-in. A Rules value with Mail is invalid
+	// while it is nil.
+	Mailer Mailer
 	// Breach is the client for the breached-password check. A Rules value
 	// whose Breach is not BreachOff is invalid while it is nil, at New and
 	// at every later Rules() call.

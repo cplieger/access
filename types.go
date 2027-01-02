@@ -497,6 +497,8 @@ type TokenPurpose string
 const (
 	PurposeSetup  TokenPurpose = "setup"
 	PurposeInvite TokenPurpose = "invite"
+	// PurposePasswordLink is a link by mail for a new password.
+	PurposePasswordLink TokenPurpose = "password_link"
 )
 
 // OneTimeToken is the stored record of a single-use token.
@@ -510,7 +512,8 @@ type OneTimeToken struct {
 	// for every other purpose.
 	Rights []string
 	// Username is the canonical name of the account a PurposeInvite token
-	// creates; empty for every other purpose.
+	// creates, and the address a PurposePasswordLink went to; empty for every
+	// other purpose.
 	Username string
 	// IssuedByKey is the API key whose principal issued this invite; 0 when
 	// a session or an out-of-band actor issued it. A key-issued token
@@ -519,6 +522,14 @@ type OneTimeToken struct {
 	IssuedByKey int64
 	// IssuedByUser is the user who issued this invite, or whose key did.
 	IssuedByUser int64
+	// UserID is the account a PurposePasswordLink is for, and Generation its
+	// RecoveryGeneration as the link was made: the link is good only while that
+	// one is stored. 0 for every other purpose.
+	UserID     int64
+	Generation uint64
+	// Mailed is whether a PurposeInvite token went to Username by mail and to nobody
+	// else, so whoever has it has that mailbox.
+	Mailed bool
 }
 
 // Clone returns a deep copy.
@@ -534,13 +545,14 @@ func (t OneTimeToken) LogValue() slog.Value {
 		slog.String("purpose", string(t.Purpose)),
 		slog.Int64("issued_by_key", t.IssuedByKey),
 		slog.Int64("issued_by_user", t.IssuedByUser),
+		slog.Int64("user_id", t.UserID),
 		slog.Time("expires_at", t.ExpiresAt),
 	)
 }
 
 // NewOneTimeToken mints a 256-bit token expiring ttl after now, with a
 // fresh ID. Store only the record; hand out only the plaintext.
-// IssuedByKey, Rights and Username are left for the issuer to set.
+// IssuedByKey, Rights, Username, UserID and Generation are left for the issuer to set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{

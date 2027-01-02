@@ -118,6 +118,16 @@
       ]
     }
   ],
+  "AddressCodeRequest": [
+    {
+      "name": "code"
+    }
+  ],
+  "AddressRequest": [
+    {
+      "name": "username"
+    }
+  ],
   "AuthenticationResponseJSON": [
     {
       "name": "response",
@@ -317,6 +327,32 @@
       "optional": true
     }
   ],
+  "FactorsView": [
+    {
+      "name": "passkeys",
+      "fields": [
+        {
+          "name": "created_at"
+        },
+        {
+          "name": "last_used_at",
+          "optional": true
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "id"
+        }
+      ]
+    },
+    {
+      "name": "totp"
+    },
+    {
+      "name": "recovery_code"
+    }
+  ],
   "InviteAcceptRequest": [
     {
       "name": "token"
@@ -334,6 +370,14 @@
     },
     {
       "name": "hours",
+      "optional": true
+    },
+    {
+      "name": "deliver",
+      "values": [
+        "link",
+        "mail"
+      ],
       "optional": true
     }
   ],
@@ -476,6 +520,24 @@
     },
     {
       "name": "password"
+    }
+  ],
+  "LostRequest": [
+    {
+      "name": "passkeys",
+      "optional": true
+    },
+    {
+      "name": "totp",
+      "optional": true
+    },
+    {
+      "name": "recovery_code",
+      "optional": true
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
     }
   ],
   "MeResponse": [
@@ -644,6 +706,30 @@
     },
     {
       "name": "single_user"
+    },
+    {
+      "name": "mail"
+    },
+    {
+      "name": "address_waiting",
+      "fields": [
+        {
+          "name": "ends_at"
+        },
+        {
+          "name": "again_at"
+        },
+        {
+          "name": "username"
+        },
+        {
+          "name": "tries_left"
+        },
+        {
+          "name": "failed"
+        }
+      ],
+      "optional": true
     }
   ],
   "NameRequest": [
@@ -894,6 +980,21 @@
         {
           "name": "recovered",
           "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
+          "optional": true
         }
       ],
       "optional": true,
@@ -954,6 +1055,11 @@
     {
       "name": "keep_keys",
       "optional": true
+    }
+  ],
+  "PasswordForgotRequest": [
+    {
+      "name": "username"
     }
   ],
   "PasswordRemoveRequest": [
@@ -1049,6 +1155,8 @@
             "rate_limited",
             "held_limit",
             "auth_busy",
+            "mail_busy",
+            "mail_off",
             "accounts_unavailable",
             "auth_mixed_credentials",
             "bad_body",
@@ -1221,6 +1329,21 @@
         },
         {
           "name": "recovered",
+          "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
           "optional": true
         }
       ],
@@ -1550,12 +1673,25 @@
       "optional": true
     }
   ],
+  "SetPasskeyBeginRequest": [
+    {
+      "name": "ticket"
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
+    }
+  ],
   "SetPasswordRequest": [
     {
       "name": "ticket"
     },
     {
       "name": "password"
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
     }
   ],
   "SetupPasswordRequest": [
@@ -1652,6 +1788,21 @@
         },
         {
           "name": "recovered",
+          "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
           "optional": true
         }
       ],
@@ -1775,6 +1926,9 @@
       "name": "owner_passwords_only"
     },
     {
+      "name": "password_link"
+    },
+    {
       "name": "passkeys"
     },
     {
@@ -1861,7 +2015,8 @@
       "name": "purpose",
       "values": [
         "setup",
-        "invite"
+        "invite",
+        "password_link"
       ],
       "open": true
     },
@@ -1883,6 +2038,16 @@
     },
     {
       "name": "issued_by_user",
+      "optional": true
+    },
+    {
+      "name": "mail",
+      "values": [
+        "waiting",
+        "sent",
+        "failed",
+        "unknown"
+      ],
       "optional": true
     }
   ],
@@ -1943,6 +2108,19 @@
             "refused",
             "not_admitted",
             "unreachable"
+          ],
+          "optional": true
+        },
+        {
+          "name": "no_way_in"
+        },
+        {
+          "name": "link_mail",
+          "values": [
+            "waiting",
+            "sent",
+            "failed",
+            "unknown"
           ],
           "optional": true
         }
@@ -2006,6 +2184,30 @@
     },
     {
       "name": "self",
+      "optional": true
+    }
+  ],
+  "WayBackResponse": [
+    {
+      "name": "mail",
+      "values": [
+        "waiting",
+        "sent",
+        "failed",
+        "unknown"
+      ],
+      "optional": true
+    },
+    {
+      "name": "temporary_password",
+      "fields": [
+        {
+          "name": "expires_at"
+        },
+        {
+          "name": "temporary_password"
+        }
+      ],
       "optional": true
     }
   ]

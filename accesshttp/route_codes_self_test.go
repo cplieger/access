@@ -144,6 +144,7 @@ func selfScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	addAccountScenarios(out)
 	addPasswordScenarios(out)
+	addAddressScenarios(out)
 	addPasskeyScenarios(out)
 	addSessionScenarios(out)
 	addKeyScenarios(out)

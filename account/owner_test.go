@@ -522,7 +522,7 @@ func TestFormerOwnersInvitesEnd(t *testing.T) {
 	if err := f.mem.UpdateUser(t.Context(), former); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
-	inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, former, time.Now()), account.NewUser{Username: "friend@home", Rights: adminRights}, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, former, time.Now()), account.NewUser{Username: "friend@home", Rights: adminRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite by the owner = %v", err)
 	}

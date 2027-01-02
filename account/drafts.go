@@ -104,14 +104,17 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 // creation did, or the ticket's user re-checked (ticketUserIn). A ticket a
 // password minted to enrol also needs step 1's reason to hold at step 1's
 // page: a user a new sign-in would ask for a second factor
-// (asksSecondFactor) is access.ErrTokenInvalid. A recovery's and a
-// temporary password's do not.
+// (asksSecondFactor) is access.ErrTokenInvalid. A recovery's is asked as its new
+// password was (setterIn): a second factor set up since then ends it.
 func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) {
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
+	if entry.ticket.recovers() {
+		return s.setterIn(ctx, tx, r, entry)
+	}
 	u, err := s.ticketUserIn(ctx, tx, &r.Rules, entry)
-	if err != nil || !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}) {
+	if err != nil || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, entry.ticket.page)

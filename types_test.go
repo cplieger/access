@@ -334,9 +334,9 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "OneTimeToken",
-			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Rights: userRights, IssuedByKey: 3, IssuedByUser: 8, ExpiresAt: at, Hash: NewHash("h")},
+			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Rights: userRights, IssuedByKey: 3, IssuedByUser: 8, UserID: 5, ExpiresAt: at, Hash: NewHash("h")},
 			want: map[string]any{
-				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "issued_by_user": int64(8), "expires_at": at,
+				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "issued_by_user": int64(8), "user_id": int64(5), "expires_at": at,
 			},
 		},
 		{

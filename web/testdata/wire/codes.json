@@ -12,6 +12,8 @@
   "rate_limited",
   "held_limit",
   "auth_busy",
+  "mail_busy",
+  "mail_off",
   "accounts_unavailable",
   "auth_mixed_credentials",
   "bad_body",

@@ -54,6 +54,8 @@ const (
 	CodeRateLimited             errcode.Code = "rate_limited"
 	CodeHeldLimit               errcode.Code = "held_limit"
 	CodeBusy                    errcode.Code = "auth_busy"
+	CodeMailBusy                errcode.Code = "mail_busy" // too many mails wait to be sent already
+	CodeMailOff                 errcode.Code = "mail_off"  // the app sends no mail now
 	CodeAccountsUnavailable     errcode.Code = "accounts_unavailable"
 	CodeMixedCredentials        errcode.Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
 	CodeBadBody                 errcode.Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
@@ -125,6 +127,8 @@ var codeTable = [...]codeRow{
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
 	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests, false},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
+	{CodeMailBusy, "Too many mails wait to be sent. Try again in a few minutes.", http.StatusServiceUnavailable, false},
+	{CodeMailOff, "This app sends no mail now. Hand over the link yourself.", http.StatusConflict, false},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable, true},
 	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest, false},
 	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest, false},
@@ -210,6 +214,7 @@ func CodeSpecs() map[errcode.Code]errcode.Spec {
 // Retry-After for the 503 answers that carry no limiter window.
 const (
 	busyRetryAfter        = 1 * time.Second
+	mailRetryAfter        = 1 * time.Minute
 	unavailableRetryAfter = 5 * time.Second
 )
 
@@ -222,7 +227,7 @@ func RightRequired(right string, err error) Error {
 }
 
 // NewError builds the refusal for code: Status and Detail from the code
-// table, and RetryAfter for auth_busy, accounts_unavailable and
+// table, and RetryAfter for auth_busy, mail_busy, accounts_unavailable and
 // auth_breach_check_unavailable. It panics for a code Codes does not list,
 // which is a programming error.
 func NewError(code errcode.Code, reason string, err error) Error {
@@ -235,6 +240,8 @@ func NewError(code errcode.Code, reason string, err error) Error {
 	switch code {
 	case CodeBusy:
 		e.RetryAfter = busyRetryAfter
+	case CodeMailBusy:
+		e.RetryAfter = mailRetryAfter
 	case CodeAccountsUnavailable, CodeBreachCheckUnavailable:
 		e.RetryAfter = unavailableRetryAfter
 	default:

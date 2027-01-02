@@ -169,7 +169,7 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()
 	e.createUser(t, "root@home", adminRights)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -196,6 +196,18 @@ func (v vanishing) dropActor(ctx context.Context, a account.Actor) {
 	}
 }
 
+func (v vanishing) BeginAddress(ctx context.Context, c account.Client, p access.Principal, name string) (account.Me, error) {
+	if name == "gone@home" {
+		v.drop(ctx, p)
+	}
+	return v.accountAPI.BeginAddress(ctx, c, p, name)
+}
+
+func (v vanishing) FinishAddress(ctx context.Context, c account.Client, p access.Principal, code string) (account.Me, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.FinishAddress(ctx, c, p, code)
+}
+
 func (v vanishing) CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error) {
 	v.dropActor(ctx, a)
 	return v.accountAPI.CreateUser(ctx, a, in)
@@ -216,9 +228,19 @@ func (v vanishing) AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID 
 	return v.accountAPI.AdminUnlinkOIDC(ctx, a, userID)
 }
 
-func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error) {
+func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration, how account.Delivery) (account.IssuedToken, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.CreateInvite(ctx, p, in, ttl)
+	return v.accountAPI.CreateInvite(ctx, p, in, ttl, how)
+}
+
+func (v vanishing) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.RemoveFactors(ctx, p, userID, lost)
+}
+
+func (v vanishing) SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.SendInvite(ctx, p, id)
 }
 
 func (v vanishing) RevokeInvite(ctx context.Context, p access.Principal, id string) error {

@@ -46,7 +46,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	if err := deleteUser(ctx, w.f.svc, k.p, u2.ID); err != nil {
 		t.Errorf("DeleteUser from the key = %v", err)
 	}
-	if _, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
+	if _, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink); err != nil {
 		t.Errorf("CreateInvite from the key = %v", err)
 	}
 	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, k.key.ID); err != nil {
@@ -125,7 +125,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 				},
 				"DeleteUsers": func() error { return deleteUser(ctx, w.f.svc, k.p, high.ID) },
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: tc.rights}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: tc.rights}, 0, account.DeliverLink)
 					return err
 				},
 			}
@@ -168,7 +168,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 					return err
 				},
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 					return err
 				},
 				"DeleteUsers": func() error { return deleteUser(ctx, w.f.svc, k.p, w.alice.ID) },

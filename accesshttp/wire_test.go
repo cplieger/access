@@ -140,21 +140,25 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
 	me := account.Me{
-		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
+		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true, Mail: true,
 		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+
+		AddressWaiting: &account.AddressWaiting{Address: "alice@work.example", EndsAt: at(3), AgainAt: at(2), TriesLeft: 4, Failed: true},
 	}
 	wantMe := MeResponse{
-		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
+		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true, Mail: true,
 		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+
+		AddressWaiting: &AddressWaitingView{Username: "alice@work.example", EndsAt: at(3), AgainAt: at(2), TriesLeft: 4, Failed: true},
 	}
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
-	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4), Away: access.AwayRefused}
+	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4), Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailFailed}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
 	listed.User.MadeBy = []access.Maker{{UserID: 3, Name: "sam@home"}, {KeyID: 5, Name: "backup script"}}
 	wantListed := wantUser
-	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true, Away: access.AwayRefused}
+	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true, Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailFailed}
 	wantListed.Self = true
 	wantListed.MadeBy = []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
@@ -178,12 +182,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	browser := account.ListedBrowser{ID: "b1", UserID: 7, UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	wantBrowser := BrowserView{ID: "b1", UserAgent: "Firefox", LastIP: "192.0.2.1", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	state := account.State{
-		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
-		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}
@@ -203,12 +207,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	wantRotated.Paused, wantRotated.PausedAbove = false, false
-	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
+	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Mail: account.InviteMailSent, Token: access.OneTimeToken{
 		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, IssuedByUser: 3, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
 		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, IssuedByUser: 3, IssuerLineage: []Number{3, 5},
-		CreatedAt: at(1), ExpiresAt: at(5),
+		CreatedAt: at(1), ExpiresAt: at(5), Mail: account.InviteMailSent,
 	}
 	logPage := account.LogPage{
 		Entries: []account.LogEntry{{
@@ -250,7 +254,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		name      string
 	}{
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
-		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true}},
+		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true, ByLink: &account.ByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true, ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}},
 		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},

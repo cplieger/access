@@ -139,7 +139,7 @@ func TestReasonTable(t *testing.T) {
 			want = append(want, string(r))
 		}
 		want = append(want, account.PolicyReasons()...)
-		want = append(want, "code_invalid", "code_reused", "method_locked", "current_code_invalid")
+		want = append(want, "code_invalid", "code_reused", "method_locked", "current_code_invalid", "code_expired")
 		want = append(want, account.UsernameReasons()...)
 		want = append(want, "label_empty", "label_disallowed_character", "label_too_long", "display_name_disallowed_character", "display_name_too_long")
 		want = append(want, "log_limit", "log_range", "log_kind", "log_id")

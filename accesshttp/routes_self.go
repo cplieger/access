@@ -31,6 +31,32 @@ func serveProfile(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAddressBegin(h *Handler, c *call) error {
+	req, err := decodeJSON[AddressRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	me, err := h.acct.BeginAddress(c.r.Context(), c.client, c.p, req.Username)
+	if err != nil {
+		return err
+	}
+	c.answer(meResponse(h.acct.Rights(), &me))
+	return nil
+}
+
+func serveAddressFinish(h *Handler, c *call) error {
+	req, err := decodeJSON[AddressCodeRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	me, err := h.acct.FinishAddress(c.r.Context(), c.client, c.p, req.Code)
+	if err != nil {
+		return err
+	}
+	c.answer(meResponse(h.acct.Rights(), &me))
+	return nil
+}
+
 func serveStepUpPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[PasswordRequest](c.w, c.r)
 	if err != nil {

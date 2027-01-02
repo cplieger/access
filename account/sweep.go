@@ -69,6 +69,11 @@ func (s *Service) sweep(ctx context.Context) {
 	}
 	s.pending.prune(now)
 	s.shown.prune(now)
+	s.links.prune(now)
+	s.digits.prune(now)
+	s.notes.prune(now)
+	s.inviteMails.prune(now)
+	s.linkMails.prune(now)
 	if ctx.Err() != nil {
 		return
 	}

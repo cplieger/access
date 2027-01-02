@@ -30,12 +30,15 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseFactorsView,
+  parseWayBackResponse,
   parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
 import type { Validator } from "../wire.js";
 import {
+  INVITE_DELIVERIES,
   object,
   req,
   opt,
@@ -67,12 +70,17 @@ import type {
   PendingAttemptRequest,
   PendingCreateRequest,
   PendingLinkByAdminRequest,
+  AddressCodeRequest,
+  AddressRequest,
+  LostRequest,
   ProfileRequest,
   RedirectRequest,
   RegisterPasskeyBeginRequest,
   RegisterPasswordRequest,
   SSORequest,
   SecondFactorProof,
+  PasswordForgotRequest,
+  SetPasskeyBeginRequest,
   SetPasswordRequest,
   SetupPasswordRequest,
   StepUpCodeRequest,
@@ -115,6 +123,21 @@ const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
   password: req(str),
 });
 
+const numberList: Validator<readonly number[]> = (v) =>
+  Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
+    ? [...(v as number[])]
+    : undefined;
+const parseLostRequest: Validator<LostRequest> = object({
+  totp: opt(bool),
+  recovery_code: opt(bool),
+  passkeys: opt(numberList),
+  keep_keys: opt(bool),
+});
+
+const parseAddressRequest: Validator<AddressRequest> = object({ username: req(str) });
+
+const parseAddressCodeRequest: Validator<AddressCodeRequest> = object({ code: req(str) });
+
 const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
 
 const parsePasswordRequest: Validator<PasswordRequest> = object({
@@ -153,10 +176,6 @@ const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
   username: opt(str),
 });
 
-const numberList: Validator<readonly number[]> = (v) =>
-  Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
-    ? [...(v as number[])]
-    : undefined;
 const parseDeleteRequest: Validator<DeleteRequest> = object({
   users: opt(numberList),
   keys: opt(numberList),
@@ -172,9 +191,19 @@ const parseCodeRequest: Validator<CodeRequest> = object({
 
 const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
 
+const parsePasswordForgotRequest: Validator<PasswordForgotRequest> = object({
+  username: req(str),
+});
+
 const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
   ticket: req(str),
   password: req(str),
+  keep_keys: opt(bool),
+});
+
+const parseSetPasskeyBeginRequest: Validator<SetPasskeyBeginRequest> = object({
+  ticket: req(str),
+  keep_keys: opt(bool),
 });
 
 const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
@@ -284,6 +313,7 @@ const parseInviteRequest: Validator<InviteRequest> = object({
   username: req(str),
   rights: req(stringList),
   hours: opt(int),
+  deliver: opt((v) => INVITE_DELIVERIES.find((d) => d === v)),
 });
 
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
@@ -319,6 +349,11 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PasswordRemoveRequest: parsePasswordRemoveRequest,
   PasswordRequest: parsePasswordRequest,
   PendingLinkResponse: parsePendingLinkResponse,
+  AddressRequest: parseAddressRequest,
+  LostRequest: parseLostRequest,
+  FactorsView: parseFactorsView,
+  WayBackResponse: parseWayBackResponse,
+  AddressCodeRequest: parseAddressCodeRequest,
   ProfileRequest: parseProfileRequest,
   RedirectRequest: parseRedirectRequest,
   SecondFactorProof: parseSecondFactorProof,
@@ -327,6 +362,8 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   ActivityView: parseActivityView,
   BrowserView: parseBrowserView,
   SessionView: parseSessionView,
+  PasswordForgotRequest: parsePasswordForgotRequest,
+  SetPasskeyBeginRequest: parseSetPasskeyBeginRequest,
   SetPasswordRequest: parseSetPasswordRequest,
   SetupPasswordRequest: parseSetupPasswordRequest,
   Signals: parseWebAuthnSignals,

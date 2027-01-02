@@ -63,7 +63,7 @@ func heldFixture(t *testing.T, r account.Rules, edit func(*account.Config)) (*sf
 func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket access.Secret) (resume func() error) {
 	t.Helper()
 	return heldAtHash(t, h, func() error {
-		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword))
+		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword), false)
 		return err
 	})
 }
@@ -129,7 +129,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
 		next := recoveryOf(t, f, alice)
 		requireEnded(t, f, resume(), alice, 0)
-		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword))
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword), false)
 		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// SetPassword revokes the temporary password; removing that password
@@ -240,7 +240,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			finish func(t *testing.T, f *sfFixture, ticket access.Secret) error
 		}{
 			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
 				return err
 			}},
 			{"staged_totp", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
@@ -273,6 +273,6 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 // Rules.RequireSecondFactor.
 func staged(t *testing.T, f *sfFixture, ticket access.Secret) access.Secret {
 	t.Helper()
-	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
 	return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 }

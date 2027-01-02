@@ -4,6 +4,22 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## People get a new password by mail
+
+An app that sends no mail changes only what steps 2 and 4 to 7 name.
+
+1. **Set the mail up** ([Mail](mail.md#set-it-up)). An app with the settings of the sign-in names `Pages` and a `Sealer` in `signin.Config`, and gives `set.Mailer()` to `account.Config.Mailer`. It registers `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in its generator, which refuses to run without them. Any other gives a `mailsend.Sender` there, and sets `Rules.Mail` while mail is on.
+2. **Offer the button for a lost phone** in your list of people, for an app with several: `authAdminUserFactors` and `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)). It works without mail too. With mail, `authAdminTemporaryPassword` refuses somebody who has a passkey alone (`link_only`), and this button sends them a link.
+3. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
+4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
+5. **`Service.CreateInvite` takes one more value,** how the invitation goes out. Pass `account.DeliverLink` for what it did until now.
+6. **A store of your own** keeps three more fields of `access.OneTimeToken`: `UserID`, `Generation` and `Mailed`.
+7. **The tables of `accessdb` changed,** so the accounts start empty with this version. Keep a copy of the old file if you may go back: the version before does not open the new one.
+
+A temporary password asks for a recovery code its person still has, also while nobody has to have a second factor. Whoever removes their authenticator app then loses the code with it.
+
+`address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
+
 ## Two commands on the server for the way into the app
 
 Nothing breaks. `accessadmin.Config` has `AddProxy` and `ResetReach`, for `set-address <address> --proxy <proxy>` and the new command `reset-reach`. An app with the section `reachapi` of `storewire` gives `reach.AddProxy` and `reach.Reset` ([Commands on the server](server-commands.md)). Without them both answer `no_reach_settings`.

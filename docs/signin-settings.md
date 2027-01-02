@@ -1,6 +1,6 @@
 # The settings of the sign-in
 
-The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, and how long somebody stays signed in. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
+The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, how long somebody stays signed in, and the mail server that links for a new password go through. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
 
 ## What a person does
 
@@ -24,6 +24,8 @@ set, err := signin.New(signin.Config{
 	App: "notes", Title: "Notes", ReadRight: "settings",
 	Rules: account.Rules{KeyPrefix: "notes_", SetupTokenRequired: locality.TokenRequired}, // what your app decides by itself
 	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
+	Sealer: settingsSealer, // seals the password of the mail server; its key lies beside the file and stays the same
+	Pages: mailsend.Pages{Password: "/signin#link=", Invitation: "/signin#invite="}, // your pages behind the links in a mail
 })
 // The settings lie in the file of the accounts: one save writes both.
 file := sqlitestore.File{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}
@@ -37,6 +39,7 @@ accounts, err := account.New(ctx, account.Config{
 	Store: store, Authenticator: authn,
 	Rules:      set.Rules,
 	FirstOwner: set.FirstOwner(), // saves the address with the first owner
+	Mailer:     set.Mailer(),
 	TOTP:       account.TOTPConfig{Sealer: sealer, Issuer: "Notes"}, // the first setup asks for an authenticator app
 	// ...
 })
@@ -44,8 +47,9 @@ accounts, err := account.New(ctx, account.Config{
 adapter, err := set.Adapter(accounts, own) // for the Adapters of your table; own is your app's own settingsapi.Set, if it has one
 ```
 
-- **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
+- **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor`, `OwnerPasswordsOnly` and `Mail`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
+- **`Pages`** names your pages for the links in a mail, one for a new password and one for an invitation: a path, and what stands before the secret behind the `#`. An app for one person leaves `Invitation` empty. An app that leaves `Pages` out has no section for a mail server, so nobody switches on what cannot work. With it, `Mailer` in `account.Config` is `set.Mailer()`, and `Adapter` refuses an app that forgot it. `Sealer` seals the password of the mail server in the file, with a key your app keeps for good. Call `set.Shutdown` when your app stops, and append `set.Conditions(ctx)` to your conditions. `set.Secrets()` has the password of the mail server for what filters your log.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. For these take the section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`: `reach.Definition()` in `Sections`, `reach.Row()` in `Rows` and `reach.Apply` as `Landed`. In this file it still counts on the day when the file with your other settings is damaged. The sign-in has to know the same proxies: give `access.Config.ClientAddr` a function that asks the ports for them, `ports.TrustedProxies().Live()`, or everybody behind the proxy counts as one visitor, and ten wrong passwords of one hold up all others ([Authenticator configuration](configuration.md#authenticator-configuration) has the function). An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered, and after `SetAddress` too. Without it they take effect a moment later, by the store's `OnSaved`.
 - **`Adapter`** answers for your app's own settings too. Give it your `settingsapi.Set` in place of calling `settingsapi.Adapter` yourself: a table takes one adapter of that package.
@@ -55,10 +59,13 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 
 ## The calls
 
+Register `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in the generator of your app's document if you name `Pages`. It refuses to run without them.
+
 | Call | Address | What it does |
 | --- | --- | --- |
 | `signin.address.get`, `signin.factors.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/factors`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
 | `signin.address.save`, `signin.factors.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/factors`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
+| `signin.mail.get`, `signin.mail.save`, `signin.mail.save.check`, `signin.mail.test` | `/signin/mail`, `/signin/mail/check`, `POST /signin/mail/test` | The same for [the mail server](#the-mail-server), for an app with `Pages`, and a test mail |
 | `signin.address.save.check`, `signin.factors.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/factors/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
@@ -111,6 +118,34 @@ While `second_factor` is off, show every admin that the app belongs into the hom
 
 **A stored value that this version does not take** is the condition `settings_invalid`, for example after an update that moved a limit. Add `settings.ConditionCodes()` of `sqlitestore` to your list of codes and what `set.Conditions(ctx)` answers to your status. It has your own sections too. When it answers an error, nobody can tell now: give `health.LastKnown` the names of `settings.ConditionCodes()` as unknown, so that the problem stays. The sign-in goes on: a name that is none is left out, and a switch that nobody can read counts as on.
 
+## The mail server
+
+`mail` is there for an app that names `Pages`. An owner names a server, sends a test, and saves. From then on people confirm their address and ask for a new password themselves ([Mail](mail.md)).
+
+```json
+{ "value": { "enabled": true, "host": "smtp.example.org", "port": 587, "encryption": "starttls", "from": "notes@example.org", "username": "notes", "certificate": "" }, "secrets": { "password": "..." } }
+```
+
+- **`encryption`** is `tls`, usually at port 465, `starttls`, usually at 587, or `none`. A server that does not offer STARTTLS gets nothing. `none` is for a relay at home and takes no name. The links cross the network in clear then, which the page should say.
+- **`certificate`** is the certificate of your own authority, for a server at home. No setting leaves the check out.
+- **The password** is sealed in the file and never read back. `secrets.password` of the read says `usable`, `not_set` or `again`, where it has to be typed once more.
+
+| Code | When | What helps |
+| --- | --- | --- |
+| `mail_password_needs_encryption` | A name and `none` | Another encryption, or no name |
+| `mail_password_missing` | A name and no password | Type it |
+| `mail_needs_address` | A warning. Mail is on, and the app has no address, or this save leaves it without one | Give the app an address. Each link begins with it, so nothing but the test goes out without one |
+
+`signin.mail.test` (`POST /signin/mail/test`) takes `value` and `secrets` like a save, and `to`, the address the test goes to. It saves nothing and answers within half a minute:
+
+```json
+{ "outcome": "recipient_refused", "reply": 550, "said": "5.1.1 no such person here", "help": "The server does not take mail for the address the test went to." }
+```
+
+`outcome` is `sent`, or `host_unknown`, `unreachable`, `encryption_mismatch`, `certificate`, `sign_in_not_offered`, `sign_in_refused`, `relay_refused`, `sender_refused`, `recipient_refused`, `try_later` or `failed`. Show `help`, and `said` beside it. One test runs at a time, and ten an hour.
+
+Once the server took a mail for nobody, `set.Conditions(ctx)` has `mail_failing` with the same word in `reason`. It ends with the next mail that goes out, with a test that passes for the saved server, with another server, and while mail is switched off. After three refused sign-ins the app sends nothing more until an owner saves another server, name or password, or a test passes. "Forgot your password?" is gone from the sign-in page until then.
+
 ## From the server
 
 A home whose router cannot reach its own public name never opens the app by its address. The command `set-address` saves it there ([Commands on the server](server-commands.md)):
@@ -126,7 +161,7 @@ accessadmin.Config{
 
 ## Backups
 
-All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
+All of these settings belong to the installation. A backup that is restored, or a file that is imported, changes none of them. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. The command `store restore` shows them with your own if `backup.Config.Settings` names `set.Settings()` for the file they lie in. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
 
 ## When the settings cannot be read
 

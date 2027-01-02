@@ -488,7 +488,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 		}},
 		{name: "invite", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
 			admin := mustUser(t, f.mem, "inviter@home", adminRights)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: name, Rights: plainRights}, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: name, Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				return nil, err
 			}

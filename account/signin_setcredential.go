@@ -28,10 +28,11 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 // SetCredentialPassword completes ticket's NextSetCredential step with a
 // chosen password, written or, after a recovery code and under
 // Rules.RequireSecondFactor with no kept factor proved, held unwritten in a
-// NextEnrol sign-in.
+// NextEnrol sign-in. keepKeys is the person's choice after a link (ByLink), and nothing
+// after a temporary password, whose issue ended the keys.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) {
+func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret, keepKeys bool) (LoginResult, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -40,6 +41,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	if r.passwordRests(&entry.user) || !slices.Contains(entry.ticket.methods, access.MethodPassword) {
 		return LoginResult{}, ErrPasswordOwnerOnly
 	}
+	entry.ticket.keepKeys = keepKeys
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	var (
 		hash  access.Hash
@@ -202,10 +204,11 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 }
 
 // SetCredentialPasskeyBegin starts registering a passkey for the
-// NextSetCredential ticket names, at c's page origin.
+// NextSetCredential ticket names, at c's page origin; keepKeys is
+// SetCredentialPassword's.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) {
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, keepKeys bool) (PendingCeremony, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -223,12 +226,15 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, now)
+	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket, ticket: keeping(keepKeys)}, now)
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	return PendingCeremony{ID: id, Options: options}, nil
 }
+
+// keeping is a ticket that holds keepKeys alone, for the ceremony to carry it.
+func keeping(keepKeys bool) ticket { return ticket{keepKeys: keepKeys} }
 
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
@@ -250,6 +256,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		return CredentialSet{}, access.ErrTokenInvalid
 	}
 	ticket := cer.ticketID
+	entry.ticket.keepKeys = cer.ticket.keepKeys
 	set, on := r.passkeyOps()
 	if !on {
 		return CredentialSet{}, ErrPasskeysUnavailable
@@ -269,9 +276,12 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			actor := EventActor{UserID: u.ID}
+			actor, had := EventActor{UserID: u.ID}, !u.PasswordHash.IsZero()
 			if spendErr := s.spendTicketIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
+			}
+			if had && u.PasswordHash.IsZero() { // a link's: a temporary password's issue took it
+				j.add(Event{Kind: EventPasswordRemoved, At: s.now(), UserID: u.ID, Method: access.MethodPassword, Actor: actor})
 			}
 			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
