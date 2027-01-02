@@ -166,6 +166,20 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 	}
 }
 
+// TestHoldOfAKeyOutlastsANewPassword: whoever changes how they sign in starts none of
+// their programs again.
+func TestHoldOfAKeyOutlastsANewPassword(t *testing.T) {
+	t.Parallel()
+	w := newAdminWorld(t, options{}, nil)
+	m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
+	session, key := w.f.hold(t, w.f.sessionPrincipal(t, w.alice, time.Now())), w.f.hold(t, m.p)
+	if _, err := w.f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{}); err != nil {
+		t.Fatalf("SetTemporaryPassword: %v", err)
+	}
+	wantEnded(t, "the user's session", session)
+	wantHeld(t, "the user's key", key)
+}
+
 // TestHoldKeptOnStepUpLapse: the standard's rule 2.10, a held request never
 // ends because a step-up lapsed, nor on a change to none of its inputs (a
 // second sign-in of its user).

@@ -135,7 +135,7 @@ func addrless(v CredentialVerifier) verifyStep {
 func (a *Authenticator) there(ctx context.Context, p Principal) (Principal, error) {
 	still := a.still.Load()
 	for range 2 {
-		if still == nil || p.source != sourceSession && p.source != sourceAPIKey || p.User.Owner || p.User.OIDC.IsZero() {
+		if still == nil || p.source != sourceSession && p.source != sourceAPIKey || p.User.Owner || p.User.OIDC.IsZero() && p.User.Away == "" {
 			return p, nil
 		}
 		again, err := (*still)(ctx, p.User.ID, p.User.Away != "")

@@ -29,11 +29,10 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket masked.Secret,
 // SetCredentialPassword completes ticket's NextSetCredential step with a
 // chosen password, written or, after a recovery code and under
 // Rules.RequireSecondFactor with no kept factor proved, held unwritten in a
-// NextEnrol sign-in. keepKeys is the person's choice after a link (ByLink), and nothing
-// after a temporary password, whose issue ended the keys.
+// NextEnrol sign-in.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password masked.Secret, keepKeys bool) (LoginResult, error) {
+func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password masked.Secret) (LoginResult, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -42,7 +41,6 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	if r.passwordRests(&entry.user) || !slices.Contains(entry.ticket.methods, access.MethodPassword) {
 		return LoginResult{}, ErrPasswordOwnerOnly
 	}
-	entry.ticket.keepKeys = keepKeys
 	password = masked.NewSecret(norm.NFC.String(password.Reveal()))
 	var (
 		hash  access.Hash
@@ -205,11 +203,10 @@ func (s *Service) setAnswered(ticket masked.Secret, entry *pending, out LoginRes
 }
 
 // SetCredentialPasskeyBegin starts registering a passkey for the
-// NextSetCredential ticket names, at c's page origin; keepKeys is
-// SetCredentialPassword's.
+// NextSetCredential ticket names, at c's page origin.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret, keepKeys bool) (PendingCeremony, error) {
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret) (PendingCeremony, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -227,15 +224,12 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket, ticket: keeping(keepKeys)}, now)
+	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, now)
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	return PendingCeremony{ID: id, Options: options}, nil
 }
-
-// keeping is a ticket that holds keepKeys alone, for the ceremony to carry it.
-func keeping(keepKeys bool) ticket { return ticket{keepKeys: keepKeys} }
 
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
@@ -257,7 +251,6 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		return CredentialSet{}, access.ErrTokenInvalid
 	}
 	ticket := cer.ticketID
-	entry.ticket.keepKeys = cer.ticket.keepKeys
 	set, on := r.passkeyOps()
 	if !on {
 		return CredentialSet{}, ErrPasskeysUnavailable

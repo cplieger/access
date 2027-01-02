@@ -78,16 +78,6 @@ type PasswordForgotRequest struct {
 type SetPasswordRequest struct {
 	Ticket   string `json:"ticket" wire:"nonempty"`
 	Password string `json:"password" wire:"nonempty"`
-	// KeepKeys keeps the API keys and the invites that end with the old password
-	// after a link by mail (Pending.ByLink).
-	KeepKeys bool `json:"keep_keys,omitempty"`
-}
-
-// SetPasskeyBeginRequest is authLoginSetPasskeyBegin's body.
-type SetPasskeyBeginRequest struct {
-	Ticket string `json:"ticket" wire:"nonempty"`
-	// KeepKeys is SetPasswordRequest's.
-	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
 // AddressRequest is authAddressBegin's body: the address the user wants to have as their
@@ -257,9 +247,6 @@ type PasswordRequest struct {
 type PasswordChangeRequest struct {
 	CurrentPassword string `json:"current_password,omitempty"`
 	Password        string `json:"password" wire:"nonempty"`
-	// KeepKeys keeps the user's API keys and the invites they gave, which end
-	// otherwise.
-	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
 // PasswordRemoveRequest is authPasswordRemove's body: the password being
@@ -329,12 +316,6 @@ type OwnerRequest struct {
 	Owner bool `json:"owner"`
 }
 
-// TemporaryPasswordRequest is authAdminTemporaryPassword's body.
-type TemporaryPasswordRequest struct {
-	// KeepKeys keeps the user's API keys, which end otherwise.
-	KeepKeys bool `json:"keep_keys,omitempty"`
-}
-
 // TemporaryPasswordResponse is a temporary password, shown once: the person
 // enters it on the sign-in form and then sets their own.
 type TemporaryPasswordResponse struct {
@@ -364,9 +345,6 @@ type LostRequest struct {
 	Passkeys     []Number `json:"passkeys,omitempty"` // IDs of FactorsView
 	TOTP         bool     `json:"totp,omitempty"`
 	RecoveryCode bool     `json:"recovery_code,omitempty"`
-	// KeepKeys keeps the person's API keys and the invites they gave, which end
-	// otherwise.
-	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
 // WayBackResponse is account.WayBack: how the person gets in again, by a mail or, where
@@ -588,13 +566,9 @@ type Pending struct {
 	ByLink    *PendingByLink  `json:"by_link,omitempty"`   // a link by mail opened it
 }
 
-// PendingByLink is account.ByLink: whose new password the page asks for, and how many
-// API keys and invites end with the old one unless keep_keys keeps them, both counted
-// at set_credential and 0 before it.
+// PendingByLink is account.ByLink: whose new password the page asks for.
 type PendingByLink struct {
 	Username string `json:"username"`
-	APIKeys  Count  `json:"api_keys"`
-	Invites  Count  `json:"invites"`
 }
 
 // PendingMethod is an access.Method a pending sign-in's step accepts; no
@@ -1359,7 +1333,7 @@ func pendingView(p *account.Pending) *Pending {
 	}
 	out := &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
 	if l := p.ByLink; l != nil {
-		out.ByLink = &PendingByLink{Username: l.Username, APIKeys: Count(l.APIKeys), Invites: Count(l.Invites)}
+		out.ByLink = &PendingByLink{Username: l.Username}
 	}
 	return out
 }

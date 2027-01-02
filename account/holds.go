@@ -41,6 +41,8 @@ func endHolds(reg *heldreqs.Registry, ev *Event) {
 		reg.EndSessions(ev.SessionIDs, fmt.Errorf("%w: %s: %w", access.ErrHoldEnded, ev.Kind, errHeldSessionGone))
 	case holdsOfKey:
 		reg.EndKey(ev.KeyID, false, fmt.Errorf("%w: %s: %w", access.ErrHoldEnded, ev.Kind, errHeldKeyGone))
+	case holdsButKeys:
+		reg.EndUserButKeys(ev.UserID, fmt.Errorf("%w: %s", access.ErrHoldEnded, ev.Kind))
 	default:
 		reg.EndUser(ev.UserID, false, fmt.Errorf("%w: %s", access.ErrHoldEnded, ev.Kind))
 	}

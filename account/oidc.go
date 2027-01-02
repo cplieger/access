@@ -909,10 +909,41 @@ func (s *Service) guardUnlinkIn(ctx context.Context, tx Tx, u *access.User) erro
 	return s.guardLastMethod(ctx, tx, r, u, credential{method: access.MethodOIDC})
 }
 
+// unlink takes u's link off. What rests, since the provider lets u in no more, goes on
+// resting until they have signed in again (backIn, seenIn). The caller writes u.
+func (s *Service) unlink(ctx context.Context, tx Tx, u *access.User) error {
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rests, err := restsIn(ctx, tx, &r, u)
+	if err != nil {
+		return err
+	}
+	why := u.Away
+	s.setLink(u, access.OIDCIdentity{}, "")
+	if rests {
+		u.Away = why
+	}
+	return nil
+}
+
+// backIn ends the rest of what u has, whom unlink took off the provider, once they have
+// signed in by another way.
+func backIn(ctx context.Context, tx Tx, u *access.User) error {
+	if u.Away == "" || !u.OIDC.IsZero() {
+		return nil
+	}
+	u.Away = ""
+	return tx.UpdateUser(ctx, u)
+}
+
 // unlinkWriteIn removes target's link and ends every session of it, each
 // journalled.
 func (s *Service) unlinkWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User) error {
-	s.setLink(target, access.OIDCIdentity{}, "")
+	if err := s.unlink(ctx, tx, target); err != nil {
+		return err
+	}
 	endGrants(target)
 	if err := cmp.Or(tx.UpdateUser(ctx, target), tx.DeleteProviderCheck(ctx, target.ID)); err != nil {
 		return err

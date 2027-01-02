@@ -208,8 +208,7 @@ func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pe
 	next := *entry
 	next.user = *u
 	next.ticket.next, next.ticket.methods, next.ticket.proved, next.ticket.failed = NextSetCredential, methods, true, false
-	next.ticket.stakes, err = s.stakesIn(ctx, tx, &entry.ticket, NextSetCredential, u)
-	return &next, nil, err
+	return &next, nil, nil
 }
 
 // refusedDormant reports whether step 1 refuses u's temporary password rec as

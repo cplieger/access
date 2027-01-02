@@ -85,11 +85,11 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
-An app on [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) takes [`accesswire.ClientAddr`](accesswire.md), which reads all of this from the request and the proxies your app trusts:
+An app that opens its ports with `OpenPorts` of [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) asks `ports.Visitor(r)`, which says all of this as the port judged the request when it arrived:
 
 ```go
 access.Config{
-	ClientAddr: func(r *http.Request) access.ClientAddr { return accesswire.ClientAddr(r, trusted()...) }, // the proxies of now
+	ClientAddr: func(r *http.Request) access.ClientAddr { return access.ClientAddr(ports.Visitor(r)) },
 }
 ```
 
@@ -397,7 +397,7 @@ A correct password resets the password's failure count of new browsers, or takes
 
 A live temporary password at step 1 is spent and answers `Pending` `NextSecondFactor` for a user who kept a second factor, whose code, passkey or recovery code then answers `Pending` `NextSetCredential` in its place, and `NextSetCredential` at once for anybody else. That step's methods are `password`, and `passkey` while passkeys are allowed and the user is no owner. It has none while `RequireSecondFactor` leaves nothing to enrol. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password, NFC-normalised as it is hashed, as every password write does, refuses the temporary password itself in any spelling that normalises to it with `is_temporary_password`, and writes it; under `RequireSecondFactor` with no kept second factor passed, and after a recovery code under either setting, it writes nothing and answers a `NextEnrol` ticket holding it, which the enrolment finish writes with the factor and a recovery code. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` (`authLoginSetPasskeyBegin` and `authLoginSetPasskeyFinish`) register a passkey under either setting. Whichever step writes the replacement answers `account.CredentialSet` (the `LoginResult` and `EnrolmentResult` arm, `credential_set` on the wire, with the recovery code an enrolment issued) and creates no session, so the person signs in with the new credential next ([Using it](totp.md#using-it)).
 
-`OpenLink` (`authLoginLink`) opens the same steps for [a link by mail](mail.md#a-link-for-a-new-password), with `Pending.ByLink` set. It spends nothing: the old password works and the link stays good until the step that writes the new credential, whose write also ends the known browsers and, unless `keepKeys` is set, the API keys and the invites. Opening the link again ends the steps from before.
+`OpenLink` (`authLoginLink`) opens the same steps for [a link by mail](mail.md#a-link-for-a-new-password), with `Pending.ByLink` set. It spends nothing: the old password works and the link stays good until the step that writes the new credential, whose write also ends the known browsers. API keys and invites stay. Opening the link again ends the steps from before.
 
 A temporary password's ticket carries the user's `RecoveryGeneration` as step 1 read it and finishes only while the stored value still matches. A new issue, `SetPassword`, a change of the owner flag or the enabled state, one that gives or takes `users`, by an admin or by single sign-on, `ResetSecondFactor` and the ticket's own finish raise it in their transaction, so a request that read the ticket before any of them, one hashing a chosen password included, answers `access.ErrTokenInvalid` and writes nothing.
 
@@ -450,6 +450,14 @@ A refusal names its code with an `*access.Error` on its chain whose `Code` `Owne
 ### Changing an account
 
 `Service.UpdateUser(ctx, p, id, change)` sets any of `UserChange`'s `Rights`, `Enabled` and `Username` for a session or a key with the right `users`, asking the Policy `OpSetRights`, `OpSetEnabled` and `OpRename` for the fields it sets, in that order. A new username meets the rule every creation path applies (`*UsernameError`, 400 `auth_username_invalid`) and must be free (`ErrUsernameTaken`, 409 `auth_username_taken`), with nothing written on either refusal. The account keeps its passkeys, which bind to its WebAuthn user handle, its sessions and its keys; its old name then signs in no one, and the rename journals `user_renamed`. `Rights` is the whole new list. Giving `users`, or changing somebody who has it, takes an owner's session. `SingleOwnerPolicy` refuses a rename. `accesshttp` serves it as `authAdminUserUpdate` (`POST {Prefix}/users/{id}/update`) with `username` in `UserUpdateRequest`.
+
+### What a new password leaves alone
+
+A new password ends the person's other sign-ins, and a temporary password they gave to somebody else. By a link in a mail and after a lost phone the browsers the account knows are forgotten too. Their API keys go on working, a stream that a program holds open with one included, and the invitations they gave stay open, whoever sets the password and by whatever way: on the account page, by a link in a mail, in place of a temporary password, or after a lost phone. Replacing an API key is a task of its own, with programs to change.
+
+Your account page may show the API keys beside the password, but no tick and no step ties the two together. Somebody who fears that another person knew the old password looks through that list. It says when each API key was made and last used, and `authKeyRevoke` takes one away. Whoever may invite people looks through the open invitations as well.
+
+What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more and nothing else does, such as between a temporary password and their own ([Is somebody still there](identity.md#is-somebody-still-there)).
 
 ### Owners
 

@@ -24,10 +24,6 @@ type TemporaryPasswordOptions struct {
 	// the sign-in with the temporary password asks for one of them before
 	// the new credential is set.
 	ResetSecondFactor bool
-	// KeepKeys keeps the user's API keys, which the issue otherwise deletes,
-	// and the open invites the user or a key of theirs issued, which it
-	// otherwise withdraws.
-	KeepKeys bool
 }
 
 // IssuedTemporaryPassword is what an issue decided, to show its holder's
@@ -44,8 +40,6 @@ type IssuedTemporaryPassword struct {
 	Dormant bool
 	// PasswordKept is a Dormant issue that kept a password the user holds.
 	PasswordKept bool
-	// KeysEnded is how many API keys of the user it ended.
-	KeysEnded int
 }
 
 // SetTemporaryPassword issues userID a temporary password, returned to show
@@ -212,8 +206,7 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, dorma
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
-// ResetSecondFactor, unless KeepKeys the keys and the invites the user or a key
-// issued, then every session, each journalled.
+// ResetSecondFactor, then every session, each journalled. API keys and invites stay.
 func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, iss *tempIssue, actor EventActor) error {
 	if iss.opts.ResetSecondFactor {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
@@ -224,19 +217,6 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 		for _, id := range ids {
 			j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: u.ID, PasskeyID: id, Actor: actor})
 		}
-	}
-	if !iss.opts.KeepKeys {
-		withdrawn, err := s.withdrawInvites(ctx, tx, u.ID, actor) // first, while the keys' are there
-		if err != nil {
-			return err
-		}
-		keys, err := deleteUserKeys(ctx, tx, u.ID)
-		if err != nil {
-			return err
-		}
-		iss.out.KeysEnded = len(keys)
-		s.addKeysRevoked(j, u.ID, keys, actor)
-		j.add(withdrawn...)
 	}
 	sessions, err := tx.DeleteUserSessions(ctx, u.ID, "")
 	if err != nil {
