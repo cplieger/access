@@ -44,7 +44,8 @@ type Config struct {
 	// does, so data it cannot read is an error and no key. It makes a file where none is,
 	// and takes one from before a change of the key where that is there. It never replaces one:
 	// where the right file is there, or one of another installation, or another call was faster,
-	// it answers [ErrKeyThere]. The app goes by the key from its next start. Nil is an app that keeps nothing sealed.
+	// it answers [ErrKeyThere], and [ErrKeyGone] where no file is while the running app still
+	// has its key. The app goes by the key from its next start. Nil is an app that keeps nothing sealed.
 	NewKey func(ctx context.Context) (sealed int, err error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
@@ -158,6 +159,10 @@ var (
 // ErrKeyThere is what Config.NewKey answers while a key file is there that it neither takes
 // nor replaces.
 var ErrKeyThere = errors.New("accessadmin: the key file is there")
+
+// ErrKeyGone is what Config.NewKey answers while the key file is not in its place and the
+// running app still has its key. A stop would lose it.
+var ErrKeyGone = errors.New("accessadmin: the key file is gone, and the app still has its key")
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	switch req.Verb { // the accounts may wait for these two

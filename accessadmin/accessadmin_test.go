@@ -459,16 +459,20 @@ func TestAProxy(t *testing.T) {
 }
 
 // TestANewKey says how much no longer opens and how people get in, works while the
-// accounts are not open, and makes nothing while the old key is there.
+// accounts are not open, and makes nothing while the old key is there, in its file or in the
+// running app alone.
 func TestANewKey(t *testing.T) {
 	t.Parallel()
 	made := 0
 	h := newHost(t, func(h *host) {
 		h.newKey = func(context.Context) (int, error) {
-			if made++; made > 1 {
+			switch made++; made {
+			case 1:
+				return 7, nil
+			case 2:
 				return 0, accessadmin.ErrKeyThere
 			}
-			return 7, nil
+			return 0, accessadmin.ErrKeyGone
 		}
 	})
 	h.open = false
@@ -478,6 +482,9 @@ func TestANewKey(t *testing.T) {
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
 		t.Errorf("new-key with a key there = %d, %q", code, say)
+	}
+	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_gone)") || !strings.Contains(say, "Do not stop or restart the app") {
+		t.Errorf("new-key while only the app has the key = %d, %q; want the file put back first", code, say)
 	}
 	if code, _, say := newHost(t).run(t, "new-key"); code != 1 || !strings.Contains(say, "(no_key_file)") {
 		t.Errorf("new-key of an app with none = %d, %q", code, say)

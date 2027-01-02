@@ -52,6 +52,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
 		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
+		{ErrKeyGone, "key_gone", "the key file is not in its place, and the app still has its key. Put the file back first, from a backup or from where it went. Do not stop or restart the app before that: its key would be lost. With the file back it needs no other key"},
 		{ErrKeyThere, "key_there", "a key file is there. If it is the right one, the app needs no other one. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 	} {

@@ -170,6 +170,9 @@ func newKey(ctx context.Context, set *sqlitestore.Set, keys *sealed.KeyFile) (in
 	if err != nil {
 		return 0, err
 	}
+	if _, err := sealed.OpenKeyFileReadOnly(ctx, keyFile); errors.Is(err, sealed.ErrNoKey) && !noKey(keys) && !k.Foreign {
+		return 0, accessadmin.ErrKeyGone // the file was deleted, and the running app alone has the key
+	}
 	switch {
 	case k.Foreign, !noKey(keys) && k.Newer.IsZero():
 		return 0, accessadmin.ErrKeyThere

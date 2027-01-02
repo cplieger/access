@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The key file is gone while the app runs
+
+Somebody deletes the key file while your app runs, and types `new-key`. The command said that a file is there, and to stop the app. The stop is what loses the key then. Answer `accessadmin.ErrKeyGone` from your `Config.NewKey` where no file is and your app still has its key ([A whole small app](first-app.md) shows how). The command then says to put the file back first.
+
 ## An app that nobody has set up has an error of its own
 
 Before the first setup `Service.Owner`, `Service.CreateUser` and `Service.FindUser` without a name answer `account.ErrNotSetUp`. Ask for it where your code asks the first and the last for `ErrNotFound`, or `CreateUser` for `ErrNoOwner`. `ErrNoOwner` now means a broken store alone. It is set up and has no owner, or in an app of one person another account is enabled beside the owner.
