@@ -1351,7 +1351,7 @@
     "well_known": false
   },
   {
-    "request": "SetPasskeyBeginRequest",
+    "request": "TicketRequest",
     "response": "CeremonyResponse",
     "query": null,
     "name": "authLoginSetPasskeyBegin",
@@ -11026,7 +11026,7 @@
     "well_known": false
   },
   {
-    "request": "TemporaryPasswordRequest",
+    "request": null,
     "response": "TemporaryPasswordResponse",
     "query": null,
     "name": "authAdminTemporaryPassword",
@@ -11125,38 +11125,6 @@
       },
       {
         "code": "auth_mixed_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "bad_body",
-        "reasons": [
-          "body",
-          "malformed_json",
-          "trailing_data"
-        ],
-        "open": false
-      },
-      {
-        "code": "invalid_body",
-        "reasons": [
-          "",
-          "body",
-          "unknown_field"
-        ],
-        "open": false
-      },
-      {
-        "code": "unsupported_media_type",
-        "reasons": [
-          "content_type"
-        ],
-        "open": false
-      },
-      {
-        "code": "body_too_large",
         "reasons": [
           ""
         ],

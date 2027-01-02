@@ -67,7 +67,6 @@ import type {
   NewUserRequest,
   OIDCStartResponse,
   OwnerRequest,
-  TemporaryPasswordRequest,
   TemporaryPasswordResponse,
   PasskeyView,
   PasswordChangeRequest,
@@ -106,7 +105,6 @@ import type {
   RecoveryCodeResponse,
   PasskeyRegisteredResponse,
   PasswordForgotRequest,
-  SetPasskeyBeginRequest,
   TicketRequest,
   TokenRequest,
   TokenResponse,
@@ -245,16 +243,12 @@ export interface AuthClient {
   loginLink(r: TokenRequest): Promise<Settled<SignInOutcome>>;
   /**
    * A set_credential step's password: credential_set, or pending enrol under "Require a second
-   * factor". o.keepKeys is the person's choice after a link (Pending.by_link).
+   * factor".
    */
-  loginSetPassword(
-    ticket: string,
-    password: string,
-    o?: { readonly keepKeys?: boolean },
-  ): Promise<Settled<SignInOutcome>>;
+  loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
-    r: SetPasskeyBeginRequest,
+    r: TicketRequest,
   ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
@@ -443,12 +437,10 @@ export interface AuthClient {
   adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
   /**
    * A temporary password for somebody who forgot theirs, to show once and hand over. It needs a
-   * recent full sign-in, and never works on an owner or on somebody of single sign-on.
+   * recent full sign-in, and never works on an owner or on somebody of single sign-on. Their API
+   * keys stay.
    */
-  adminTemporaryPassword(
-    id: number,
-    r?: TemporaryPasswordRequest,
-  ): Promise<Settled<TemporaryPasswordResponse>>;
+  adminTemporaryPassword(id: number): Promise<Settled<TemporaryPasswordResponse>>;
   /** What somebody has beside a password: ask them which of it is lost. */
   adminUserFactors(id: number): Promise<Settled<FactorsView>>;
   /**
@@ -867,10 +859,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       }),
     passwordForgot: (r) => empty("POST", p("/password/forgot"), r),
     loginLink: (r) => json("POST", p("/login/link"), parseSignInOutcome, { body: r }),
-    loginSetPassword: (ticket, password, choice) =>
-      json("POST", p("/login/set-password"), parseSignInOutcome, {
-        body: { ticket, password, ...(choice?.keepKeys === true ? { keep_keys: true } : {}) },
-      }),
+    loginSetPassword: (ticket, password) =>
+      json("POST", p("/login/set-password"), parseSignInOutcome, { body: { ticket, password } }),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
@@ -1013,10 +1003,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p(`/users/${String(id)}/update`), parseUserView, {
         body: r,
       }),
-    adminTemporaryPassword: (id, r = {}) =>
-      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
-        body: r,
-      }),
+    adminTemporaryPassword: (id) =>
+      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse),
     adminUserFactors: (id) => json("GET", p(`/users/${String(id)}/factors`), parseFactorsView),
     adminRemoveFactors: (id, r) =>
       json("POST", p(`/users/${String(id)}/factors/remove`), parseWayBackResponse, { body: r }),

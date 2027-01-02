@@ -422,7 +422,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 			x, other := f.knownDevice("alice@home"), f.knownDevice("alice@home")
 			out, err := f.step1(t.Context(), from(1, x), "alice@home", temporary)
 			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, masked.NewSecret(chosenPassword), false)
+			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, masked.NewSecret(chosenPassword))
 			staged := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 			fillAccountWindow(t, f)
 			enrolTOTP(t, f, finish(f, x), staged, !swap)
@@ -454,7 +454,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 		out, err = g.step1(t.Context(), from(1, y), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 		bound(t, g, "a temporary password from a known browser", ticket, true)
-		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, masked.NewSecret(chosenPassword), false)
+		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, masked.NewSecret(chosenPassword))
 		bound(t, g, "the staged replacement", pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, true)
 		out, err = g.step1(t.Context(), from(3, masked.Secret{}), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		bound(t, g, "a temporary password from a new browser", pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket, false)

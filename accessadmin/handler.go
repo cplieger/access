@@ -188,7 +188,7 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 			return d, cmp.Or(stateErr, errSetUpFirst)
 		}
 	}
-	options := account.TemporaryPasswordOptions{KeepKeys: req.KeepKeys, ResetSecondFactor: req.ResetSecondFactor}
+	options := account.TemporaryPasswordOptions{ResetSecondFactor: req.ResetSecondFactor}
 	var iss account.IssuedTemporaryPassword
 	switch req.Verb {
 	case temporaryPassword:
@@ -270,7 +270,7 @@ func (h *handler) key(ctx context.Context) (done, error) {
 		say += fmt.Sprintf(" Stored values that may no longer open: %d at most. After the start, enter again the passwords and tokens that the app asks for.", sealed)
 	}
 	admin := h.cfg.Program + " admin "
-	return done{say: say + " Whoever finds that their authenticator app no longer works signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For somebody who has neither, an owner too, use " + admin + temporaryPassword + " --reset-second-factor --keep-keys <user>. If the lost key file turns up after all, keep it: the app's guide says how it helps."}, err
+	return done{say: say + " Whoever finds that their authenticator app no longer works signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. For somebody who has neither, an owner too, use " + admin + temporaryPassword + " --reset-second-factor <user>. If the lost key file turns up after all, keep it: the app's guide says how it helps."}, err
 }
 
 // issued says what to do with a temporary password.
@@ -288,12 +288,6 @@ func issued(u *access.User, iss *account.IssuedTemporaryPassword, req *request) 
 		b.WriteString(" They then choose how they sign in from then on.")
 	default:
 		b.WriteString(" They then choose how they sign in from then on. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.")
-	}
-	switch n := iss.KeysEnded; {
-	case n == 1:
-		b.WriteString(" Their API key has ended: the program that used it needs a new one. With --keep-keys it would have stayed.")
-	case n > 1:
-		fmt.Fprintf(&b, " Their %d API keys have ended: the programs that used them need new ones. With --keep-keys they would have stayed.", n)
 	}
 	if !u.Enabled {
 		b.WriteString(" The account is switched off: the password works once somebody who manages users has switched it on.")

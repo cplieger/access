@@ -26,15 +26,15 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 | Command | Use it when |
 | --- | --- |
 | `setup-token` | The app is new and asks for its code, or a backup was restored into a new app. Every earlier code ends. The code works for one day. |
-| `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins and API keys end. |
-| `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. For an owner it is `temporary-password` with `--reset-second-factor`, and `--keep-keys` if their API keys are to stay. |
-| `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
+| `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins end, and their API keys stay. |
+| `reset-second-factor <user>` | Somebody lost their authenticator app, has no other second factor to sign in with, and still has their password. For an owner it is `temporary-password` with `--reset-second-factor`. |
+| `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. Their API keys and the invitations they gave stay. Could somebody else get in by that account? Then switch the person off in the app first, which ends both, run the command with `--reset-second-factor`, and switch them on again. |
 | `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
 | `new-key` | The app's key file is lost for good, or only one from before a change of the key is left. What was sealed with the lost one opens no more. The page of the app has a button for it too, for whoever still gets in. |
 | `set-address <https://name>` | Nobody can open the app by the address it should have, so nobody can save it on the page. A new app that only its proxy reaches gets its address this way too, before anybody sets it up. `none` takes the address away. With `--proxy <address>` the app trusts the proxy in front of it too. |
 | `reset-reach` | Nobody can open the app because of a proxy it trusts, a certificate of another program or a name for monitoring. It forgets all of them. The app then answers by its number, at its HTTPS port. |
 
-`temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
+`temporary-password` and `relink-oidc` take one flag: `--reset-second-factor` deletes the person's authenticator app, recovery code and passkeys too.
 
 `create-key` makes a key for an owner. Name the owner when there are several. The key has the rights you name and no other. With `--right` for each right of the app, `users`, `api_keys` and `sign_in` among them, a program can set the whole app up. The security log says that the server made it.
 

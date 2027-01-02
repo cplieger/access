@@ -38,6 +38,22 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
+## A new password leaves the API keys alone
+
+API keys and open invitations stay now whenever a password is replaced: by the person, by a link in a mail, by a temporary password and after a lost phone. Before, they ended unless somebody chose to keep them.
+
+1. **Take the tick for the API keys out** of every form for a password, "End my API keys and open invitations too".
+2. **Send no `keep_keys`.** `authPasswordSet`, `authLoginSetPassword`, `authLoginSetPasskeyBegin` and `authAdminFactorsRemove` refuse a body that has it, with `invalid_body`. `authAdminTemporaryPassword` takes no body.
+3. **`by_link` has the username alone.** `api_keys` and `invites` are gone from it.
+4. **In the web client** call `adminTemporaryPassword(id)` and `loginSetPassword(ticket, password)`. Write `TicketRequest` for `SetPasskeyBeginRequest`. `TemporaryPasswordRequest` is gone.
+5. **In Go** `KeepKeys` is gone from `account.PasswordChange`, `account.TemporaryPasswordOptions` and `account.Lost`. `SetCredentialPassword`, `SetCredentialPasskeyBegin` and `GiveTemporaryPassword` lose their last argument. `ByLink.APIKeys`, `ByLink.Invites` and `IssuedTemporaryPassword.KeysEnded` are gone.
+6. **On the server** `temporary-password` and `relink-oidc` have no `--keep-keys`. Take it out of your scripts, or the command stops with a message about it.
+
+7. **A stream or a WebSocket of an API key** no longer ends when its person changes how they sign in, or is linked to the login service. Those of their sessions end as before.
+8. **Whoever the login service refuses, and you take off it,** has their API keys and invitations back once they have signed in another way, and no longer at once.
+
+Whoever fears that somebody else knew the password takes away the API keys and the open invitations they do not know ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
+
 ## An API key may do whatever its person ticks
 
 Until now some changes were a person's alone. An API key makes them too now, once its person has ticked it, so a program can set the whole app up. The [security standard](app-security-standard.md) says so in rules 4.2, 4.6 and 8.4.
@@ -110,7 +126,7 @@ In the log, a panic that access caught has its stack in `stack`, each function w
 
 ## Where a request comes from, read by one function
 
-An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.
+An app that opens its ports with `OpenPorts` of `httpserver` v3.0.0-dev.104, and maps the answer of `ResolveClient` to an `access.ClientAddr` by itself, takes `access.ClientAddr(ports.Visitor(r))` in its place ([Authenticator configuration](configuration.md#authenticator-configuration)). It does what the function in the guide did. Nothing breaks if you keep yours.
 
 ## Failed sign-ins are counted without a key of your app
 
@@ -145,7 +161,7 @@ An app that sends no mail changes only what steps 2 and 4 to 7 name.
 1. **Set the mail up** ([Mail](mail.md#set-it-up)). An app with the settings of the sign-in names `Pages` and a `Sealer` in `signin.Config`, and gives `set.Mailer()` to `account.Config.Mailer`. It registers `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in its generator, which refuses to run without them. Any other gives a `mailsend.Sender` there, and sets `Rules.Mail` while mail is on.
 2. **Offer the button for a lost phone** in your list of people, for an app with several: `authAdminUserFactors` and `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)). It works without mail too. With mail, `authAdminTemporaryPassword` refuses somebody who has a passkey alone (`link_only`), and this button sends them a link.
 3. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
-4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
+4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`, which [is gone again](#a-new-password-leaves-the-api-keys-alone). Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
 5. **`Service.CreateInvite` takes one more value,** how the invitation goes out. Pass `account.DeliverLink` for what it did until now.
 6. **A store of your own** keeps three more fields of `access.OneTimeToken`: `UserID`, `Generation` and `Mailed`.
 7. **The tables of `accessdb` changed,** so the accounts start empty with this version. Keep a copy of the old file if you may go back: the version before does not open the new one.
@@ -215,6 +231,8 @@ Nothing changes for an app of several people.
 2. **`accesswire/signin` refuses your app's name in a password.** Take it out of your `Rules.ForbiddenWords`.
 
 ## Whoever changes their password decides about their API keys
+
+**This is gone again:** see [the section above](#a-new-password-leaves-the-api-keys-alone). Only steps 1 and 5 still count, without `KeepKeys`. What follows is how it was in between.
 
 `Rules.RevokeKeysOnCredentialChange` is gone. The person decides each time they set or change it, and without a word from them the keys end, and the open invitations they gave. A password is often changed because somebody else may know it, and whoever did could have made a key.
 
@@ -805,7 +823,7 @@ An owner signs in with a password while the identity provider or the proxy is do
 While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.
 
 - `ResetSecondFactor` now answers `account.ErrResetLeavesEnrolment` and changes nothing for a user it would leave a password and no usable passkey, while the rule is on.
-- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. It deletes the user's API keys unless `KeepKeys` is set.
+- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. `KeepKeys` [is gone again](#a-new-password-leaves-the-api-keys-alone): the API keys stay.
 - After a reset, a new password, a change of role, owner flag or enabled state, or the removal of a factor with `EndOtherSessions`, a browser may bind the user's first second factor only once the user signed in on it again. So a reset made while the rule is off, or one that leaves a passkey, does not bring the phone back when a setting changes later. A user who holds no second factor while the rule is on and whose role changes needs a temporary password. So does a user you reset for a lost phone before this upgrade: that reset did not end the phone's trust.
 - `ratelimit.Limiter.DeviceCookie(acct, generation, presented)` seals a counter of the caller's, which `Binding.Generation` answers. Only a caller of `ratelimit` itself passes it: 0 when it has none. `account` seals `User.RecoveryGeneration`. A browser known before the upgrade stays known, except for binding a first second factor to an account whose `RecoveryGeneration` rose before.
 - `SetPassword` answers a known browser its device cookie anew for a first password too.
@@ -824,7 +842,7 @@ While `Rules.RequireSecondFactor` is on, a user with a password and no second fa
 
 Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.
 
-- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin, unless `KeepKeys` is set.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin. Both [leave the invites alone again](#a-new-password-leaves-the-api-keys-alone) since then, and so does `SetPassword`.
 - `AdminUnlinkOIDC` and `ResetSecondFactor` for an admin.
 - `SetPassword` by an admin while `Rules.RevokeKeysOnCredentialChange` is on.
 - `SetOwner` that takes the owner flag away.
@@ -1378,7 +1396,7 @@ First setup by passkey is removed: `Service.SetupPasskeyBegin`, `Service.SetupPa
 End every session and void every unused temporary password when you upgrade from an earlier release: a session's recorded sign-in times and a temporary password's issuer are not carried over. An earlier release set `AuthTime` at a step-up by an authenticator-app code, which this release reads as a full sign-in ([step 5](#5-ask-for-a-full-sign-in-where-a-codes-step-up-no-longer-counts-as-one)), and a temporary password an admin issued over HTTP is no longer checked against its issuer when it is spent ([step 17](#17-drop-the-temporary-passwords-issuer)), so one issued by an admin who lost that right since would still work.
 
 - Before the first start on this release, delete every stored session and every stored temporary password. Each person signs in once more.
-- Issue each person who still needs a temporary password a new one on your admin socket with `SetTemporaryPassword`, which runs only for an `account.OutOfBand` caller; set `KeepKeys` if their API keys should stay.
+- Issue each person who still needs a temporary password a new one on your admin socket with `SetTemporaryPassword`, which runs only for an `account.OutOfBand` caller. `KeepKeys` [is gone again](#a-new-password-leaves-the-api-keys-alone): the API keys stay.
 
 ### What else changes
 

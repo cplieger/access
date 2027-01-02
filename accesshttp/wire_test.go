@@ -257,7 +257,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		name      string
 	}{
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
-		{name: "Pending", got: *pendingView(&account.Pending{Ticket: masked.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true, ByLink: &account.ByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true, ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}},
+		{name: "Pending", got: *pendingView(&account.Pending{Ticket: masked.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true, ByLink: &account.ByLink{Username: "alice@home"}}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true, ByLink: &PendingByLink{Username: "alice@home"}}},
 		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},

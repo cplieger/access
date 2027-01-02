@@ -47,8 +47,8 @@ type accountAPI interface {
 	RegisterPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.EnrolmentResult, error)
 	ForgotPassword(ctx context.Context, c account.Client, name string) error
 	OpenLink(ctx context.Context, c account.Client, secret masked.Secret) (account.LoginResult, error)
-	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password masked.Secret, keepKeys bool) (account.LoginResult, error)
-	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket masked.Secret, keepKeys bool) (account.PendingCeremony, error)
+	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password masked.Secret) (account.LoginResult, error)
+	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket masked.Secret) (account.PendingCeremony, error)
 	SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.CredentialSet, error)
 	PasskeyLoginBegin(ctx context.Context, c account.Client) (account.PendingCeremony, error)
 	PasskeyLoginFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
@@ -114,7 +114,7 @@ type accountAPI interface {
 	DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error)
 	Factors(ctx context.Context, p access.Principal, userID int64) (account.Factors, error)
 	RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error)
-	GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error)
+	GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64) (account.IssuedTemporaryPassword, error)
 	SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error)
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)

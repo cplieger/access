@@ -34,30 +34,28 @@ func TestGiveTemporaryPassword(t *testing.T) {
 		return f, people{owner: user("root@home", adminRights, true), admin: user("ann@home", manager, false), other: user("otto@home", manager, false), alice: user("alice@home", userRights, false)}
 	}
 	now := time.Now
-	t.Run("the_factor_stays_and_the_keys_go", func(t *testing.T) {
+	t.Run("the_factor_and_the_keys_stay", func(t *testing.T) {
 		t.Parallel()
-		for _, keep := range []bool{false, true} {
-			f, who := setup(t)
-			secret := sealTOTP(t, f.mem, f.sealer, who.alice)
-			key := f.keyPrincipal(t, who.alice, "read")
-			own := f.sessionPrincipal(t, who.alice, now())
-			iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, who.admin, now()), who.alice.ID, keep)
-			if err != nil || iss.Password.IsZero() || time.Until(iss.ExpiresAt) > 24*time.Hour || time.Until(iss.ExpiresAt) < 23*time.Hour {
-				t.Fatalf("GiveTemporaryPassword = %+v, %v; want a password for a day", iss, err)
-			}
-			if _, found, err := f.mem.SessionByHash(t.Context(), own.SessionTokenHash()); err != nil || found {
-				t.Errorf("alice's session after it: %t, %v; want it ended", found, err)
-			}
-			if _, found, err := f.mem.APIKeyByHash(t.Context(), key.KeyHash()); err != nil || found != keep {
-				t.Errorf("keep %t: alice's key is there %t, %v", keep, found, err)
-			}
-			out, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())
-			if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
-				t.Fatalf("the temporary password at the sign-in = %+v, %v; want her second factor asked", out, err)
-			}
-			if out, err = f.svc.SignInWithCode(t.Context(), clientAt(1), out.Pending.Ticket, codeNow(secret)); err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
-				t.Errorf("after the code = %+v, %v; want a password of her own asked", out, err)
-			}
+		f, who := setup(t)
+		secret := sealTOTP(t, f.mem, f.sealer, who.alice)
+		key := f.keyPrincipal(t, who.alice, "read")
+		own := f.sessionPrincipal(t, who.alice, now())
+		iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, who.admin, now()), who.alice.ID)
+		if err != nil || iss.Password.IsZero() || time.Until(iss.ExpiresAt) > 24*time.Hour || time.Until(iss.ExpiresAt) < 23*time.Hour {
+			t.Fatalf("GiveTemporaryPassword = %+v, %v; want a password for a day", iss, err)
+		}
+		if _, found, err := f.mem.SessionByHash(t.Context(), own.SessionTokenHash()); err != nil || found {
+			t.Errorf("alice's session after it: %t, %v; want it ended", found, err)
+		}
+		if _, found, err := f.mem.APIKeyByHash(t.Context(), key.KeyHash()); err != nil || !found {
+			t.Errorf("alice's API key after it: %t, %v; want it kept", found, err)
+		}
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())
+		if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
+			t.Fatalf("the temporary password at the sign-in = %+v, %v; want her second factor asked", out, err)
+		}
+		if out, err = f.svc.SignInWithCode(t.Context(), clientAt(1), out.Pending.Ticket, codeNow(secret)); err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
+			t.Errorf("after the code = %+v, %v; want a password of her own asked", out, err)
 		}
 	})
 	for name, tc := range map[string]struct {
@@ -138,7 +136,7 @@ func TestGiveTemporaryPassword(t *testing.T) {
 			if tc.target != nil {
 				target = tc.target(who)
 			}
-			_, err := f.svc.GiveTemporaryPassword(t.Context(), actor(), target.ID, false)
+			_, err := f.svc.GiveTemporaryPassword(t.Context(), actor(), target.ID)
 			if !errors.Is(err, tc.want) || tc.reason != "" && reason(err) != tc.reason {
 				t.Errorf("GiveTemporaryPassword = %v, want %v %s", err, tc.want, tc.reason)
 			}
@@ -256,7 +254,7 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 					owner: passwordOwner(t, f.pwFixture, "root@home"), ann: user("ann@home", "read", "write", access.RightUsers),
 					otto: user("otto@home", "read", access.RightUsers), alice: user("alice@home", "read"),
 				}
-				iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, who.ann, time.Now()), who.alice.ID, false)
+				iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, who.ann, time.Now()), who.alice.ID)
 				if err != nil {
 					t.Fatalf("GiveTemporaryPassword: %v", err)
 				}
@@ -286,7 +284,7 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 						return
 					}
 				}
-				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), masked.NewSecret(ticket), masked.NewSecret(newPassword), false)
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), masked.NewSecret(ticket), masked.NewSecret(newPassword))
 				if (err == nil) != tc.works || err != nil && !errors.Is(err, access.ErrTokenInvalid) {
 					t.Errorf("a new password = %v, want it set: %t", err, tc.works)
 				}
@@ -316,7 +314,7 @@ func endsWithTheMove(t *testing.T, signedOut bool) {
 		t.Fatalf("UpdateUser: %v", err)
 	}
 	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-	iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
+	iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID)
 	if err != nil {
 		t.Fatalf("GiveTemporaryPassword: %v", err)
 	}
@@ -352,7 +350,7 @@ func TestATemporaryPasswordEndsWithTheSecondFactorRule(t *testing.T) {
 			if _, err := f.login(t.Context(), clientAt(2), "ann@home", goodPassword); err != nil {
 				t.Fatalf("PasswordLogin: %v", err)
 			}
-			iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
+			iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID)
 			if err != nil {
 				t.Fatalf("GiveTemporaryPassword: %v", err)
 			}
@@ -424,7 +422,7 @@ func TestATemporaryPasswordEndsWithADisable(t *testing.T) {
 			root := passwordOwner(t, f.pwFixture, "root@home")
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			owner := f.sessionPrincipal(t, root, time.Now())
-			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false)
+			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID)
 			if server {
 				iss, err = f.svc.SetTemporaryPassword(t.Context(), socket, alice.ID, account.TemporaryPasswordOptions{})
 			}
@@ -457,7 +455,7 @@ func TestATemporaryPasswordOfAnAdminMakesNoOwner(t *testing.T) {
 	if _, err := f.svc.UpdateUser(t.Context(), owner, otto.ID, account.UserChange{Rights: &adminRights}); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
-	if _, err := f.svc.GiveTemporaryPassword(t.Context(), owner, otto.ID, false); err != nil {
+	if _, err := f.svc.GiveTemporaryPassword(t.Context(), owner, otto.ID); err != nil {
 		t.Fatalf("GiveTemporaryPassword: %v", err)
 	}
 	if _, err := f.svc.SetOwner(t.Context(), account.As(owner), otto.ID, true); reason(err) != account.ReasonOwnerNeedsBreakGlass {
