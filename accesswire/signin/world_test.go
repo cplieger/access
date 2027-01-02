@@ -440,7 +440,7 @@ func (w *world) fortnight(t *testing.T, who string) func() reply {
 	t.Helper()
 	tag := w.tag(t, "/stay")
 	return func() reply {
-		return w.send(t, who, at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
+		return w.send(t, who, at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_ms": 3_600_000})
 	}
 }
 
