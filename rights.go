@@ -51,7 +51,8 @@ func (u *User) May(right string) bool {
 // for this request: a session as its user does, and an API key when both the
 // key and its user have the right. A bypassed request has every right of a list
 // (Config.Bypass), and a custom verifier's principal none. Only a session has
-// [RightOwner], and only a session or a key [RightSignIn] and [RightBackups].
+// [RightOwner], and only a session or a key [RightSignIn] and [RightBackups], a key
+// with its current secret alone: one that was replaced may be in the wrong hands.
 func (p Principal) May(right string) bool {
 	switch p.source {
 	case sourceSession:
@@ -59,6 +60,9 @@ func (p Principal) May(right string) bool {
 	case sourceBypass:
 		return right != RightOwner && right != RightSignIn && right != RightBackups && p.User.May(right)
 	case sourceAPIKey:
+		if p.viaPrevious && (right == RightSignIn || right == RightBackups) {
+			return false
+		}
 		return right != RightOwner && slices.Contains(p.Rights, right) && p.User.May(right)
 	default:
 		return false
