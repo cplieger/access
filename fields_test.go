@@ -32,7 +32,7 @@ func TestFieldsOnTheWire(t *testing.T) {
 	want := []map[string]any{
 		{"path": "label", "code": "range", "message": access.FieldMessage(errcode.FieldRange), "range": map[string]any{"max": 128.0, "of": "characters"}},
 		{"path": "ticket", "code": "required", "message": access.FieldMessage(errcode.FieldRequired)},
-		{"path": "code", "code": "auth_code_invalid", "message": "That code is not right."},
+		{"path": "code", "code": "auth_code_invalid", "message": "The code is not valid."},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FieldViews = %s, want %v", b, want)
