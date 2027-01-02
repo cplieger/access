@@ -158,8 +158,8 @@ func (w *linkWorld) open(t *testing.T, secret masked.Secret, next account.Next, 
 	return p
 }
 
-// owned gives alice what ends with her old password: a session, a known browser, an API
-// key and an open invitation. An invitation of somebody else is open beside it.
+// owned gives alice what ends with her old password, a session and a known browser, and
+// what stays, an API key and an open invitation. An invitation of somebody else is open beside it.
 func (w *linkWorld) owned(t *testing.T) {
 	t.Helper()
 	w.sessionPrincipal(t, w.alice, w.now())
@@ -219,72 +219,54 @@ func (w *linkWorld) requireOver(t *testing.T, when string, secret masked.Secret)
 
 // TestALinkGivesOneNewPassword follows OWASP's Forgot Password Cheat Sheet: a link by
 // mail that works once and for a limited time, nothing changed before the new password
-// is there, no session at the end of it, and every old one ended.
+// is there, no session at the end of it, and every old one ended. Their API key and the
+// invite they gave stay.
 func TestALinkGivesOneNewPassword(t *testing.T) {
 	t.Parallel()
-	for _, keep := range []bool{false, true} {
-		t.Run(map[bool]string{false: "ending_the_keys", true: "keeping_the_keys"}[keep], func(t *testing.T) {
-			t.Parallel()
-			w := newLinkWorld(t, linkRules())
-			w.owned(t)
-			got := w.asked(t, " Alice@Home ")
-			if len(got) != 1 {
-				t.Fatalf("%d letters, want one", len(got))
-			}
-			l := got[0]
-			if l.Kind != account.LetterPasswordLink || l.To != "alice@home" || l.Origin != testHTTPSOrigin || !l.Until.Equal(w.now().Add(24*time.Hour)) {
-				t.Errorf("the letter = %+v, want a link to alice@home from %s for 24 hours (NIST SP 800-63B-4 sec. 4.2.1.2)", l, testHTTPSOrigin)
-			}
-			if evs := eventsOf(w.events, account.EventPasswordLinkSent); len(evs) != 1 || evs[0].UserID != w.alice.ID || evs[0].Actor != (account.EventActor{}) {
-				t.Errorf("password_link_sent = %+v, want one for alice by nobody known", evs)
-			}
-
-			first := w.open(t, l.Secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-			if *first.ByLink != (account.ByLink{Username: "alice@home", APIKeys: 1, Invites: 1}) {
-				t.Errorf("the step tells %+v, want one API key and one invite", *first.ByLink)
-			}
-			w.requireLeft(t, "with the link opened", 1, 1, 1, 1)
-			in, err := w.login(t.Context(), clientAt(100), "alice@home", goodPassword)
-			if err != nil || in.User == nil {
-				t.Fatalf("the old password with the link opened = %v, want a sign-in", err)
-			}
-
-			ticket := w.open(t, l.Secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, first.Ticket, masked.NewSecret(chosenPassword), keep); !errors.Is(err, access.ErrTokenInvalid) {
-				t.Errorf("the step from before the link was opened again = %v, want ErrTokenInvalid", err)
-			}
-			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), keep)
-			if err != nil || out.CredentialSet == nil || out.CredentialSet.User.ID != w.alice.ID || out.Pending != nil || !out.SignedIn.Token.IsZero() {
-				t.Fatalf("SetCredentialPassword = %+v, %v; want alice's new password and no session", out, err)
-			}
-			if keep {
-				w.requireLeft(t, "afterwards", 0, 1, 1, 1)
-			} else {
-				w.requireLeft(t, "afterwards", 0, 1, 0, 0)
-			}
-			if evs := eventsOf(w.events, account.EventPasswordLinkUsed); len(evs) != 1 || evs[0].UserID != w.alice.ID {
-				t.Errorf("password_link_used = %+v, want one for alice", evs)
-			}
-			ended := map[bool]int{false: 1, true: 0}[keep]
-			for _, k := range []account.EventKind{account.EventInviteRevoked, account.EventKeyRevoked} {
-				if evs := eventsOf(w.events, k); len(evs) != ended {
-					t.Errorf("%s = %+v, want %d entries", k, evs, ended)
-				}
-			}
-			if _, err := w.login(t.Context(), clientAt(101), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Errorf("the old password afterwards = %v, want ErrInvalidCredentials", err)
-			}
-			if _, err := w.login(t.Context(), clientAt(102), "alice@home", chosenPassword); err != nil {
-				t.Errorf("the new password = %v, want a sign-in", err)
-			}
-			w.requireOver(t, "a second time", l.Secret)
-		})
+	w := newLinkWorld(t, linkRules())
+	w.owned(t)
+	got := w.asked(t, " Alice@Home ")
+	if len(got) != 1 {
+		t.Fatalf("%d letters, want one", len(got))
 	}
+	l := got[0]
+	if l.Kind != account.LetterPasswordLink || l.To != "alice@home" || l.Origin != testHTTPSOrigin || !l.Until.Equal(w.now().Add(24*time.Hour)) {
+		t.Errorf("the letter = %+v, want a link to alice@home from %s for 24 hours (NIST SP 800-63B-4 sec. 4.2.1.2)", l, testHTTPSOrigin)
+	}
+	if evs := eventsOf(w.events, account.EventPasswordLinkSent); len(evs) != 1 || evs[0].UserID != w.alice.ID || evs[0].Actor != (account.EventActor{}) {
+		t.Errorf("password_link_sent = %+v, want one for alice by nobody known", evs)
+	}
+
+	first := w.open(t, l.Secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+	w.requireLeft(t, "with the link opened", 1, 1, 1, 1)
+	in, err := w.login(t.Context(), clientAt(100), "alice@home", goodPassword)
+	if err != nil || in.User == nil {
+		t.Fatalf("the old password with the link opened = %v, want a sign-in", err)
+	}
+
+	ticket := w.open(t, l.Secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, first.Ticket, masked.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the step from before the link was opened again = %v, want ErrTokenInvalid", err)
+	}
+	out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword))
+	if err != nil || out.CredentialSet == nil || out.CredentialSet.User.ID != w.alice.ID || out.Pending != nil || !out.SignedIn.Token.IsZero() {
+		t.Fatalf("SetCredentialPassword = %+v, %v; want alice's new password and no session", out, err)
+	}
+	w.requireLeft(t, "afterwards", 0, 1, 1, 1)
+	if evs := eventsOf(w.events, account.EventPasswordLinkUsed); len(evs) != 1 || evs[0].UserID != w.alice.ID {
+		t.Errorf("password_link_used = %+v, want one for alice", evs)
+	}
+	if _, err := w.login(t.Context(), clientAt(101), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("the old password afterwards = %v, want ErrInvalidCredentials", err)
+	}
+	if _, err := w.login(t.Context(), clientAt(102), "alice@home", chosenPassword); err != nil {
+		t.Errorf("the new password = %v, want a sign-in", err)
+	}
+	w.requireOver(t, "a second time", l.Secret)
 }
 
 // TestALinkAsksTheSecondFactorFirst: a mailbox alone changes nothing at an account with
-// a second factor (NIST SP 800-63B-4 sec. 4.2.2.2), and what the account holds is told
-// only once that factor passed.
+// a second factor (NIST SP 800-63B-4 sec. 4.2.2.2).
 func TestALinkAsksTheSecondFactorFirst(t *testing.T) {
 	t.Parallel()
 	eachRule(t, func(t *testing.T, r account.Rules) {
@@ -293,23 +275,20 @@ func TestALinkAsksTheSecondFactorFirst(t *testing.T) {
 		secret := sealTOTP(t, w.mem, w.sealer, w.alice)
 		w.owned(t)
 		p := w.open(t, w.link(t), account.NextSecondFactor, access.MethodTOTP)
-		if p.ByLink.APIKeys != 0 || p.ByLink.Invites != 0 {
-			t.Errorf("before the second factor the step tells %+v, want no numbers", *p.ByLink)
-		}
-		if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, masked.NewSecret(chosenPassword), false); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, masked.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("the new password before the second factor = %v, want ErrTokenInvalid", err)
 		}
 		w.requireLeft(t, "before the second factor", 1, 1, 1, 1)
 		out, err := w.svc.SignInWithCode(t.Context(), localClient, p.Ticket, codeAt(secret, w.now()))
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		if set.ByLink == nil || *set.ByLink != (account.ByLink{Username: "alice@home", APIKeys: 1, Invites: 1}) {
-			t.Errorf("after the second factor the step tells %+v, want alice with one API key and one invite", set.ByLink)
+		if set.ByLink == nil || set.ByLink.Username != "alice@home" {
+			t.Errorf("after the second factor the step tells %+v, want alice", set.ByLink)
 		}
-		out, err = w.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, masked.NewSecret(chosenPassword), false)
+		out, err = w.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, masked.NewSecret(chosenPassword))
 		if err != nil || out.CredentialSet == nil || !out.SignedIn.Token.IsZero() {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set with no session", out, err)
 		}
-		w.requireLeft(t, "afterwards", 0, 1, 0, 0)
+		w.requireLeft(t, "afterwards", 0, 1, 1, 1)
 		if _, found := totpRecord(t, w.mem, w.alice.ID); !found {
 			t.Error("the link took the authenticator app, want it kept")
 		}
@@ -318,52 +297,46 @@ func TestALinkAsksTheSecondFactorFirst(t *testing.T) {
 
 // TestALinkUnderTheRuleSetsUpTheSecondFactor: where everybody needs a second factor,
 // whoever has none, or passed with a recovery code, sets one up before anything is
-// written, and then all of it is, the person's choice about their keys included.
+// written, and then all of it is.
 func TestALinkUnderTheRuleSetsUpTheSecondFactor(t *testing.T) {
 	t.Parallel()
 	for _, recovers := range []bool{false, true} {
-		for _, keep := range []bool{false, true} {
-			t.Run(map[bool]string{false: "none", true: "recovery_code"}[recovers]+map[bool]string{false: "", true: "_keeping"}[keep], func(t *testing.T) {
-				t.Parallel()
-				r := linkRules()
-				r.RequireSecondFactor = true
-				w := newLinkWorld(t, r)
-				w.owned(t)
-				var ticket masked.Secret
-				if recovers {
-					sealTOTP(t, w.mem, w.sealer, w.alice)
-					storeKnownRecoveryCode(t, w.sfFixture, w.alice)
-					p := w.open(t, w.link(t), account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode)
-					out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, p.Ticket, knownRecoveryCode)
-					set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-					if set.ByLink == nil || set.ByLink.APIKeys != 1 || set.ByLink.Invites != 1 {
-						t.Errorf("after the recovery code the step tells %+v, want one API key and one invite", set.ByLink)
-					}
-					ticket = set.Ticket
-				} else {
-					ticket = w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-				}
-				out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), keep)
-				enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
-				w.requireLeft(t, "before the second factor is set up", 1, 1, 1, 1)
-				if u := storedUser(t, w.mem, w.alice.ID); u.PasswordHash.Key() != w.alice.PasswordHash.Key() {
-					t.Error("the old password is gone before the second factor is set up")
-				}
-				e, err := w.svc.PendingTOTPBegin(t.Context(), localClient, enrol)
-				if err != nil {
-					t.Fatalf("PendingTOTPBegin = %v", err)
-				}
-				done, err := w.svc.PendingTOTPFinish(t.Context(), localClient, enrol, codeAt(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text}), w.now()))
-				if err != nil || !done.SignedIn.Token.IsZero() || done.CredentialSet == nil || done.CredentialSet.RecoveryCode.IsZero() {
-					t.Fatalf("PendingTOTPFinish = %+v, %v; want no session and a recovery code", done, err)
-				}
-				kept := map[bool]int{false: 0, true: 1}[keep]
-				w.requireLeft(t, "afterwards", 0, 1, kept, kept)
-				if _, err := w.step1(t.Context(), clientAt(100), "alice@home", chosenPassword); err != nil {
-					t.Errorf("the new password = %v, want a step", err)
-				}
-			})
-		}
+		t.Run(map[bool]string{false: "none", true: "recovery_code"}[recovers], func(t *testing.T) {
+			t.Parallel()
+			r := linkRules()
+			r.RequireSecondFactor = true
+			w := newLinkWorld(t, r)
+			w.owned(t)
+			var ticket masked.Secret
+			if recovers {
+				sealTOTP(t, w.mem, w.sealer, w.alice)
+				storeKnownRecoveryCode(t, w.sfFixture, w.alice)
+				p := w.open(t, w.link(t), account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode)
+				out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, p.Ticket, knownRecoveryCode)
+				set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+				ticket = set.Ticket
+			} else {
+				ticket = w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			}
+			out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword))
+			enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+			w.requireLeft(t, "before the second factor is set up", 1, 1, 1, 1)
+			if u := storedUser(t, w.mem, w.alice.ID); u.PasswordHash.Key() != w.alice.PasswordHash.Key() {
+				t.Error("the old password is gone before the second factor is set up")
+			}
+			e, err := w.svc.PendingTOTPBegin(t.Context(), localClient, enrol)
+			if err != nil {
+				t.Fatalf("PendingTOTPBegin = %v", err)
+			}
+			done, err := w.svc.PendingTOTPFinish(t.Context(), localClient, enrol, codeAt(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text}), w.now()))
+			if err != nil || !done.SignedIn.Token.IsZero() || done.CredentialSet == nil || done.CredentialSet.RecoveryCode.IsZero() {
+				t.Fatalf("PendingTOTPFinish = %+v, %v; want no session and a recovery code", done, err)
+			}
+			w.requireLeft(t, "afterwards", 0, 1, 1, 1)
+			if _, err := w.step1(t.Context(), clientAt(100), "alice@home", chosenPassword); err != nil {
+				t.Errorf("the new password = %v, want a step", err)
+			}
+		})
 	}
 }
 
@@ -371,25 +344,22 @@ func TestALinkUnderTheRuleSetsUpTheSecondFactor(t *testing.T) {
 // it, whatever takes its place.
 func TestAPasskeyInPlaceOfThePassword(t *testing.T) {
 	t.Parallel()
-	for _, keep := range []bool{false, true} {
-		w := newLinkWorld(t, linkRules())
-		w.owned(t)
-		ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-		pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, keep)
-		if err != nil {
-			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
-		}
-		if _, err := w.svc.SetCredentialPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options))); err != nil {
-			t.Fatalf("SetCredentialPasskeyFinish = %v", err)
-		}
-		if u := storedUser(t, w.mem, w.alice.ID); !u.PasswordHash.IsZero() {
-			t.Error("the old password is still there beside the passkey")
-		}
-		kept := map[bool]int{false: 0, true: 1}[keep]
-		w.requireLeft(t, "afterwards", 0, 1, kept, kept)
-		if evs := eventsOf(w.events, account.EventPasswordRemoved); len(evs) != 1 || evs[0].UserID != w.alice.ID {
-			t.Errorf("password_removed = %+v, want one for alice", evs)
-		}
+	w := newLinkWorld(t, linkRules())
+	w.owned(t)
+	ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket)
+	if err != nil {
+		t.Fatalf("SetCredentialPasskeyBegin = %v", err)
+	}
+	if _, err := w.svc.SetCredentialPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options))); err != nil {
+		t.Fatalf("SetCredentialPasskeyFinish = %v", err)
+	}
+	if u := storedUser(t, w.mem, w.alice.ID); !u.PasswordHash.IsZero() {
+		t.Error("the old password is still there beside the passkey")
+	}
+	w.requireLeft(t, "afterwards", 0, 1, 1, 1)
+	if evs := eventsOf(w.events, account.EventPasswordRemoved); len(evs) != 1 || evs[0].UserID != w.alice.ID {
+		t.Errorf("password_removed = %+v, want one for alice", evs)
 	}
 }
 
@@ -520,7 +490,7 @@ func TestALinkEnds(t *testing.T) {
 		"another_link_used": func(t *testing.T, w *linkWorld) {
 			w.pass(5 * time.Minute)
 			ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), true); err != nil {
+			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); err != nil {
 				t.Fatalf("SetCredentialPassword: %v", err)
 			}
 		},
@@ -537,7 +507,7 @@ func TestALinkEnds(t *testing.T) {
 			ticket := w.open(t, secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 			end(t, w)
 			w.requireOver(t, "then", secret)
-			if out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); !errors.Is(err, access.ErrTokenInvalid) {
+			if out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("the step it had opened = %+v, %v; want ErrTokenInvalid", out, err)
 			}
 		})
@@ -563,7 +533,7 @@ func TestASecondFactorSinceTheLink(t *testing.T) {
 	secret := w.link(t)
 	ticket := w.open(t, secret, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 	sealTOTP(t, w.mem, w.sealer, w.alice)
-	if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); !errors.Is(err, access.ErrTokenInvalid) {
+	if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("the step from before the second factor = %v, want ErrTokenInvalid", err)
 	}
 	w.open(t, secret, account.NextSecondFactor, access.MethodTOTP)
@@ -577,7 +547,7 @@ func TestASecondFactorSinceTheNewPassword(t *testing.T) {
 	r.RequireSecondFactor = true
 	w := newLinkWorld(t, r)
 	ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-	out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false)
+	out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword))
 	enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 	e, err := w.svc.PendingTOTPBegin(t.Context(), localClient, enrol)
 	if err != nil {

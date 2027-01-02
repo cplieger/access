@@ -74,11 +74,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 }
 
 func serveAdminTemporaryPassword(h *Handler, c *call) error {
-	req, err := decodeJSON[TemporaryPasswordRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	iss, err := h.acct.GiveTemporaryPassword(c.r.Context(), c.p, c.id, req.KeepKeys)
+	iss, err := h.acct.GiveTemporaryPassword(c.r.Context(), c.p, c.id)
 	if err != nil {
 		return err
 	}
@@ -105,7 +101,7 @@ func serveAdminFactorsRemove(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	lost := account.Lost{TOTP: req.TOTP, RecoveryCode: req.RecoveryCode, KeepKeys: req.KeepKeys}
+	lost := account.Lost{TOTP: req.TOTP, RecoveryCode: req.RecoveryCode}
 	for _, id := range req.Passkeys {
 		lost.Passkeys = append(lost.Passkeys, int64(id))
 	}

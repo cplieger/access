@@ -33,7 +33,6 @@ type recoveryMatch struct {
 	hash     access.Hash
 	next     Next
 	methods  []access.Method
-	stakes   stakes
 }
 
 // SignInWithRecoveryCode verifies a saved recovery code and returns a
@@ -59,7 +58,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket m
 		return s.stepAnswered(ctx, c, ticket, &entry, access.MethodRecoveryCode, LoginResult{}, err)
 	}
 	next := entry
-	next.ticket.next, next.ticket.methods, next.ticket.stakes, next.ticket.failed = m.next, m.methods, m.stakes, false
+	next.ticket.next, next.ticket.methods, next.ticket.failed = m.next, m.methods, false
 	next.ticket.recovered = m.hash.Key()
 	minted, err := s.replaceTicket(ticket, &next)
 	if err != nil {
@@ -163,9 +162,7 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if entry.ticket.recovers() {
 		m.next = NextSetCredential
 	}
-	if m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, m.next, false); err == nil {
-		m.stakes, err = s.stakesIn(ctx, tx, &entry.ticket, m.next, u)
-	}
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, m.next, false)
 	return refused, err
 }
 

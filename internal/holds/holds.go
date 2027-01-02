@@ -6,6 +6,7 @@ package holds
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -28,8 +29,10 @@ type Entry struct {
 	Unchecked bool
 }
 
+const keyPrefix = "k:"
+
 // KeyCredential is the Credential of key id's entries, both secrets alike.
-func KeyCredential(id int64) string { return "k:" + strconv.FormatInt(id, 10) }
+func KeyCredential(id int64) string { return keyPrefix + strconv.FormatInt(id, 10) }
 
 // SessionCredential is the Credential of session id's entries.
 func SessionCredential(id string) string { return "s:" + id }
@@ -122,6 +125,15 @@ func (r *Registry) EndSessions(ids []string, cause error) {
 // EndUser removes the entries acting as user id and cancels each with
 // cause before it returns. byApp marks an end for the app's own rules.
 func (r *Registry) EndUser(id int64, byApp bool, cause error) {
+	r.endUser(id, byApp, func(*Entry) bool { return true }, cause)
+}
+
+// EndUserButKeys is EndUser for everything but the entries of user id's API keys.
+func (r *Registry) EndUserButKeys(id int64, cause error) {
+	r.endUser(id, false, func(e *Entry) bool { return !strings.HasPrefix(e.Credential, keyPrefix) }, cause)
+}
+
+func (r *Registry) endUser(id int64, byApp bool, match func(*Entry) bool, cause error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ended == nil {
@@ -133,7 +145,7 @@ func (r *Registry) EndUser(id int64, byApp bool, cause error) {
 		last.app = last.any
 	}
 	r.ended[id] = last
-	r.endLocked(func(e *Entry) bool { return e.UserID == id }, cause)
+	r.endLocked(func(e *Entry) bool { return e.UserID == id && match(e) }, cause)
 }
 
 // end removes every entry match reports and cancels it with cause. It holds

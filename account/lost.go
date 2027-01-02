@@ -56,8 +56,6 @@ type Lost struct {
 	Passkeys     []int64 // the IDs in Factors
 	TOTP         bool
 	RecoveryCode bool
-	// KeepKeys keeps their API keys and the invites they gave, which end otherwise.
-	KeepKeys bool
 }
 
 // WayBack is how somebody gets in again, one of the two.
@@ -72,14 +70,14 @@ type WayBack struct {
 // RemoveFactors is the admin's button for a lost phone: it takes what userID has lost
 // and, in the same write, opens the way back, since one without the other shuts them
 // out. Every sign-in, every known browser and the password end. What is left of a second
-// factor stays and is asked for.
+// factor stays and is asked for, and their API keys go on working.
 //
 // It asks what GiveTemporaryPassword asks and refuses whom that refuses: whoever does it
 // can get into the account. Something the person has not is ErrNotFound. With nothing
 // lost it opens the way once more for somebody who has no way in, such as after a mail
 // that never came, and is ErrNoChange for anybody else.
 func (s *Service) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost Lost) (WayBack, error) {
-	r, iss, err := s.beginHelp(ctx, p, lost.KeepKeys)
+	r, iss, err := s.beginHelp(ctx, p)
 	if err != nil {
 		return WayBack{}, err
 	}
