@@ -34,7 +34,7 @@ var verbs = []Verb{
 	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them. For an owner use temporary-password with --reset-second-factor."},
 	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password. The API keys stay."},
 	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
-	{setAddress, "<https://name>|none [--proxy <address>]", "Sets the address people open the app by, for the case that nobody can open the app to change its address there. With --proxy the app trusts the proxy in front of it too."},
+	{setAddress, "<https://name>|none [--proxy <address>]", "Sets the address people open the app by, for the case that nobody can open the app to change its address there. With --proxy the app also trusts the proxy in front of the app, from that moment on and also when the address is refused."},
 	{resetReach, "", "Forgets every proxy, the certificate of another program and the names for monitoring, for the case that nobody can open the app because of one of them."},
 	{newKey, "", "Makes a new key file where the old one is lost for good. The saved secrets have to be entered again."},
 }

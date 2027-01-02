@@ -122,10 +122,10 @@ var codeTable = [...]codeRow{
 	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusForbidden, true},
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
-	{CodePersonRequired, "Only a signed-in person can do this, not an API key.", http.StatusForbidden, false},
+	{CodePersonRequired, "An API key cannot do this. Sign in to the app in a browser.", http.StatusForbidden, false},
 	{CodeRightRequired, "Your account or your API key has no permission for this.", http.StatusForbidden, false},
 	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden, false},
-	{CodeHTTPSRequired, "This request needs HTTPS.", http.StatusForbidden, false},
+	{CodeHTTPSRequired, "This request needs HTTPS. Use the app's https:// address.", http.StatusForbidden, false},
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden, true},
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
 	{CodeTaskRequired, "Solve a task first, then send the same sign-in again with its proof.", http.StatusForbidden, false},
@@ -175,7 +175,7 @@ var codeTable = [...]codeRow{
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
 	{CodeNotFound, "Not found.", http.StatusNotFound, true},
 	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed, false},
-	{CodeInternalError, "The server could not finish this request. The server's log says why.", http.StatusInternalServerError, true},
+	{CodeInternalError, "The server could not finish this request. Look into the server's log.", http.StatusInternalServerError, true},
 }
 
 var codeIndex = func() map[errcode.Code]int {
