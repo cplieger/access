@@ -42,8 +42,8 @@ func (Origins) Count() (lo, hi int) { return 0, maxAliases }
 type Stay struct {
 	// TrustedDays is for a device that somebody called trusted at the sign-in.
 	TrustedDays Days `json:"trusted_days"`
-	// OtherMinutes is for any other.
-	OtherMinutes Minutes `json:"other_minutes"`
+	// OtherMS is for any other.
+	OtherMS Millis `json:"other_ms"`
 }
 
 // Factors is the section "factors": what people need to sign in.
@@ -66,19 +66,19 @@ type Days int64
 // Range is a day to a hundred years. The upper end keeps the arithmetic right.
 func (Days) Range() (lo, hi int64) { return 1, 36_500 }
 
-// Minutes is a number of minutes.
-type Minutes int64
+// Millis is a number of milliseconds.
+type Millis int64
 
 // Range is a minute to a hundred years. The upper end keeps the arithmetic
 // right.
-func (Minutes) Range() (lo, hi int64) { return 1, 36_500 * 24 * 60 }
+func (Millis) Range() (lo, hi int64) { return 60_000, 36_500 * 24 * 60 * 60_000 }
 
 func defaultAddress() Address { return Address{Aliases: Origins{}} }
 
 func defaultStay() Stay {
 	return Stay{
-		TrustedDays:  Days(access.DefaultTrustedIdleTimeout / (24 * time.Hour)),
-		OtherMinutes: Minutes(access.DefaultIdleTimeout / time.Minute),
+		TrustedDays: Days(access.DefaultTrustedIdleTimeout / (24 * time.Hour)),
+		OtherMS:     Millis(access.DefaultIdleTimeout / time.Millisecond),
 	}
 }
 
@@ -91,10 +91,10 @@ func (v Stay) timeouts() access.SessionTimeouts {
 	if lo, hi := v.TrustedDays.Range(); int64(v.TrustedDays) < lo || int64(v.TrustedDays) > hi {
 		v.TrustedDays = def.TrustedDays
 	}
-	if lo, hi := v.OtherMinutes.Range(); int64(v.OtherMinutes) < lo || int64(v.OtherMinutes) > hi {
-		v.OtherMinutes = def.OtherMinutes
+	if lo, hi := v.OtherMS.Range(); int64(v.OtherMS) < lo || int64(v.OtherMS) > hi {
+		v.OtherMS = def.OtherMS
 	}
-	return access.SessionTimeouts{Idle: time.Duration(v.OtherMinutes) * time.Minute, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}
+	return access.SessionTimeouts{Idle: time.Duration(v.OtherMS) * time.Millisecond, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}
 }
 
 // checkAddress is the section's own check.
