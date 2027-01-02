@@ -100,6 +100,29 @@ func TestWhoMaySave(t *testing.T) {
 	}
 }
 
+// Every call of the page that changes, checks or sends something is an owner's, also one that
+// is added later. A sign-in of a moment ago is not enough for anybody else, whatever else
+// they may do.
+func TestEveryChangeIsAnOwners(t *testing.T) {
+	w := setUp(t, at(home))
+	w.enter(t, "settings alone", w.person(t, "one@example.org", "settings"), time.Now())
+	before, tried := w.dump(t), 0
+	for _, e := range must(w.set.Adapter(w.accounts)).Endpoints {
+		if e.Method == http.MethodGet {
+			continue
+		}
+		tried++
+		for _, who := range []string{"admin", "settings alone", "key"} {
+			if got := w.sendBody(t, who, at(home), e.Method, strings.TrimPrefix(e.Path, "/signin"), "", "{}"); got.code != http.StatusForbidden || got.says() != "auth_right_required" {
+				t.Errorf("%q on %s = %d %s, want auth_right_required", who, e.Name, got.code, got.says())
+			}
+		}
+	}
+	if tried < 7 || w.dump(t) != before {
+		t.Errorf("%d calls tried, want four saves, an import, its check and the test mail, and nothing changed", tried)
+	}
+}
+
 // A program enters an address that no page is open at, and asks for a second factor
 // without one of its own. What locks an owner out is refused it all the same, and so is a
 // save that drops the name from before.
