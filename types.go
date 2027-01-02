@@ -92,7 +92,8 @@ type User struct {
 	WaitingApproval bool `json:"-"`
 	// Away is why the login service no longer lets the user in, until it does
 	// again. While it is the only way in they have, their API keys and invitations
-	// rest.
+	// rest. It outlasts the link of somebody who was taken off the service, until
+	// they have a way in again.
 	Away Away `json:"-"`
 }
 

@@ -45,9 +45,9 @@ An admin can still correct a name with `authAdminUserUpdate`. The person confirm
 2. The mail brings a link to your page, with the secret behind the `#`. Take it out of the address bar, and load nothing from elsewhere on that page. Call `loginLink` (`authLoginLink`) only when the person presses a button, since mail scanners open links.
 3. The answer is a pending sign-in with `by_link`. Whoever has a second factor passes it first, by the calls of every other sign-in.
 4. The step `set_credential` takes the new password (`loginSetPassword`) or a passkey (`loginSetPasskeyBegin` and `loginSetPasskeyFinish`). `by_link.username` belongs beside the field, so that a password manager saves the right name.
-5. The last answer is `credential_set`. It signs nobody in, and the person signs in with the new password next.
+5. The last answer is `credential_set`. It signs nobody in, and the person signs in with what they chose next. Where your app asks everybody for a second factor, whoever has none sets one up before this answer.
 
-At step 4 every sign-in, every known browser and the old password end. API keys and open invitations stay, as with every other new password ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
+With `credential_set` every sign-in, every known browser and the old password end, and nothing before it. API keys and open invitations stay, as with every other new password ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
 
 **A mailbox alone opens an account without a second factor.** With one, it changes nothing.
 

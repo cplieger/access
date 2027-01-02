@@ -27,6 +27,12 @@ func providerAloneIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bo
 	if u.OIDC.IsZero() || isOwner(u) {
 		return false, nil
 	}
+	return noOwnWayIn(ctx, tx, r, u)
+}
+
+// noOwnWayIn reports whether no password and no passkey of the app lets u in under r,
+// for anybody but an owner.
+func noOwnWayIn(ctx context.Context, tx Tx, r *opRules, u *access.User) (bool, error) {
 	mode, err := storedMode(ctx, tx)
 	switch {
 	case err != nil || mode.dormantFor(u):

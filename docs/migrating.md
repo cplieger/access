@@ -15,7 +15,9 @@ API keys and open invitations stay now whenever a password is replaced: by the p
 5. **In Go** `KeepKeys` is gone from `account.PasswordChange`, `account.TemporaryPasswordOptions` and `account.Lost`. `SetCredentialPassword`, `SetCredentialPasskeyBegin` and `GiveTemporaryPassword` lose their last argument. `ByLink.APIKeys`, `ByLink.Invites` and `IssuedTemporaryPassword.KeysEnded` are gone.
 6. **On the server** `temporary-password` and `relink-oidc` have no `--keep-keys`. Take it out of your scripts, or the command stops with a message about it.
 
-Whoever wants API keys to end takes them away in the list of API keys ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
+7. **A stream or a WebSocket of an API key** no longer ends when its person changes how they sign in. Those of their sessions end as before.
+
+Whoever fears that somebody else knew the password takes away the API keys and the open invitations they do not know ([What a new password leaves alone](configuration.md#what-a-new-password-leaves-alone)).
 
 ## An API key may do whatever its person ticks
 
@@ -124,7 +126,7 @@ An app that sends no mail changes only what steps 2 and 4 to 7 name.
 1. **Set the mail up** ([Mail](mail.md#set-it-up)). An app with the settings of the sign-in names `Pages` and a `Sealer` in `signin.Config`, and gives `set.Mailer()` to `account.Config.Mailer`. It registers `signin.Encryption` and `signin.MailOutcome` with `wiregen.StringEnum` in its generator, which refuses to run without them. Any other gives a `mailsend.Sender` there, and sets `Rules.Mail` while mail is on.
 2. **Offer the button for a lost phone** in your list of people, for an app with several: `authAdminUserFactors` and `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)). It works without mail too. With mail, `authAdminTemporaryPassword` refuses somebody who has a passkey alone (`link_only`), and this button sends them a link.
 3. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
-4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
+4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`, which [is gone again](#a-new-password-leaves-the-api-keys-alone). Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
 5. **`Service.CreateInvite` takes one more value,** how the invitation goes out. Pass `account.DeliverLink` for what it did until now.
 6. **A store of your own** keeps three more fields of `access.OneTimeToken`: `UserID`, `Generation` and `Mailed`.
 7. **The tables of `accessdb` changed,** so the accounts start empty with this version. Keep a copy of the old file if you may go back: the version before does not open the new one.
@@ -194,6 +196,8 @@ Nothing changes for an app of several people.
 2. **`accesswire/signin` refuses your app's name in a password.** Take it out of your `Rules.ForbiddenWords`.
 
 ## Whoever changes their password decides about their API keys
+
+**This is gone again:** see [the section above](#a-new-password-leaves-the-api-keys-alone). Only steps 1 and 5 still count, without `KeepKeys`. What follows is how it was in between.
 
 `Rules.RevokeKeysOnCredentialChange` is gone. The person decides each time they set or change it, and without a word from them the keys end, and the open invitations they gave. A password is often changed because somebody else may know it, and whoever did could have made a key.
 

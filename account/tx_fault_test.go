@@ -219,6 +219,41 @@ func txScenarios() []txScenario {
 			}
 			return setPasswordCheck("")(t, w)
 		}},
+		{name: "temporary_password_on_the_server", prep: wayBack(func(ctx context.Context, w *opWorld, _ access.Principal) error {
+			_, err := w.svc.SetTemporaryPassword(ctx, account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
+			return err
+		})},
+		{name: "temporary_password_by_an_admin", prep: wayBack(func(ctx context.Context, w *opWorld, admin access.Principal) error {
+			_, err := w.svc.GiveTemporaryPassword(ctx, admin, w.alice.ID)
+			return err
+		})},
+		{name: "lost_phone", prep: wayBack(func(ctx context.Context, w *opWorld, admin access.Principal) error {
+			_, err := w.svc.RemoveFactors(ctx, admin, w.alice.ID, account.Lost{TOTP: true})
+			return err
+		})},
+		{name: "relink", prep: wayBack(func(ctx context.Context, w *opWorld, _ access.Principal) error {
+			_, err := w.svc.AdminRelinkOIDC(ctx, account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{})
+			return err
+		})},
+		{name: "link_by_mail_used", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+			if _, err := w.mem.DeleteUserPasskeys(t.Context(), w.alice.ID); err != nil { // the link would ask for hers first
+				t.Fatalf("DeleteUserPasskeys: %v", err)
+			}
+			secret := w.passwordLink(t)
+			putSession(t, w.mem, liveSession(t, w.alice))
+			knownCookie(t, w.mem, w.alice)
+			w.storedKey(t, w.alice, "read")
+			out, err := w.svc.OpenLink(t.Context(), localClient, secret)
+			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			return func(ctx context.Context) error {
+					_, err := w.svc.SetCredentialPassword(ctx, localClient, ticket, masked.NewSecret(newPassword))
+					return err
+				}, func(t *testing.T) {
+					if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 0 {
+						t.Error("want the new password, the key and no session")
+					}
+				}
+		}},
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
 			p := w.recent(t, w.alice)
@@ -336,6 +371,26 @@ func txScenarios() []txScenario {
 					}
 				}
 		}},
+	}
+}
+
+// wayBack is call for alice, who has an authenticator app, a link to the login service,
+// a session and a key: she gets a temporary password, and only the key stays as it is.
+func wayBack(call func(ctx context.Context, w *opWorld, admin access.Principal) error) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+	return func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		storeTOTP(t, w.mem, w.alice)
+		linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+		putSession(t, w.mem, liveSession(t, w.alice))
+		w.storedKey(t, w.alice, "read")
+		admin := w.recent(t, w.root)
+		return func(ctx context.Context) error { return call(ctx, w, admin) }, func(t *testing.T) {
+			if _, found := tempRecord(t, w.mem, w.alice.ID); !found || !storedUser(t, w.mem, w.alice.ID).PasswordHash.IsZero() {
+				t.Error("want a temporary password in place of hers")
+			}
+			if len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 0 {
+				t.Error("want the key and no session")
+			}
+		}
 	}
 }
 

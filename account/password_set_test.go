@@ -115,43 +115,6 @@ func sameIDs(got []string, want ...string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)))
 }
 
-// TestSetPasswordLeavesTheKeys: a new password ends no API key and no invite, whether it
-// takes the place of an old one or is the first.
-func TestSetPasswordLeavesTheKeys(t *testing.T) {
-	t.Parallel()
-	for name, current := range map[string]string{"changed": goodPassword, "first": ""} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			p := newPW(t, pwOptions{})
-			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-			if current == "" {
-				u.PasswordHash = access.Hash{}
-				if err := p.mem.UpdateUser(t.Context(), u); err != nil {
-					t.Fatalf("UpdateUser: %v", err)
-				}
-			}
-			p.keyPrincipal(t, u, "read")
-			p.keyPrincipal(t, u, "write")
-			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-			_, rec := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
-			rec.Username, rec.Rights, rec.IssuedByUser = "new@home", userRights, u.ID
-			if err := p.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
-				t.Fatalf("CreateOneTimeToken: %v", err)
-			}
-			if _, err := p.svc.SetPassword(t.Context(), localClient, pr, toPassword(current, newPassword)); err != nil {
-				t.Fatalf("SetPassword = %v", err)
-			}
-			invites, err := p.mem.LiveOneTimeTokens(t.Context(), []access.TokenPurpose{access.PurposeInvite}, time.Now())
-			if keys := keysOf(t, p.mem, u.ID); err != nil || len(keys) != 2 || len(invites) != 1 {
-				t.Errorf("keys = %d, invites = %d (%v); want both keys and the invite", len(keys), len(invites), err)
-			}
-			if !p.verifies(t, u, newPassword) {
-				t.Error("the new password does not work")
-			}
-		})
-	}
-}
-
 func keysOf(t *testing.T, s account.Store, userID int64) []access.Key {
 	t.Helper()
 	keys, err := accesstest.Direct(s).ListAPIKeysByUserID(t.Context(), userID)

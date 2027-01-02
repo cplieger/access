@@ -430,9 +430,9 @@ A refusal names its code with an `*access.Error` on its chain whose `Code` `Owne
 
 ### What a new password leaves alone
 
-A new password ends the person's other sign-ins and nothing that they have made. Their API keys go on working and the invitations they gave stay open, whoever sets the password and by whatever way: on the account page, by a link in a mail, in place of a temporary password, or after a lost phone. Replacing an API key is a task of its own, with programs to change.
+A new password ends the person's other sign-ins, and a temporary password they gave to somebody else. By a link in a mail and after a lost phone the browsers the account knows are forgotten too. Their API keys go on working, a stream that a program holds open with one included, and the invitations they gave stay open, whoever sets the password and by whatever way: on the account page, by a link in a mail, in place of a temporary password, or after a lost phone. Replacing an API key is a task of its own, with programs to change.
 
-Your account page may show the API keys beside the password, but no tick and no step ties the two together. Somebody who fears that another person knew the old password looks through that list. It says when each API key was made and last used, and `authKeyRevoke` takes one away.
+Your account page may show the API keys beside the password, but no tick and no step ties the two together. Somebody who fears that another person knew the old password looks through that list. It says when each API key was made and last used, and `authKeyRevoke` takes one away. Whoever may invite people looks through the open invitations as well.
 
 What ends API keys is the end of their time, somebody who takes them away, and an account that is switched off or deleted. They rest while the login service lets their person in no more ([Is somebody still there](identity.md#is-somebody-still-there)).
 

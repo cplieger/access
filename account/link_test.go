@@ -157,8 +157,8 @@ func (w *linkWorld) open(t *testing.T, secret masked.Secret, next account.Next, 
 	return p
 }
 
-// owned gives alice what ends with her old password: a session, a known browser, an API
-// key and an open invitation. An invitation of somebody else is open beside it.
+// owned gives alice what ends with her old password, a session and a known browser, and
+// what stays, an API key and an open invitation. An invitation of somebody else is open beside it.
 func (w *linkWorld) owned(t *testing.T) {
 	t.Helper()
 	w.sessionPrincipal(t, w.alice, w.now())

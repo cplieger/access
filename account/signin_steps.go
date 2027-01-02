@@ -162,6 +162,9 @@ func (s *Service) spendTicketIn(ctx context.Context, tx Tx, j *journal, entry *p
 	}
 	endRecoveries(u)
 	u.UpdatedAt = s.now()
+	if u.OIDC.IsZero() {
+		u.Away = "" // what rested since before a relink (unlink) works again
+	}
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}

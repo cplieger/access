@@ -189,7 +189,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, userID int64, acto
 }
 
 // endInvitesIn is withdrawInvites, journalled: for an admin's or the host's end
-// of every session of userID, and the deletion of its keys at a new credential.
+// of every session of userID.
 func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	withdrawn, err := s.withdrawInvites(ctx, tx, userID, actor)
 	j.add(withdrawn...)
