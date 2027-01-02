@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/urlform"
 )
 
 const regenerateGolden = "UPDATE_GOLDEN=1 go test ./webauthn/ -run '^TestWireGolden$'"
@@ -187,7 +188,7 @@ func TestWireGolden(t *testing.T) {
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}
-	origin, err := access.ParseOrigin("https://app.example.com")
+	origin, err := urlform.ParseOrigin("https://app.example.com")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

@@ -5,12 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"net/netip"
 	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/go/core/slogx"
 )
 
 // run is the cleanup sweep: one pass every interval, and the failure leg
@@ -32,13 +34,13 @@ func (s *Service) run(ctx context.Context) {
 }
 
 // pass runs one pass of the sweep, ending it at a panic from the app's
-// store with one ERROR naming the panic (panicAttrs), so the next tick runs
+// store with one ERROR naming the panic (slogx.PanicAttrs), so the next tick runs
 // again: a panic no deferred call recovers ends the program (The Go
 // Programming Language Specification, "Handling panics").
 func (s *Service) pass(ctx context.Context, legs func(context.Context)) {
 	defer func() {
 		if v := recover(); v != nil {
-			s.logger().Error("access.sweep.panicked", append(panicAttrs(v), "detail", "the next pass tries again")...)
+			s.logger().LogAttrs(ctx, slog.LevelError, "access.sweep.panicked", append(slogx.PanicAttrs(v), slog.String("detail", "the next pass tries again"))...)
 		}
 	}()
 	legs(ctx)

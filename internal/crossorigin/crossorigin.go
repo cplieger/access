@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/bearer"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // Guard serves next for a request that proves its origin, and deny for any
@@ -15,7 +15,7 @@ import (
 // same-origin; with no Sec-Fetch-Site, on one Origin equal to an origin
 // origins answers; with neither header, only on a keyed route and with a
 // Bearer credential.
-func Guard(next, deny http.Handler, origins func() []access.Origin, keyed bool) http.Handler {
+func Guard(next, deny http.Handler, origins func() []urlform.Origin, keyed bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if proven(r, origins, keyed) {
 			next.ServeHTTP(w, r)
@@ -32,7 +32,7 @@ func Guard(next, deny http.Handler, origins func() []access.Origin, keyed bool) 
 // attaches no Authorization line by itself and sends one cross-origin only
 // after a CORS preflight, so a Bearer request with neither header is a
 // client outside a browser; a cookie beside it is Authenticate's refusal.
-func proven(r *http.Request, origins func() []access.Origin, keyed bool) bool {
+func proven(r *http.Request, origins func() []urlform.Origin, keyed bool) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
@@ -44,7 +44,7 @@ func proven(r *http.Request, origins func() []access.Origin, keyed bool) bool {
 		if len(origin) != 1 {
 			return false
 		}
-		o, err := access.ParseOrigin(origin[0])
+		o, err := urlform.ParseOrigin(origin[0])
 		return err == nil && slices.Contains(origins(), o)
 	}
 	return keyed && bearer.Sent(r.Header)

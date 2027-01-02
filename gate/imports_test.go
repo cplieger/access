@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestImports: the gate imports only access, access/internal and the
-// standard library, so an app that only guards its API links no passkey or
+// TestImports: the gate imports only access, access/internal, two small packages
+// of core and the standard library, so an app that only guards its API links no passkey or
 // single sign-on code.
 func TestImports(t *testing.T) {
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestImports(t *testing.T) {
 				t.Fatal(err)
 			}
 			stdlib := !strings.Contains(strings.Split(path, "/")[0], ".")
-			if !stdlib && path != "github.com/cplieger/access" && path != "github.com/cplieger/go/core/errcode" && !strings.HasPrefix(path, "github.com/cplieger/access/internal/") {
+			if !stdlib && path != "github.com/cplieger/access" && path != "github.com/cplieger/go/core/errcode" && path != "github.com/cplieger/go/core/urlform" && !strings.HasPrefix(path, "github.com/cplieger/access/internal/") {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}

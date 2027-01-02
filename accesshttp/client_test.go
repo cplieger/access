@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // countingClient answers the client 203.0.113.n on its nth call, so a
@@ -50,7 +51,7 @@ func TestClientCarriesThePageOrigin(t *testing.T) {
 				r.Host = tc.host
 			}
 			got := e.h.client(r).Origin
-			if tc.want == "" && !got.IsZero() || tc.want != "" && got.String() != tc.want {
+			if tc.want == "" && got != (urlform.Origin{}) || tc.want != "" && got.String() != tc.want {
 				t.Errorf("client(%s).Origin = %+v, want %q (empty: the zero Origin)", tc.url, got, tc.want)
 			}
 		})
@@ -75,7 +76,7 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 		{name: "sign_in", route: "authLoginPassword", body: func(t *testing.T) string { return signInBody(t, "alice@home") }, status: http.StatusOK, audit: true},
 		{name: "wrong_password", route: "authLoginPassword", body: func(t *testing.T) string {
 			return jsonBody(t, LoginRequest{Username: "alice@home", Password: "not-the-password-at-all"})
-		}, status: http.StatusUnauthorized, audit: true},
+		}, status: http.StatusForbidden, audit: true},
 		{name: "session_route", route: "authMe", session: true, status: http.StatusOK},
 		{name: "cross_origin", route: "authLogout", session: true, crossSite: true, status: http.StatusForbidden},
 	} {

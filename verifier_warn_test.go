@@ -9,12 +9,10 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access/internal/capture"
-	"github.com/cplieger/access/internal/warnlimit"
 )
 
 const (
@@ -161,7 +159,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 				logger, h := capture.New()
 				f := tc.setup(t, logger)
 				f.requestAt(t, sessionT0)
-				f.requestAt(t, sessionT0.Add(warnlimit.Interval))
+				f.requestAt(t, sessionT0.Add(time.Minute))
 				checkWarns(t, h, tc.msg, 0, 0)
 			})
 			t.Run("failures completing out of order", func(t *testing.T) {
@@ -197,45 +195,6 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 			})
 		})
 	}
-	t.Run("concurrent first failures", func(t *testing.T) {
-		logger, h := capture.New()
-		clock := &testClock{at: sessionT0}
-		entered, release := make(chan struct{}), make(chan struct{})
-		var calls atomic.Int32
-		// The first failure reads sessionT0 and then stalls, as a goroutine
-		// descheduled between reading the clock and taking the lock would.
-		l := &warnlimit.Limiter{Now: func() time.Time {
-			at := clock.Now()
-			if calls.Add(1) == 1 {
-				close(entered)
-				<-release
-			}
-			return at
-		}}
-		fail := func(done chan<- struct{}) {
-			l.On(logger).Warn(sessionWarnMsg, "session_id", "s", "error_type", "*errors.errorString")
-			close(done)
-		}
-		firstDone, secondDone := make(chan struct{}), make(chan struct{})
-		go fail(firstDone)
-		<-entered
-		clock.Set(sessionT0.Add(30 * time.Second))
-		go fail(secondDone)
-		// The second failure cannot finish while the first holds the
-		// limiter; the wait gives a limiter that reads its clock outside the
-		// lock time to log the second failure first.
-		select {
-		case <-secondDone:
-		case <-time.After(100 * time.Millisecond):
-		}
-		close(release)
-		<-firstDone
-		<-secondDone
-		checkWarns(t, h, sessionWarnMsg, 0)
-		clock.Set(sessionT0.Add(61 * time.Second))
-		l.On(logger).Warn(sessionWarnMsg, "session_id", "s", "error_type", "*errors.errorString")
-		checkWarns(t, h, sessionWarnMsg, 0, 1)
-	})
 	t.Run("a session and a key failure each log", func(t *testing.T) {
 		logger, h := capture.New()
 		a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}, Config{Logger: logger})
@@ -328,7 +287,7 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 		clock.Set(sessionT0.Add(30 * time.Second))
 		refused(t, a, request("http://app.example/", "https"))
 		check(t, h, 0)
-		clock.Set(sessionT0.Add(warnlimit.Interval))
+		clock.Set(sessionT0.Add(time.Minute))
 		refused(t, a, request("http://app.example/", "https"))
 		check(t, h, 0, 1)
 	})

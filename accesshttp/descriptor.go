@@ -552,6 +552,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeOIDCUnavailable, ""),
 	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeOIDCUnavailable, "").
+		open(access.CodeOIDCProviderUnavailable, "", ReasonExchangeFailed).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid).
@@ -745,7 +746,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired).with(access.CodeSessionExpired, "", ReasonOldCookie)
+	as := none(access.CodeAuthRequired, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired).with(access.CodeSessionExpired, "", ReasonOldCookie)
 	recent := none(access.CodeRecentAuthRequired)
 	if fullSignIn {
 		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)

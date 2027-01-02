@@ -548,8 +548,8 @@ func TestExchangeErrorClassAudited(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: 2 << 20}}, nil)
 		w := e.signInFlow(t, newBrowser(t), idp, "")
-		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
-			t.Errorf("Location %q, want auth_oidc_failed", loc)
+		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_provider_unavailable" {
+			t.Errorf("Location %q, want auth_oidc_provider_unavailable", loc)
 		}
 		if ev := failure(t, e); ev.Reason != "exchange_failed" {
 			t.Errorf("Reason %q, want exchange_failed", ev.Reason)

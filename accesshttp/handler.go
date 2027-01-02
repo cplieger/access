@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/urlform"
 )
 
 // The transport's own refusals.
@@ -104,7 +105,7 @@ func (h *Handler) samePage(next http.Handler, s *routeSpec, d *Descriptor) http.
 				h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, errCrossOrigin)
 				return
 			}
-			if o, err := access.ParseOrigin(sent[0]); err != nil || o != c.Origin {
+			if o, err := urlform.ParseOrigin(sent[0]); err != nil || o != c.Origin {
 				h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, errCrossOrigin)
 				return
 			}
