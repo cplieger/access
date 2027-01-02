@@ -42,7 +42,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`, which `accessdb.NewKey` is for an app on `accessdb`. It refuses with `key_gone` while the running app has its key and the file has not ([below](#the-key-file-is-gone-while-the-app-runs)), and with `key_there` while the file that the app needs is there, or was one at its start that is damaged or of another installation. After `key_there`, and with no good copy of the right file, stop the app, move the file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`, which `accessdb.NewKey` is for an app on `accessdb`. It refuses with `key_file_gone` while the running app has its key and the file has not ([below](#the-key-file-is-gone-while-the-app-runs)), and with `key_there` while the file that the app needs is there, or was one at its start that is damaged or of another installation. After `key_there`, and with no good copy of the right file, stop the app, move the file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -54,7 +54,7 @@ Offer a way to switch the password sign-in on again if your app has a setting th
 
 ## The key file is gone while the app runs
 
-Somebody deleted the key file, put another one in its place or took the right to read it. The running app still has its key in memory, so nothing is lost until it stops. `new-key` answers `key_gone`.
+Somebody deleted the key file, put another one in its place or took the right to read it. The running app still has its key in memory, so nothing is lost until it stops. `new-key` answers `key_file_gone`.
 
 1. Do not stop, restart or update the app.
 2. Put the app's own key file back where the message says, from a backup or from where it went, with the same owner and rights.
