@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // giveTOTP stores a TOTP record for name, sealed as account seals one,
@@ -21,11 +23,11 @@ func (w *world) giveTOTP(t testing.TB, name string) []byte {
 	t.Helper()
 	u := w.user(t, name)
 	secret := totp.NewSecret()
-	sealed, err := w.sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), secret)
+	value, err := w.sealer.SealAtRest(sealed.Purpose("access/totp:"+strconv.FormatInt(u.ID, 10)), secret)
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
-	if err := w.mem.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: time.Now().Add(-time.Minute)}); err != nil {
+	if err := w.mem.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: value, CreatedAt: time.Now().Add(-time.Minute)}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 	return secret
@@ -35,7 +37,7 @@ func (w *world) giveTOTP(t testing.TB, name string) []byte {
 func codeNow(secret []byte) string { return totp.Code(secret, totp.Step(time.Now())) }
 
 // secretOf decodes an enrolment's base32 text (RFC 4648 sec. 6, unpadded).
-func secretOf(t testing.TB, text access.Secret) []byte {
+func secretOf(t testing.TB, text masked.Secret) []byte {
 	t.Helper()
 	b, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(text.Reveal())
 	if err != nil {
@@ -46,7 +48,7 @@ func secretOf(t testing.TB, text access.Secret) []byte {
 
 // enrolTOTP enrols an authenticator app for name through the Service and
 // returns its recovery code.
-func (w *world) enrolTOTP(t testing.TB, name string) access.Secret {
+func (w *world) enrolTOTP(t testing.TB, name string) masked.Secret {
 	t.Helper()
 	p := w.principal(t, sessionCred(w.session(t, name, 0)))
 	en, err := w.svc.BeginTOTP(t.Context(), account.Client{}, p)
@@ -78,7 +80,7 @@ func (w *world) enrolPasskey(t testing.TB, name string) *accesstest.PasskeyDevic
 
 // pending is name's pending sign-in after a correct secret, which its
 // second factor, the second-factor rule or a temporary password makes pend.
-func (w *world) pending(t testing.TB, name string, secret access.Secret) access.Secret {
+func (w *world) pending(t testing.TB, name string, secret masked.Secret) masked.Secret {
 	t.Helper()
 	out, err := w.svc.PasswordLogin(t.Context(), client(), account.Credentials{Username: name, Password: secret})
 	if err != nil || out.Pending == nil {
@@ -88,7 +90,7 @@ func (w *world) pending(t testing.TB, name string, secret access.Secret) access.
 }
 
 // temporaryPassword issues name a temporary password out of band.
-func (w *world) temporaryPassword(t testing.TB, name string) access.Secret {
+func (w *world) temporaryPassword(t testing.TB, name string) masked.Secret {
 	t.Helper()
 	out, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("conformance"), w.user(t, name).ID, account.TemporaryPasswordOptions{})
 	if err != nil {
@@ -139,9 +141,9 @@ func sortedKinds(ks []account.EventKind) []account.EventKind {
 func (w *world) turnOn(edit func(*account.Rules)) { w.later.Store(&edit) }
 
 // knownDevice is the device cookie a full password sign-in of name sets.
-func (w *world) knownDevice(t testing.TB, name string) access.Secret {
+func (w *world) knownDevice(t testing.TB, name string) masked.Secret {
 	t.Helper()
-	out, err := w.svc.PasswordLogin(t.Context(), client(), account.Credentials{Username: name, Password: access.NewSecret(password)})
+	out, err := w.svc.PasswordLogin(t.Context(), client(), account.Credentials{Username: name, Password: masked.NewSecret(password)})
 	if err != nil || out.Pending != nil {
 		t.Fatalf("PasswordLogin(%s) = %+v, %v; want a full sign-in", name, out.Pending, err)
 	}
@@ -150,12 +152,12 @@ func (w *world) knownDevice(t testing.TB, name string) access.Secret {
 
 // enrolling is name's pending sign-in that must enrol a second factor
 // under the second-factor rule, from the known device cl presents.
-func (w *world) enrolling(t testing.TB, name string) (account.Client, access.Secret) {
+func (w *world) enrolling(t testing.TB, name string) (account.Client, masked.Secret) {
 	t.Helper()
 	cl := client()
 	cl.Device = w.knownDevice(t, name)
 	w.turnOn(requireSecondFactor)
-	out, err := w.svc.PasswordLogin(t.Context(), cl, account.Credentials{Username: name, Password: access.NewSecret(password)})
+	out, err := w.svc.PasswordLogin(t.Context(), cl, account.Credentials{Username: name, Password: masked.NewSecret(password)})
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
 		t.Fatalf("PasswordLogin(%s) = %+v, %v; want a pending enrolment", name, out.Pending, err)
 	}

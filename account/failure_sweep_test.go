@@ -17,6 +17,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 func sweepFailures(t *testing.T, svc *account.Service) {
@@ -191,7 +192,7 @@ func TestFailureNames(t *testing.T) {
 		if rec, found := record(t, p.mem, other, "alice@home"); found {
 			t.Errorf("a Service under another key reads %+v, want no record", rec)
 		}
-		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: access.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: masked.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		if rec, _ := record(t, p.mem, other, "alice@home"); rec.Count != 1 {

@@ -7,11 +7,12 @@ import (
 	"log"
 	"os"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/account/testdata/links/internal/mount"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 func main() {
@@ -23,7 +24,7 @@ func main() {
 	provider, err := oidc.NewProvider(ctx, oidc.Config{
 		IssuerURL:    "https://id.example",
 		ClientID:     "app",
-		ClientSecret: access.NewSecret(os.Getenv("OIDC_CLIENT_SECRET")),
+		ClientSecret: masked.NewSecret(os.Getenv("OIDC_CLIENT_SECRET")),
 		RedirectURL:  "https://app.example/api/auth/oidc/callback",
 		Name:         "Example ID",
 	})
@@ -33,5 +34,5 @@ func main() {
 	log.Fatal(mount.Serve(ctx,
 		webauthn.Method(rp),
 		oidc.Method(provider),
-		account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}))
+		account.TOTPConfig{Sealer: sealed.NewEphemeral(), Issuer: "Example"}))
 }

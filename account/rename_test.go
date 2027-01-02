@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // RFC 8265 §3.3: a new username is stored in its UsernameCaseMapped form
@@ -318,11 +319,11 @@ func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 			var err error
 			switch op {
 			case "step_up":
-				_, err = f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), "")
+				_, err = f.svc.StepUpPassword(t.Context(), c, pr, masked.NewSecret(goodPassword), "")
 			case "password_change":
 				_, err = f.svc.SetPassword(t.Context(), c, pr, toPassword(goodPassword, newPassword))
 			default:
-				_, err = f.svc.RemovePassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+				_, err = f.svc.RemovePassword(t.Context(), c, pr, masked.NewSecret(goodPassword))
 			}
 			hk.disarm()
 			if err != nil {

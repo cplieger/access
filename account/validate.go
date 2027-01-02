@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // countedMethods are the methods with failure records: a creating Update
@@ -71,7 +72,7 @@ func isHost(host string) bool {
 // checkPassword is the shared local password rule of every set path:
 // length, the context of username and Rules.ForbiddenWords, then the
 // common-password list. The breach lookup is checkBreach's.
-func checkPassword(r opRules, username string, pw access.Secret) error {
+func checkPassword(r opRules, username string, pw masked.Secret) error {
 	text := pw.Reveal()
 	if err := access.ValidatePasswordLength(text); err != nil {
 		return err
@@ -90,7 +91,7 @@ func checkPassword(r opRules, username string, pw access.Secret) error {
 // BreachOff charges and calls nothing. A caller whose ctx ended, before the
 // charge or during the lookup, gets that context's error under either mode,
 // with no WARN: fail-open covers only the breach service failing to answer.
-func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, charge func() error) error {
+func (s *Service) checkBreach(ctx context.Context, r opRules, pw masked.Secret, charge func() error) error {
 	if r.Breach == BreachOff {
 		return nil
 	}

@@ -193,6 +193,9 @@ type OIDCKey struct {
 	From, Until time.Time
 	// Sealed is empty for no key.
 	Sealed string
+	// Leaves is set on the same key, sealed again: it goes to the provider next, so it
+	// may be used up when no answer comes back.
+	Leaves bool
 }
 
 // OIDCOutcome is what an answer to Ask says.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // away is a service whose TOTP key is missing for this run, over a store in which alice
@@ -145,7 +146,7 @@ func TestARecordThatTheKeyDoesNotOpen(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
 	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), alice)
+	secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), alice)
 	out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 	if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); err == nil {

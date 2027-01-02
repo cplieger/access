@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // shownForm is the display form: four groups of four Crockford
@@ -212,7 +213,7 @@ func TestSetTemporaryPassword(t *testing.T) {
 			t.Fatalf("a second SetTemporaryPassword = %v", err)
 		}
 		rec, _ := tempRecord(t, f.mem, u.ID)
-		strip := func(s access.Secret) string { return strings.ReplaceAll(s.Reveal(), "-", "") }
+		strip := func(s masked.Secret) string { return strings.ReplaceAll(s.Reveal(), "-", "") }
 		if first.Password.Reveal() == second.Password.Reveal() {
 			t.Fatal("two issues drew the same secret")
 		}

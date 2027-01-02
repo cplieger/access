@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // stay is an app that asks its login service about people, on a clock the test
@@ -58,7 +59,7 @@ func (s *stay) wait(d time.Duration) { s.ahead.Add(int64(d)) }
 
 // signIn signs in through the service and waits for the question right after it,
 // which tries the key.
-func (s *stay) signIn(t *testing.T) (*access.User, access.Secret) {
+func (s *stay) signIn(t *testing.T) (*access.User, masked.Secret) {
 	t.Helper()
 	before := s.asked.Load()
 	out, err := complete(t, s.svc, localClient, s.signInFlow(t))
@@ -229,7 +230,7 @@ func TestAPasswordHidesNothing(t *testing.T) {
 	u := passwordUser(t, s.mem, s.hasher, "alice@home", goodPassword)
 	linkIdentity(t, s.mem, u, s.rig.identity())
 	_, session := s.signIn(t)
-	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), access.NewSecret(goodPassword), "")
+	issued, err := s.svc.StepUpPassword(t.Context(), localClient, s.principal(t, session), masked.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func newScripted(t *testing.T, asks bool, edit func(*account.Rules)) *scripted {
 
 // managed stores somebody the service manages alone, with a session from it and an
 // API key, and rec about them, its times counted back from now.
-func (a *scripted) managed(t *testing.T, rec account.ProviderCheck) (*access.User, access.Secret, minted) {
+func (a *scripted) managed(t *testing.T, rec account.ProviderCheck) (*access.User, masked.Secret, minted) {
 	t.Helper()
 	u := passwordUser(t, a.mem, nil, "alice@home", "")
 	linkIdentity(t, a.mem, u, a.rig.identity())
@@ -630,6 +631,28 @@ func TestALinkBringsItsKey(t *testing.T) {
 	}
 }
 
+// A key that is sealed again before it is sent counts as sent: when the answer is
+// lost, the service may have used it up, and its next no says nothing about the
+// person (RFC 6749 section 6).
+func TestAKeySealedAgainCountsAsSent(t *testing.T) {
+	t.Parallel()
+	a := newScripted(t, true, nil)
+	at := a.now()
+	u, session, _ := a.managed(t, account.ProviderCheck{Key: "under the key before", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
+	a.answer = wiring.OIDCAnswer{Sent: true}
+	a.during = func(_ context.Context, keep func(wiring.OIDCKey) error) {
+		if err := keep(wiring.OIDCKey{Sealed: "again", Leaves: true}); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := a.authenticate(t.Context(), session); err != nil {
+		t.Fatalf("a request whose answer was lost = %v, want signed in", err)
+	}
+	if rec, _, err := a.mem.ProviderCheckByUserID(t.Context(), u.ID); err != nil || rec.Key != "again" || !rec.Sent {
+		t.Errorf("the record = %+v, %v; want the key as it was sealed again, noted as sent", rec, err)
+	}
+}
+
 // A store that fails once does not lose what the service said.
 func TestARefusalIsSavedAgain(t *testing.T) {
 	t.Parallel()
@@ -666,7 +689,7 @@ func TestNobodyWaitsForAServiceThatIsAway(t *testing.T) {
 			return wiring.OIDCAnswer{Sent: true}
 		}
 		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{OIDC: wiring.NewOIDC(&ops)} }})
-		var sessions []access.Secret
+		var sessions []masked.Secret
 		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 			u := mustUser(t, f.mem, name+"@home", userRights)
 			sess := liveSession(t, u)

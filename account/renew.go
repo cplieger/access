@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/sessioncookie"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Renewal is what [Service.RenewSession] answers.
@@ -29,7 +30,7 @@ type Renewal struct {
 // session goes on as it is: its ID, its TokenHash, its confirmations and its
 // deadlines. A p no longer live is ErrSessionGone, and a cookie of another
 // session than p's ErrSessionRequired.
-func (s *Service) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (Renewal, error) {
+func (s *Service) RenewSession(ctx context.Context, p access.Principal, cookie masked.Secret) (Renewal, error) {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return Renewal{}, err
 	}
@@ -62,7 +63,7 @@ func (s *Service) RenewSession(ctx context.Context, p access.Principal, cookie a
 		if state == sessioncookie.Current { // else one more in place of the unused one: its time stays
 			next.RenewedAt, next.PreviousUntil, next.PreviousRenewal = now, time.Time{}, sess.Renewal
 		}
-		out = Renewal{Issued: Issued{Token: access.NewSecret(sessioncookie.Join(token, fresh)), Session: next}, Next: sessioncookie.RenewAge}
+		out = Renewal{Issued: Issued{Token: masked.NewSecret(sessioncookie.Join(token, fresh)), Session: next}, Next: sessioncookie.RenewAge}
 		return tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next})
 	})
 	if err != nil {

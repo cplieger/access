@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const (
@@ -19,7 +20,7 @@ const (
 	thirdRP       = "third.example"
 )
 
-var usableSealer = access.NewEphemeralSealer()
+var usableSealer = sealed.NewEphemeral()
 
 // usableFixture is a Service whose published state counts nothing: no
 // relying party, no provider, and Rules that refuse every method. Every method UsableMethods counts therefore comes
@@ -79,13 +80,13 @@ func TestUsableMethods(t *testing.T) {
 	}
 	// totpUnder gives the user an authenticator app sealed under sealer,
 	// lockedCode locks its codes for new browsers.
-	totpUnder := func(sealer *access.Sealer) func(*testing.T, *pwFixture, *access.User) {
+	totpUnder := func(sealer *sealed.Sealer) func(*testing.T, *pwFixture, *access.User) {
 		return func(t *testing.T, p *pwFixture, u *access.User) { sealTOTP(t, p.mem, sealer, u) }
 	}
 	lockedCode := func(t *testing.T, p *pwFixture, u *access.User) {
 		storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, u.Username)
 	}
-	unopenable := access.NewEphemeralSealer()
+	unopenable := sealed.NewEphemeral()
 	cases := []struct {
 		seed  func(*testing.T, *pwFixture, *access.User)
 		edit  func(*countedUnder)

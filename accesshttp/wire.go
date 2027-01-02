@@ -13,7 +13,7 @@ import (
 )
 
 // Every password or token field of a request is a string the handler wraps
-// in access.NewSecret. A string every request needs carries
+// in masked.NewSecret. A string every request needs carries
 // `wire:"nonempty"` and a raw member `wire:"object"` or `wire:"choice"`,
 // the rules decoding checks beside every other member. No request struct is
 // printed, logged, stored or passed on.

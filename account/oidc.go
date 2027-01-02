@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // admitOIDC is an anonymous single sign-on operation's head, as OIDCStart
@@ -140,7 +141,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 // account) and the Policy asked before the flow begins. The callback asks
 // both again, then creates the account the invite names, linked, with its
 // role.
-func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
+func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token masked.Secret) (string, error) {
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err

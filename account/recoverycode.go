@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
+	"github.com/cplieger/go/core/masked"
 )
 
 // recoveryCodeBytes is a recovery code's entropy: 80 bits, above the 64
@@ -18,11 +19,11 @@ const recoveryCodeBytes = 10
 // newRecoveryCode draws a recovery code from crypto/rand: shown is its
 // displayed form, XXXX-XXXX-XXXX-XXXX, and canonical the 16 symbols its
 // hash covers.
-func newRecoveryCode() (shown access.Secret, canonical string) {
+func newRecoveryCode() (shown masked.Secret, canonical string) {
 	b := make([]byte, recoveryCodeBytes)
 	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	canonical = crockford.Encode(b)
-	return access.NewSecret(groupFours(canonical)), canonical
+	return masked.NewSecret(groupFours(canonical)), canonical
 }
 
 // groupFours is s in groups of four joined by dashes.
@@ -40,7 +41,7 @@ func groupFours(s string) string {
 // issuable is a recovery code drawn and hashed before the Update that may
 // issue it: a hash is too slow to run inside a transaction.
 type issuable struct {
-	shown access.Secret
+	shown masked.Secret
 	hash  access.Hash
 }
 
@@ -94,23 +95,23 @@ func (d *drawError) Unwrap() error { return d.err }
 // stores code's hash, journals EventRecoveryCodeIssued by actor and returns
 // the code to show once; otherwise the zero Secret. A code due with code nil
 // is errRecoveryCodeUndrawn, for issuingChange.
-func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) {
+func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (masked.Secret, error) {
 	if u.PasswordHash.IsZero() {
-		return access.Secret{}, nil
+		return masked.Secret{}, nil
 	}
 	held, err := secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !held {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	_, found, err := tx.RecoveryCodeByUserID(ctx, u.ID)
 	if err != nil || found {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if code == nil {
-		return access.Secret{}, refuse(errRecoveryCodeUndrawn)
+		return masked.Secret{}, refuse(errRecoveryCodeUndrawn)
 	}
 	if err := s.storeRecoveryCode(ctx, tx, j, u, code, actor); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	j.add(Event{Kind: EventRecoveryCodeIssued, At: s.now(), UserID: u.ID, Actor: actor})
 	return code.shown, nil
@@ -133,39 +134,39 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *a
 // disabled user when it commits is ErrSessionGone. The new code is drawn
 // and hashed only once the proof verifies; a busy hasher then answers
 // access.ErrHashBusy with the proof spent (settleProof).
-func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) {
+func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (masked.Secret, error) {
 	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
-		return access.Secret{}, modeErr
+		return masked.Secret{}, modeErr
 	}
 	if heldErr := s.view(ctx, func(tx Tx) error {
 		_, found, readErr := tx.RecoveryCodeByUserID(ctx, u.ID)
 		return foundOr(readErr, found)
 	}); heldErr != nil {
-		return access.Secret{}, heldErr
+		return masked.Secret{}, heldErr
 	}
 	pr, err := s.verifyProof(ctx, r, c, p, u, proof)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	defer pr.cancel()
 	code, err := prepareRecoveryCode(func(text string) (access.Hash, error) { return s.hashes.derive(ctx, &pr, text) })
 	if err != nil {
-		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
+		return masked.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
 	}
 	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		return s.regenerateIn(ctx, tx, j, p, &pr, &code)
 	})
 	pr.settle(err)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	return code.shown, nil
 }

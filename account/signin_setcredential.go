@@ -8,13 +8,14 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 	"golang.org/x/text/unicode/norm"
 )
 
 // setCredentialTicket is stepTicket for a NextSetCredential step: a live
 // NextSetCredential ticket, else access.ErrTokenInvalid. Each step checks that
 // its own method is listed.
-func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) {
+func (s *Service) setCredentialTicket(ctx context.Context, ticket masked.Secret, c Client) (opRules, pending, func(), error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
 	case err != nil:
@@ -32,7 +33,7 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 // after a temporary password, whose issue ended the keys.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret, keepKeys bool) (LoginResult, error) {
+func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password masked.Secret, keepKeys bool) (LoginResult, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -42,11 +43,11 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		return LoginResult{}, ErrPasswordOwnerOnly
 	}
 	entry.ticket.keepKeys = keepKeys
-	password = access.NewSecret(norm.NFC.String(password.Reveal()))
+	password = masked.NewSecret(norm.NFC.String(password.Reveal()))
 	var (
 		hash  access.Hash
 		drawn issuable
-		code  access.Secret // the one issued
+		code  masked.Secret // the one issued
 	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
@@ -86,13 +87,13 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // replaceIn spends entry's ticket and writes hash as u's password inside tx.
 // A u who passed a kept second factor may hold no recovery code: then drawn is
 // issued and returned.
-func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, u *access.User, hash access.Hash, drawn *issuable) (access.Secret, error) {
+func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, u *access.User, hash access.Hash, drawn *issuable) (masked.Secret, error) {
 	actor := EventActor{UserID: u.ID}
 	if err := s.spendTicketIn(ctx, tx, j, entry, u, actor); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if err := s.writeChosenIn(ctx, tx, j, u, hash, actor); err != nil || !entry.ticket.proved {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	return s.issueRecoveryIn(ctx, tx, j, r, u, drawn, actor)
 }
@@ -122,7 +123,7 @@ func (s *Service) setterIn(ctx context.Context, tx Tx, r opRules, entry *pending
 // keeping the ticket. Only a value in the one form the ticket's temporary
 // password hash can match is verified against it, so no other password
 // costs a second derivation.
-func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) {
+func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password masked.Secret) (access.Hash, error) {
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		permit, err := s.hashes.backed(ctx, &entry.ticket)
 		if err != nil {
@@ -189,7 +190,7 @@ func (s *Service) writeStagedIn(ctx context.Context, tx Tx, j *journal, entry *p
 // taken the old ticket's place (replaceTicket); access.ErrTokenInvalid drops
 // the ticket, and any other refusal keeps it, so a retry decides the
 // replacement's methods again.
-func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) {
+func (s *Service) setAnswered(ticket masked.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) {
 	switch {
 	case err == nil && out.Pending != nil:
 		return out, nil
@@ -208,7 +209,7 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // SetCredentialPassword's.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, keepKeys bool) (PendingCeremony, error) {
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret, keepKeys bool) (PendingCeremony, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	switch {

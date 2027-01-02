@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // draftOf is a draft's creation: the path its enrolment finish creates the
@@ -52,7 +53,7 @@ func (entry *pending) hash(ctx context.Context, h hashShares, text string) (acce
 // then the ticket's methods, read in a View; then c's IP attempt,
 // the breach lookup charged by charge (checkBreach) and the hash. A draft
 // replaces its token's earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) {
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password masked.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) {
 	var (
 		u       access.User
 		d       draftOf

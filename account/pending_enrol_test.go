@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/masked"
 )
 
 // knownRecoveryCode is a recovery code's 16 Crockford symbols
@@ -35,7 +36,7 @@ func storeKnownRecoveryCode(t testing.TB, f *sfFixture, u *access.User) {
 // recoveryTicket gives a password user alice a sealed TOTP record and
 // knownRecoveryCode, and answers her pending sign-in from c, with the
 // record's secret.
-func recoveryTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, access.Secret, []byte) {
+func recoveryTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, masked.Secret, []byte) {
 	t.Helper()
 	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
@@ -57,7 +58,7 @@ func recovered(t testing.TB, out account.LoginResult, err error, methods ...acce
 
 // pendingEnrolTOTP runs the pending TOTP enrolment on ticket from c and answers
 // its finish.
-func pendingEnrolTOTP(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret) (account.SignedIn, []byte, error) {
+func pendingEnrolTOTP(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret) (account.SignedIn, []byte, error) {
 	t.Helper()
 	e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
 	if err != nil {
@@ -70,7 +71,7 @@ func pendingEnrolTOTP(t *testing.T, f *sfFixture, c account.Client, ticket acces
 
 // pendingEnrolPasskey registers dev on ticket's pending enrolment from c and
 // answers its finish.
-func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
+func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
 	t.Helper()
 	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket)
 	if err != nil {
@@ -504,7 +505,7 @@ func TestRecoveryCompletes(t *testing.T) {
 // user under Rules.RequireSecondFactor, from a known device.
 func TestPendingEnrolment(t *testing.T) {
 	t.Parallel()
-	enrolTicket := func(t *testing.T, f *sfFixture) (*access.User, access.Secret) {
+	enrolTicket := func(t *testing.T, f *sfFixture) (*access.User, masked.Secret) {
 		t.Helper()
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		c := clientAt(1)

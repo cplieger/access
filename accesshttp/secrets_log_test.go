@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestNoSecretInLogsMounted runs the mounted routes with dummy secrets in
@@ -216,7 +217,7 @@ func ssoScan(t *testing.T, scan *printcheck.Scan) *env {
 
 	echo := &printcheck.EchoTokens{Base: idp.Client().Transport}
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: testCallback, HTTPClient: &http.Client{Transport: echo}, Name: "Authelia",
 	})
 	if err != nil {

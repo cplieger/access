@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // issuerWorld is a fixture over a faultStore with the key rights, an admin
@@ -73,7 +74,7 @@ func keyIssuedPaths() []keyIssuedPath {
 				token:  rec,
 				writes: []string{"ConsumeOneTimeToken"},
 				run: func(ctx context.Context) error {
-					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
+					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})
 					return err
 				},
 				// An invite's target rule reads the rights it carries.

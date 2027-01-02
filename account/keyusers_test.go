@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // key mints a root key of root's from its session with rights, then
@@ -233,7 +234,7 @@ func TestKeyChainStaysUser(t *testing.T) {
 			t.Fatalf("CreateUser from the key = %v", err)
 		}
 		givePassword(t, w.f.mem, w.f.cfg.Hasher, u, goodPassword)
-		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma@home", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("PasswordLogin(uma) = %v", err)
 		}

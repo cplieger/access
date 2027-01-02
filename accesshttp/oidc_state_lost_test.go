@@ -5,11 +5,11 @@ import (
 	"net/url"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // RFC 6749 §10.12 binds the callback to the browser's flow state: a callback
@@ -19,7 +19,7 @@ import (
 // answered with another flow's state keeps auth_oidc_failed and the cookie.
 // Every auth_error the callback writes is one its descriptor declares.
 func TestCallbackStateLost(t *testing.T) {
-	foreign, err := access.NewEphemeralSealer().Seal("oidc-flow", []byte("x"), time.Now().Add(time.Minute))
+	foreign, err := sealed.NewEphemeral().SealAtRest("access/oidc-flow", []byte("x"))
 	if err != nil {
 		t.Fatalf("Seal: %v", err)
 	}

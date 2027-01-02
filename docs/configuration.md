@@ -85,25 +85,19 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
-With the `github.com/cplieger/go/httpserver/v3` resolver, v3.0.0-dev.75 or later, map its `ClientResolution` in one function:
+An app that opens its ports with `OpenPorts` of [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) asks `ports.Visitor(r)`, which says all of this as the port judged the request when it arrived:
 
 ```go
-func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientAddr {
-	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil}
-	switch {
-	case res.Forwarded:
-		c.Forwarded, c.Secure = res.IP, res.ForwardedHTTPS
-	case res.PeerTrusted && res.ForwardingSeen:
-		c.Secure = res.ForwardedHTTPS
-	case res.PeerTrusted: // a neighbour of the proxy, calling for itself
-	case !res.UntrustedForwarding && !res.ForwardingSeen:
-		c.Direct = true
-	}
-	return c
+access.Config{
+	ClientAddr: func(r *http.Request) access.ClientAddr { return access.ClientAddr(ports.Visitor(r)) },
 }
 ```
 
-Keep `Direct` as the last arm. Without the two `PeerTrusted` arms, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. The second of them is for a program in the network you trust, such as another container beside the proxy, that calls your app over TLS itself: it sends no header a proxy writes, so its own connection decides. So a proxy you trust has to write `X-Forwarded-Proto` on every request. One that writes no such header at all reads as a neighbour, and one that takes plain HTTP and reaches you over TLS would pass for secure. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also leaves `Direct` false. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `Direct` false with no `Forwarded`, one that sends no proxy header at all must keep the `Secure` of its own connection, and a trusted peer whose `X-Forwarded-For` holds only trusted hops must answer `Direct` false too.
+- **A proxy you trust has to write two headers itself, on every request:** `X-Forwarded-Proto` in place of what the client sent, and the address it saw at the end of `X-Forwarded-For`. nginx does neither until you tell it to, and then a stranger chooses the address your limits count on. A proxy that takes plain HTTP, reaches you over TLS and writes no header at all would pass for secure.
+- **A trusted peer that writes no header of a proxy calls for itself,** such as another container beside the proxy. Its own connection says whether it is secure, and it is never `Direct`.
+- **What a stranger writes is not believed,** and takes `Direct` away from them.
+
+A resolver of your own keeps to the same three. Test it with whole requests: a trusted peer with no `X-Forwarded-For`, or with one that names other proxies alone, must answer `Direct` false with no `Forwarded`, and one that sends no proxy header at all must keep the `Secure` of its own connection.
 
 Your proxy must pass the browser's Host unchanged, its port included: access builds the request's page origin from it, the origin a passkey is offered at and a passkey ceremony binds to ([Passkeys](webauthn.md#the-origin-a-ceremony-expects)).
 
@@ -275,13 +269,13 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | Field | What it sets | Default |
 | --- | --- | --- |
 | `IssuerURL` | The identity provider's issuer | required |
-| `ClientID`, `ClientSecret` | The client registration; the secret is an `access.Secret` | required |
+| `ClientID`, `ClientSecret` | The client registration; the secret is a `masked.Secret` | required |
 | `RedirectURL` | The callback URL registered with the provider | required |
 | `Name` | The provider's display name, which the sign-in screens show. It must pass `access.NormalizeDisplayName` at 64 code points, and the provider keeps the mapped form | required |
 | `Scopes` | The requested scopes, which must include `openid` | `openid`, `profile` and `email`, and each scope the provider lists under the name of a claim your `Rules` read, such as `groups` |
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. No call follows a redirect, and `CheckRedirect` is never asked | a client with a 10 s timeout |
-| `FlowSealer` | The `*access.Sealer` for the flow cookie | a new ephemeral sealer per provider |
-| `LastingKeys` | The `*access.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 7 days |
+| `FlowSealer` | The `*sealed.Sealer` for the flow cookie ([What access seals](primitives.md#what-access-seals)) | a new ephemeral sealer per provider |
+| `LastingKeys` | The `*sealed.Sealer` for the keys with which the app asks the provider [whether somebody is still there](identity.md#is-somebody-still-there). Its key has to outlive a restart, so take the one of `Config.TOTP` | nobody is asked about, and a sign-in through the provider ends after 7 days |
 | `Now` | The clock for the flow cookie, the ID token's time claims and the key set's refresh timing | `time.Now` |
 | `Logger` | The `*slog.Logger` for the key set's warnings. A failed fetch logs its error's Go type as `error_type`, never its text | `slog.Default()` at each call |
 
@@ -299,9 +293,9 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Hasher` | The `*access.Hasher` for every password | required |
 | `Limiter` | The `*ratelimit.Limiter` every attempt goes through | required |
 | `Rules` | A function returning the app's `Rules`, read once per operation, again when a single sign-on write commits, and at every session verification; it must not block | required |
-| `FailureKey` | The 32-byte HMAC key that names failure records. Persist it beside the device-cookie key ring: a new key resets every count and clears every lock, with no event | required |
+| `FailureKey` | The 32-byte HMAC key that names failure records. Persist it: a new key resets every count and clears every lock, with no event | required |
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
-| `PendingSealer` | The `*access.Sealer` for the pending-link cookie, which a single sign-on callback sets for an identity no account is linked to and for a link that waits for the person's yes. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
+| `PendingSealer` | The `*sealed.Sealer` for the pending-link cookie, which a single sign-on callback sets for an identity no account is linked to and for a link that waits for the person's yes. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
 | `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry. The change ends the [held requests](primitives.md#held-requests) it affects before the first call | nil: none |
 | `Breach` | The HTTP client for the breached-password check | nil: required only when `Rules.Breach` is not `BreachOff` |
 | `Rights` | What people and API keys may do in your app ([Rights](#rights)) | none: no row of a gate may name a right |

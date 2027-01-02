@@ -5,11 +5,12 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/masked"
 )
 
 // rotated is a session as one rotation wrote it, with its new token.
 type rotated struct {
-	token   access.Secret
+	token   masked.Secret
 	browser remembered // zero where the change made no browser known
 	session access.Session
 }

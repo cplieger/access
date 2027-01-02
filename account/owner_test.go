@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
 )
 
 // restart is a second New over f's store and Policy, as an app restart is.
@@ -118,7 +119,7 @@ func TestNewNeedsAnOwner(t *testing.T) {
 func TestSetupMarksOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: noSetupToken})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -193,7 +194,7 @@ func TestDecidedByTheRulesOfTheWrite(t *testing.T) {
 		"password": {
 			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, save: func(r *account.Rules) { r.OIDC = oidc.Method(nil) },
 			take: func(ctx context.Context, f *sfFixture, _ heldAccount, p access.Principal) error {
-				_, err := f.svc.RemovePassword(ctx, localClient, p, access.NewSecret(goodPassword))
+				_, err := f.svc.RemovePassword(ctx, localClient, p, masked.NewSecret(goodPassword))
 				return err
 			},
 			refused: is(account.ErrLastMethod),

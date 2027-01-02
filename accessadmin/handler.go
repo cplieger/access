@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/ownersock"
 )
 
@@ -84,7 +85,7 @@ type done struct {
 	say    string
 	kept   string // what stands although the command was refused
 	proxy  bool   // a proxy is trusted
-	secret access.Secret
+	secret masked.Secret
 	key    int64
 }
 

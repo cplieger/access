@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Next is the step a pending sign-in needs before it completes, by its wire
@@ -28,7 +29,7 @@ type Pending struct {
 	// Ticket lasts ten minutes, held by the client in memory and sent in a
 	// body only. docs/configuration.md "Pending sign-ins" says what drops
 	// it and what each later step checks again in its own write.
-	Ticket access.Secret
+	Ticket masked.Secret
 	Next   Next
 	// Methods are the offer for Next on this request's transport, the only
 	// one it finishes on: passkey only at an origin the relying party
@@ -326,7 +327,7 @@ func (s *Service) mintTicket(entry *pending) (*Pending, error) {
 
 // replaceTicket answers entry in place of ticket's live pending sign-in,
 // or access.ErrTokenInvalid when that one has ended (pendingCache.replace).
-func (s *Service) replaceTicket(ticket access.Secret, entry *pending) (*Pending, error) {
+func (s *Service) replaceTicket(ticket masked.Secret, entry *pending) (*Pending, error) {
 	id, live := s.pending.replace(ticket.Reveal(), *entry, s.now())
 	if !live {
 		return nil, access.ErrTokenInvalid
@@ -348,7 +349,7 @@ func (v *pending) ticketPurpose() pendingPurpose {
 
 // answer is v, a pending sign-in stored under id, as the caller sees it.
 func (v *pending) answer(id string) *Pending {
-	p := &Pending{Ticket: access.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
+	p := &Pending{Ticket: masked.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
 	if v.ticket.sentTo != "" {
 		p.ByLink = &ByLink{Username: v.user.Username, APIKeys: v.ticket.stakes.keys, Invites: v.ticket.stakes.invites}
 	}

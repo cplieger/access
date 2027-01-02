@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jws"
+	"github.com/cplieger/go/core/sealed"
 	"golang.org/x/oauth2"
 )
 
@@ -96,7 +97,7 @@ const maxSessionIDBytes = 64
 const maxFlowCookieName = len("__Host-") + access.MaxCookieNameBytes + len("_") + len(flowCookieSuffix)
 
 const (
-	flowPurpose      = "oidc-flow"
+	flowPurpose      = "access/oidc-flow"
 	flowLifetime     = 10 * time.Minute
 	flowCookieSuffix = "oidc"
 	// maxCookieBytes bounds a cookie's name plus value: a user agent drops
@@ -152,7 +153,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 		clientID:    p.cfg.ClientID,
 		redirectURL: p.cfg.RedirectURL,
 	}
-	sealed, err := p.cfg.FlowSealer.Seal(flowPurpose, st.encode(), now.Add(flowLifetime))
+	value, err := p.cfg.FlowSealer.SealAtRest(flowPurpose, st.encode())
 	if err != nil {
 		return "", fmt.Errorf("%w: flow cookie: %w", ErrConfigInvalid, err)
 	}
@@ -166,7 +167,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	hint := hintCookie(&session)
 	opts = append(opts, p.lasting(&cfg, hint.ReadCookie(r))...)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
-	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
+	cookie.SetCookie(w, value, int(flowLifetime/time.Second))
 	return authURL, nil
 }
 
@@ -228,17 +229,20 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 // closed. A cookie that is absent, not one cookie, or unopenable or
 // unreadable is access.ErrOIDCStateLost; a provider edited since begin is
 // access.ErrOIDCFlowInvalid.
-func (p *Provider) openFlow(sealed string) (flowState, error) {
-	if sealed == "" {
+func (p *Provider) openFlow(value string) (flowState, error) {
+	if value == "" {
 		return flowState{}, fmt.Errorf("%w: no single flow cookie", access.ErrOIDCStateLost)
 	}
-	payload, err := p.cfg.FlowSealer.Open(flowPurpose, sealed, p.cfg.Now())
+	payload, _, err := p.cfg.FlowSealer.OpenAtRest(flowPurpose, value)
 	if err != nil {
 		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCStateLost, err)
 	}
 	st, ok := decodeFlowState(payload)
 	if !ok {
 		return flowState{}, fmt.Errorf("%w: malformed flow cookie", access.ErrOIDCStateLost)
+	}
+	if !p.cfg.Now().Before(st.flow.BeganAt.Add(flowLifetime)) {
+		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCStateLost, sealed.ErrExpired)
 	}
 	if st.issuer != p.cfg.IssuerURL || st.clientID != p.cfg.ClientID || st.redirectURL != p.cfg.RedirectURL {
 		return flowState{}, fmt.Errorf("%w: the provider changed since Begin", access.ErrOIDCFlowInvalid)
@@ -434,11 +438,11 @@ func checkFlowFits(cfg *Config) error {
 			state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), flow: *flow,
 			issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
 		}
-		sealed, err := cfg.FlowSealer.Seal(flowPurpose, largest.encode(), now.Add(flowLifetime))
+		value, err := cfg.FlowSealer.SealAtRest(flowPurpose, largest.encode())
 		if err != nil {
 			return fmt.Errorf("%w: the largest %s flow cookie: %w", ErrConfigInvalid, flow.Intent, err)
 		}
-		if maxFlowCookieName+len(sealed) > maxCookieBytes {
+		if maxFlowCookieName+len(value) > maxCookieBytes {
 			return fmt.Errorf("%w: the largest %s flow cookie's name and value pass %d bytes", ErrConfigInvalid, flow.Intent, maxCookieBytes)
 		}
 	}

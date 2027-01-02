@@ -9,10 +9,11 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // storeBrowser is the cookie of a browser u has just completed a sign-in on.
-func storeBrowser(ctx context.Context, s account.Store, u *access.User) (access.Secret, error) {
+func storeBrowser(ctx context.Context, s account.Store, u *access.User) (masked.Secret, error) {
 	token := account.NewBrowserToken()
 	now := time.Now().Truncate(time.Millisecond)
 	return token, accesstest.Direct(s).CreateBrowser(ctx, access.Browser{
@@ -20,7 +21,7 @@ func storeBrowser(ctx context.Context, s account.Store, u *access.User) (access.
 	})
 }
 
-func knownCookie(t testing.TB, s account.Store, u *access.User) access.Secret {
+func knownCookie(t testing.TB, s account.Store, u *access.User) masked.Secret {
 	t.Helper()
 	token, err := storeBrowser(t.Context(), s, u)
 	if err != nil {
@@ -31,10 +32,10 @@ func knownCookie(t testing.TB, s account.Store, u *access.User) access.Secret {
 
 // browserOf is the browser of the first person cookie names, nil once it is gone
 // or has another token.
-func browserOf(t testing.TB, s account.Store, cookie access.Secret) *access.Browser {
+func browserOf(t testing.TB, s account.Store, cookie masked.Secret) *access.Browser {
 	t.Helper()
 	first, _, _ := strings.Cut(cookie.Reveal(), ".")
-	b, found, err := accesstest.Direct(s).BrowserByHash(t.Context(), account.BrowserHash(access.NewSecret(first)))
+	b, found, err := accesstest.Direct(s).BrowserByHash(t.Context(), account.BrowserHash(masked.NewSecret(first)))
 	if err != nil {
 		t.Fatalf("BrowserByHash: %v", err)
 	}
@@ -45,7 +46,7 @@ func browserOf(t testing.TB, s account.Store, cookie access.Secret) *access.Brow
 }
 
 // triesOn is how many tries in a row failed on the browser cookie names.
-func triesOn(t testing.TB, s account.Store, cookie access.Secret) int {
+func triesOn(t testing.TB, s account.Store, cookie masked.Secret) int {
 	t.Helper()
 	b := browserOf(t, s, cookie)
 	if b == nil {
@@ -55,7 +56,7 @@ func triesOn(t testing.TB, s account.Store, cookie access.Secret) int {
 }
 
 // setTries makes n tries in a row have failed on the browser cookie names.
-func setTries(t testing.TB, s account.Store, cookie access.Secret, n int) {
+func setTries(t testing.TB, s account.Store, cookie masked.Secret, n int) {
 	t.Helper()
 	b := browserOf(t, s, cookie)
 	if b == nil {
@@ -69,7 +70,7 @@ func setTries(t testing.TB, s account.Store, cookie access.Secret, n int) {
 
 // nextCookie gives the browser cookie names another token, as a sign-in in
 // another tab does, and returns it.
-func nextCookie(t testing.TB, s account.Store, cookie access.Secret) access.Secret {
+func nextCookie(t testing.TB, s account.Store, cookie masked.Secret) masked.Secret {
 	t.Helper()
 	b, token := browserOf(t, s, cookie), account.NewBrowserToken()
 	if b == nil {
@@ -85,7 +86,7 @@ func nextCookie(t testing.TB, s account.Store, cookie access.Secret) access.Secr
 // requireSameBrowser requires next to be the cookie was's browser got from a
 // completed sign-in: the row is the same, its tries are over, and the cookie
 // before works no more.
-func requireSameBrowser(t testing.TB, s account.Store, was *access.Browser, before, next access.Secret) {
+func requireSameBrowser(t testing.TB, s account.Store, was *access.Browser, before, next masked.Secret) {
 	t.Helper()
 	if next.IsZero() {
 		t.Fatal("the sign-in gave no cookie")
@@ -101,7 +102,7 @@ func requireSameBrowser(t testing.TB, s account.Store, was *access.Browser, befo
 
 // requireOtherBrowser requires next to name another browser than before, which
 // it leaves as it was.
-func requireOtherBrowser(t testing.TB, s account.Store, before, next access.Secret) {
+func requireOtherBrowser(t testing.TB, s account.Store, before, next masked.Secret) {
 	t.Helper()
 	if next.IsZero() {
 		t.Fatal("the sign-in gave no cookie")

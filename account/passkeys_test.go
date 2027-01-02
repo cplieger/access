@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // custodyFailing is a store whose post-login custody write fails inside
@@ -384,7 +385,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			return err
 		},
 		"invite_begin": func() error {
-			_, err := p.svc.AcceptInvitePasskeyBegin(t.Context(), onPage(localClient, origin), access.NewSecret("x"))
+			_, err := p.svc.AcceptInvitePasskeyBegin(t.Context(), onPage(localClient, origin), masked.NewSecret("x"))
 			return err
 		},
 		"invite_finish": func() error {
@@ -773,7 +774,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 		p     *pkFixture
 		u     *access.User
 		dev   *accesstest.PasskeyDevice
-		known access.Secret // the cookie of a browser of alice's on which three tries failed
+		known masked.Secret // the cookie of a browser of alice's on which three tries failed
 	}
 	setup := func(t *testing.T) env {
 		p := newPK(t, pwOptions{})

@@ -20,7 +20,7 @@ access is built for a Go service that owns its login pages and its database.
 - Passkey ceremonies accept only your exact origin by default.
 - OIDC sign-in sends a PKCE S256 challenge, checks the ID token's nonce and keeps the flow in a sealed cookie, with nothing stored on the server.
 - Each app names what people and API keys may do in it, in a short list of its own. A person or a key starts with none of these rights, a key never does more than its user, and each act of a key is attributed to its whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
-- Every credential is an `access.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
+- Every credential is a `masked.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
 - Sign-ins and credential, key, role and account changes append a security-log entry in the same transaction that makes the change, so the change and its record commit together, and the next failure-record sweep records each lock. The [security log](docs/security-log.md) lists what it leaves out, such as a passkey or key rename and failed attempts.
 
 Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made registration and recovery flows with HTML views. Consider [Ory Kratos](https://github.com/ory/kratos) if you want identity as a separate server.
@@ -29,7 +29,7 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 
 | Package | What it does |
 | --- | --- |
-| `access` | The building blocks: the `Authenticator` that verifies a request, the refusal codes, the password hasher, session and API-key tokens, cookies, `Secret`, `Hash` and `Sealer` |
+| `access` | The building blocks: the `Authenticator` that verifies a request, the refusal codes, the password hasher, session and API-key tokens, cookies and `Hash` |
 | `access/gate` | Guards your own routes: one table of routes, each with the class of caller it admits, answered through your error writer. It needs nothing of passkeys or OIDC |
 | `account` | Sign-in, sessions, passkeys, OIDC, keys, invites, the user set and the [security log](docs/security-log.md), run over your `account.Store` |
 | `accesshttp` | Every `account` operation as a JSON route with a descriptor, for your own mux |
@@ -149,7 +149,7 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	}{e.Code, e.Detail, e.Reason, access.FieldViews(e.Fields)})
 }
 
-// loadKey reads a 32-byte key the app generated once with access.GenerateSealerKey.
+// loadKey reads the 32 random bytes the app made once, with crypto/rand.
 func loadKey(path string) []byte {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -169,7 +169,7 @@ Neither `accesshttp` nor the gate writes an error body itself: every refusal rea
 
 ## API
 
-- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, the `Hasher`, the token generators, `Secret`, `Hash` and `Sealer`.
+- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, the `Hasher`, the token generators and `Hash`.
 - `access/gate`: `New` builds a `Gate` from a `Config` and a table of `Route` values, `Principal` reads the admitted caller, and `Codes` and `MountCodes` list the codes a route can answer.
 - `account`: `New` builds the `Service` that runs every operation over your `Store`, and `Actor` names who performs each operation.
 - `accesshttp`: `New` builds the `Handler` whose `Route` values carry each operation, and the request and view types are its wire format.

@@ -12,11 +12,12 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
-var maskedTypes = []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash]()}
+var maskedTypes = []reflect.Type{reflect.TypeFor[masked.Secret](), reflect.TypeFor[access.Hash]()}
 
-// heldSecrets names, by field path, every access.Secret or access.Hash t holds
+// heldSecrets names, by field path, every masked.Secret or access.Hash t holds
 // at any depth.
 func heldSecrets(t reflect.Type, path string, seen map[reflect.Type]bool) []string {
 	if slices.Contains(maskedTypes, t) {
@@ -50,7 +51,7 @@ func TestRequestTypesHoldNoSecret(t *testing.T) {
 		}
 	}
 	t.Run("walker_reports_a_nested_secret", func(t *testing.T) {
-		type inner struct{ Key access.Secret }
+		type inner struct{ Key masked.Secret }
 		type outer struct {
 			Name  string
 			Items []inner
@@ -254,7 +255,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		name      string
 	}{
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
-		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true, ByLink: &account.ByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true, ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}},
+		{name: "Pending", got: *pendingView(&account.Pending{Ticket: masked.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true, ByLink: &account.ByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true, ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1}}},
 		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},

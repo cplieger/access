@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // peerRow is a per-person write: bob makes it on his own object, alice
@@ -46,7 +47,7 @@ func bobsSession(t testing.TB, w *world, _ cred) string {
 
 func bobsBrowser(t testing.TB, w *world, _ cred) string {
 	t.Helper()
-	token, now := access.NewSecret(randomHex(t)), time.Now().Truncate(time.Second)
+	token, now := masked.NewSecret(randomHex(t)), time.Now().Truncate(time.Second)
 	b := access.Browser{ID: randomHex(t), UserID: w.user(t, "bob@home").ID, TokenHash: access.SessionHash(token.Reveal()), FirstUsed: now, LastUsed: now}
 	if err := accesstest.Direct(w.mem).CreateBrowser(t.Context(), b); err != nil {
 		t.Fatalf("CreateBrowser: %v", err)

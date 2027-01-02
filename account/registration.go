@@ -7,11 +7,12 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Registration is the input of RegisterPassword.
 type Registration struct {
-	Password access.Secret
+	Password masked.Secret
 	Username string
 }
 

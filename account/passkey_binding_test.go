@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // TestOwnedCeremonyBoundToSession checks WebAuthn Level 3 §13.4.3: the
@@ -22,7 +23,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 	f := newSF(t, account.Rules{}, pwOptions{})
 	// unchanged requires token's session to verify still: every finish
 	// that succeeds on a session rotates its token.
-	unchanged := func(t *testing.T, token access.Secret) {
+	unchanged := func(t *testing.T, token masked.Secret) {
 		t.Helper()
 		if _, err := f.authenticate(t.Context(), token); err != nil {
 			t.Errorf("session B after the refused finish = %v, want it unrotated", err)

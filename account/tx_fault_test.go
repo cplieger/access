@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // storeState is every record a MemStore holds, each hash replaced by its
@@ -193,7 +194,7 @@ func txScenarios() []txScenario {
 	return []txScenario{
 		{name: "setup_password", world: worldOptions{empty: true}, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			return func(ctx context.Context) error {
-					_, err := w.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)})
+					_, err := w.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)})
 					return err
 				}, func(t *testing.T) {
 					u, found, err := w.mem.UserByUsername(t.Context(), "owner@home")
@@ -356,7 +357,7 @@ func setPasswordRevoking(current string) func(t *testing.T, w *opWorld) (func(co
 
 func acceptCall(w *opWorld, inv account.IssuedToken) func(context.Context) error {
 	return func(ctx context.Context) error {
-		_, err := w.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
+		_, err := w.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})
 		return err
 	}
 }

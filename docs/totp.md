@@ -9,14 +9,10 @@ A second factor is a passkey, or a time-based one-time password from an authenti
 TOTP is optional. Set `account.Config.TOTP` to wire it, and leave it zero to offer no authenticator apps. Whoever has one stored is asked for it all the same, since an app may have lost only its key ([When the key file is gone](#when-the-key-file-is-gone)):
 
 ```go
-totpSealer, err := access.NewSealer(loadKey("totp.key")) // its own persisted key, shared with no other Sealer
-if err != nil {
-	log.Fatal(err)
-}
-cfg.TOTP = account.TOTPConfig{Sealer: totpSealer, Issuer: "My App"}
+cfg.TOTP = account.TOTPConfig{Sealer: keys.Sealer(), Issuer: "My App"} // keys is your app's key file
 ```
 
-- `Sealer` seals each user's TOTP secret before your store sees it. Keep its key ring for the life of your store, because a secret no key opens cannot check a code.
+- `Sealer` seals each user's TOTP secret before your store sees it ([What access seals](primitives.md#what-access-seals)). Keep the key file for the life of your store, because a secret no key opens cannot check a code. Seal with the key file itself, never with a key of your own in a table: a backup leaves such a table out, while a restore keeps the people of today with their authenticator apps, and then no code counts any more.
 - `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set, unless `Away` takes the place of the sealer.
 - `Rules.DisableTOTP` turns enrolment and the code step off at run time. A stored record is kept and counts as absent until the switch is off again.
 
@@ -163,17 +159,28 @@ It does not catch a value two or more edits away, such as a dashed secret with t
 
 One request at a time verifies a name's temporary password, so two correct entries get one sign-in. If somebody else used a temporary password and set a credential with it, issue a new one with `ResetSecondFactor` set, which removes whatever they bound.
 
-## Rotating the TOTP sealer key
+## Changing the key
 
-1. Put the new key first in the sealer's ring, keep the old one after it, and restart.
-2. Run `Service.ResealTOTP`. It re-seals each record under the first key, each in its own transaction, so a sign-in during the walk keeps its last step. Records the first key already opens are left alone.
-3. Drop the old key and restart.
+`sealed.RunRotateKey` is the command that gives your app a new key. It runs on the server while the app is stopped, and each part of the app that keeps sealed values takes part with a hook. `account.ResealHook` is the one of access:
 
-`ResealTOTP` stops at the first store error and returns it with the counts so far. A nil error means the walk reached the last record, and every record that existed then and opens is sealed under the first key. `unopenable` counts the records no key opens, each logged at ERROR with its user ID. A record written during the walk is sealed under the first key already, since every write seals under it. Those users recover with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
+```go
+code := sealed.RunRotateKey(ctx, sealed.RotateInput{
+	KeyFile: keys,
+	Hooks:   map[string]sealed.ResealHook{"access": account.ResealHook(store)}, // and one for each other part
+}, args, os.Stdout, os.Stderr)
+```
+
+- **It seals each authenticator app's secret again** under the new key, each in a write of its own. Nobody has to set up anything anew, and a code that was used stays used.
+- **It names what no key opens** by its user, such as `access/totp/7`. That person recovers with their recovery code, an admin's reset, or a temporary password issued with `ResetSecondFactor`.
+- **It can stop and run again.** What is under the new key already is left alone.
+- **The old key goes a day later or more,** with `sealed.RetireKey` in the running app. `account.PendingCount` is the count of access for it.
+- **Leave no part out.** What a part without a hook has sealed no longer opens once the old key is gone. The settings of `sqlitestore` have no hook yet, so an app that keeps secrets there offers neither command until they do.
+
+The lasting keys of the login service are not in the hook. access seals one again when it asks about its person next, within the hour while they use the app. Where the login service could not be reached when your app started, it can ask only once it is back, so let the old key go after that. Somebody who was away in between signs in there once more. [sealed, Rotating keys](https://github.com/cplieger/go/blob/dev/core/sealed/docs/rotation.md) has the exit codes and what happens when the command breaks off.
 
 ## When the key file is gone
 
-A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`) and, from v1.0.0-dev.52 on, one from before the last change of the key (`Newer`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `access.NewEphemeralSealer`:
+A disk can be late at one start, so an app makes no new key while something is sealed. `accessdb` names what only the key opens, the secrets of the authenticator apps and the lasting keys of the login service, so [`Set.CheckKey`](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/key.md) of `sqlitestore` counts them with everything else that your app has sealed. It also knows the key file of another installation (`Foreign`) and, from v1.0.0-dev.52 on, one from before the last change of the key (`Newer`). While something is sealed, start without the key file, and tell the owner its path. They stop the app, put the app's own key file there and start it again. A file moved into its place while the app opens another one there can be lost. For that time set `Away` in `Config.TOTP` in place of its `Sealer`, and give `oidc.Config.LastingKeys` a sealer of `sealed.NewEphemeral`:
 
 ```go
 TOTP: account.TOTPConfig{Away: true, Issuer: "Notes"},
@@ -188,12 +195,12 @@ Leave neither out. Without `LastingKeys` the API keys of people whom the login s
 - Nobody can set up an authenticator app, since the next start could not open it. So the recovery code is offered only where a passkey can be set up after it, and that gives the old app up for good. Unless your app requires a second factor, the password alone then opens the account until the person sets up a new app. So wait if the file may come back.
 - An owner who has no passkey and cannot set one up with their recovery code, as in an app opened by its number, needs the server: put the file back, or make a new key there with [`new-key`](server-commands.md).
 - A temporary password is refused with `ErrSecondFactorUnusable` or `ErrNoUsableMethod` for somebody it would lead nowhere. With `ResetSecondFactor` it helps where a password alone may sign in.
-- Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a day, since access lets a lasting key go that does not open.
+- Single sign-on needs its client's secret, which most apps keep sealed too. Where it still works, a person signs in there once more within a week, since access lets a lasting key go that does not open.
 - `Config.FailureKey` needs 32 random bytes if yours is sealed too. The failed tries then begin at zero, and no lock holds any more.
 
 **When the owner gives the old key up,** make a new one, tell the store with `Set.NewKey`, and start with it. Nothing has to be deleted. Each person with an authenticator app signs in with a passkey and removes the app before they set up a new one, or signs in once with their recovery code and sets it up there. `Service.ResetSecondFactor` helps whoever has neither, and leaves their password, passkeys and API keys. Where it answers `ErrResetLeavesEnrolment` or `ErrOwnerNeedsBreakGlass`, give them a temporary password with `ResetSecondFactor` instead, which takes their passkeys too.
 
-**When the old file turns up later,** put its key second in the ring and start again. Every authenticator app that nobody has replaced works then.
+**When the old file turns up later,** keep it. A version of `core/sealed` that has `KeyFile.TakeBack` takes its key in beside the new one. The command of [Changing the key](#changing-the-key) then seals what the hooks hold under the new key, and every authenticator app that nobody has replaced works again.
 
 ## Notifications
 

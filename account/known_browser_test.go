@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 // callNames is calls' store method names, in order.
@@ -35,7 +36,7 @@ func startsWith(names, want []string) bool {
 
 // requireNewBrowsersFailure requires username's one failed password on the new
 // browsers' record and none on the browser cookie names.
-func requireNewBrowsersFailure(t *testing.T, p *pwFixture, username string, cookie access.Secret) {
+func requireNewBrowsersFailure(t *testing.T, p *pwFixture, username string, cookie masked.Secret) {
 	t.Helper()
 	if rec, _ := failureOf(t, p.mem, p.svc, username, access.MethodPassword); rec.Count != 1 {
 		t.Errorf("%s's record of new browsers = %+v, want the one failure", username, rec)
@@ -206,14 +207,14 @@ func TestEachKnownBrowserHasItsOwnWindow(t *testing.T) {
 		t.Parallel()
 		p, fs, _ := setup(t, nil)
 		for name, tc := range map[string]struct {
-			cookie access.Secret
+			cookie masked.Secret
 			reads  int
 		}{
 			"a_token_nobody_has": {account.NewBrowserToken(), 1},
-			"too_short":          {access.NewSecret("0123456789abcdef"), 0},
-			"another_alphabet":   {access.NewSecret(strings.Repeat("Z", 64)), 0},
-			"two_nobody_has":     {access.NewSecret(account.NewBrowserToken().Reveal() + "." + account.NewBrowserToken().Reveal()), 2},
-			"more_than_four":     {access.NewSecret(strings.Repeat(account.NewBrowserToken().Reveal()+".", 4) + account.NewBrowserToken().Reveal()), 0},
+			"too_short":          {masked.NewSecret("0123456789abcdef"), 0},
+			"another_alphabet":   {masked.NewSecret(strings.Repeat("Z", 64)), 0},
+			"two_nobody_has":     {masked.NewSecret(account.NewBrowserToken().Reveal() + "." + account.NewBrowserToken().Reveal()), 2},
+			"more_than_four":     {masked.NewSecret(strings.Repeat(account.NewBrowserToken().Reveal()+".", 4) + account.NewBrowserToken().Reveal()), 0},
 		} {
 			c := clientAt(1)
 			c.Device = tc.cookie
@@ -304,7 +305,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 	// enrolTOTP is a TOTP enrolment's begin and finish on ticket from c; a
 	// finish from step 1's known browser is admitted beside the full account
 	// window, and one from any other is refused on it.
-	enrolTOTP := func(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, known bool) {
+	enrolTOTP := func(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret, known bool) {
 		t.Helper()
 		e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
 		if err != nil {
@@ -319,19 +320,19 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 			t.Errorf("the enrolment finish from another browser = %v, want the full account window's refusal", err)
 		}
 	}
-	from := func(i int, device access.Secret) account.Client {
+	from := func(i int, device masked.Secret) account.Client {
 		c := clientAt(i)
 		c.Device = device
 		return c
 	}
-	ticketFrom := func(t *testing.T, f *sfFixture, c account.Client, methods ...access.Method) access.Secret {
+	ticketFrom := func(t *testing.T, f *sfFixture, c account.Client, methods ...access.Method) masked.Secret {
 		t.Helper()
 		out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		return pending(t, out, err, account.NextSecondFactor, methods...).Ticket
 	}
 	// countedOnIt makes one wrong-code try on ticket from c and answers whether
 	// it counted on c's own browser and not on the new browsers' record.
-	countedOnIt := func(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, secret []byte) bool {
+	countedOnIt := func(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret, secret []byte) bool {
 		t.Helper()
 		if _, err := f.svc.SignInWithCode(t.Context(), c, ticket, wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want ReasonCodeInvalid", err)
@@ -364,10 +365,10 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 			t.Error("a second step from step 1's browser with its next cookie counted as a new one's")
 		}
 	})
-	for name, cookies := range map[string]func(x, y access.Secret) (step1, step2 access.Secret){
-		"another_browser_of_the_account": func(x, y access.Secret) (access.Secret, access.Secret) { return x, y },
-		"no_cookie_at_the_second_step":   func(x, _ access.Secret) (access.Secret, access.Secret) { return x, access.Secret{} },
-		"a_cookie_added_after_step_1":    func(x, _ access.Secret) (access.Secret, access.Secret) { return access.Secret{}, x },
+	for name, cookies := range map[string]func(x, y masked.Secret) (step1, step2 masked.Secret){
+		"another_browser_of_the_account": func(x, y masked.Secret) (masked.Secret, masked.Secret) { return x, y },
+		"no_cookie_at_the_second_step":   func(x, _ masked.Secret) (masked.Secret, masked.Secret) { return x, masked.Secret{} },
+		"a_cookie_added_after_step_1":    func(x, _ masked.Secret) (masked.Secret, masked.Secret) { return masked.Secret{}, x },
 	} {
 		t.Run(name+"_is_a_new_browser", func(t *testing.T) {
 			t.Parallel()
@@ -393,7 +394,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 	// finish, which meets a full account window, even when the replacing
 	// request comes from another.
 	for name, swap := range map[string]bool{"keeps_step_ones_browser": false, "refuses_another": true} {
-		finish := func(f *sfFixture, x access.Secret) account.Client {
+		finish := func(f *sfFixture, x masked.Secret) account.Client {
 			if swap {
 				return from(1, f.knownDevice("alice@home"))
 			}
@@ -419,7 +420,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 			x, other := f.knownDevice("alice@home"), f.knownDevice("alice@home")
 			out, err := f.step1(t.Context(), from(1, x), "alice@home", temporary)
 			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, access.NewSecret(chosenPassword), false)
+			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, masked.NewSecret(chosenPassword), false)
 			staged := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 			fillAccountWindow(t, f)
 			enrolTOTP(t, f, finish(f, x), staged, !swap)
@@ -430,7 +431,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 	// registration draft) check theirs.
 	t.Run("every_ticket_carries_step_ones_binding", func(t *testing.T) {
 		t.Parallel()
-		bound := func(t *testing.T, f *sfFixture, what string, ticket access.Secret, known bool) {
+		bound := func(t *testing.T, f *sfFixture, what string, ticket masked.Secret, known bool) {
 			t.Helper()
 			if got, ok := account.TicketOf(f.svc, ticket); !ok || !got.Bound || got.Known != known {
 				t.Errorf("%s: ticket %+v (live %t), want bound and known %t", what, got, ok, known)
@@ -439,7 +440,7 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 		f, u, _ := setup(t, nil)
 		storeKnownRecoveryCode(t, f, u)
 		x := f.knownDevice("alice@home")
-		bound(t, f, "a password from a new browser", ticketFrom(t, f, from(2, access.Secret{}), access.MethodTOTP, access.MethodRecoveryCode), false)
+		bound(t, f, "a password from a new browser", ticketFrom(t, f, from(2, masked.Secret{}), access.MethodTOTP, access.MethodRecoveryCode), false)
 		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
 		bound(t, f, "a password from a known browser", ticket, true)
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, x), ticket, knownRecoveryShown)
@@ -451,9 +452,9 @@ func TestSecondStepKeepsStepOnesBrowser(t *testing.T) {
 		out, err = g.step1(t.Context(), from(1, y), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 		bound(t, g, "a temporary password from a known browser", ticket, true)
-		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, access.NewSecret(chosenPassword), false)
+		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, masked.NewSecret(chosenPassword), false)
 		bound(t, g, "the staged replacement", pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, true)
-		out, err = g.step1(t.Context(), from(3, access.Secret{}), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
+		out, err = g.step1(t.Context(), from(3, masked.Secret{}), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		bound(t, g, "a temporary password from a new browser", pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket, false)
 	})
 }
@@ -508,19 +509,19 @@ func TestPasskeySecondStepKeepsStepOnesBrowser(t *testing.T) {
 // write that binds it: one that is forgotten, or ends, in between binds none.
 func TestAnEndedBrowserBindsNoFirstFactor(t *testing.T) {
 	t.Parallel()
-	for name, end := range map[string]func(t *testing.T, f *sfFixture, cookie access.Secret){
-		"forgotten": func(t *testing.T, f *sfFixture, cookie access.Secret) {
+	for name, end := range map[string]func(t *testing.T, f *sfFixture, cookie masked.Secret){
+		"forgotten": func(t *testing.T, f *sfFixture, cookie masked.Secret) {
 			t.Helper()
 			b := browserOf(t, f.mem, cookie)
 			if err := accesstest.Direct(f.mem).DeleteBrowser(t.Context(), access.BrowserRef{ID: b.ID, UserID: b.UserID}); err != nil {
 				t.Fatalf("DeleteBrowser: %v", err)
 			}
 		},
-		"ten_failures": func(t *testing.T, f *sfFixture, cookie access.Secret) {
+		"ten_failures": func(t *testing.T, f *sfFixture, cookie masked.Secret) {
 			t.Helper()
 			setTries(t, f.mem, cookie, access.BrowserFailures)
 		},
-		"not_at_all": func(*testing.T, *sfFixture, access.Secret) {},
+		"not_at_all": func(*testing.T, *sfFixture, masked.Secret) {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -561,7 +562,7 @@ func TestASecondClickSignsInToo(t *testing.T) {
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	c := clientAt(1)
 	c.Device = knownCookie(t, p.mem, u)
-	var next access.Secret
+	var next masked.Secret
 	hk.arm(func(context.Context) {
 		hk.disarm()
 		next = nextCookie(t, p.mem, c.Device)
@@ -591,11 +592,11 @@ func TestSomebodyElsesBrowserIsNewForOnesOwnChecks(t *testing.T) {
 	c := localClient
 	c.Device = knownCookie(t, p.mem, bob)
 	pr := p.sessionPrincipal(t, alice, time.Now())
-	if _, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(wrongPassword), ""); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := p.svc.StepUpPassword(t.Context(), c, pr, masked.NewSecret(wrongPassword), ""); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("alice's wrong password = %v, want ErrInvalidCredentials", err)
 	}
 	requireNewBrowsersFailure(t, p, "alice@home", c.Device)
-	is, err := p.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword), "")
+	is, err := p.svc.StepUpPassword(t.Context(), c, pr, masked.NewSecret(goodPassword), "")
 	if err != nil {
 		t.Fatalf("alice's right password on bob's browser = %v, want her stepped up", err)
 	}

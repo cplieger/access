@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // linkedAlice is an env whose alice is linked to the default IdP's
@@ -247,7 +248,7 @@ func TestCallbackRedirects(t *testing.T) {
 	})
 	t.Run("provider_changed", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		sealer := access.NewEphemeralSealer()
+		sealer := sealed.NewEphemeral()
 		idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
 		b := e.signedInBrowser(t, "alice@home")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
@@ -436,13 +437,13 @@ func TestOIDCProviderSwap(t *testing.T) {
 
 func TestFlowSealerAcrossRebuild(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	sealer := access.NewEphemeralSealer()
+	sealer := sealed.NewEphemeral()
 	idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
 	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	for _, tc := range []struct {
 		name   string
-		sealer *access.Sealer
+		sealer *sealed.Sealer
 		want   string
 	}{
 		{"same_sealer", sealer, "/home"},

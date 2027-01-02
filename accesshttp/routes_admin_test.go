@@ -19,10 +19,11 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/masked"
 )
 
 // keyPrincipal is what the Authenticator grants key.
-func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
+func (e *env) keyPrincipal(t testing.TB, key masked.Secret) access.Principal {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testOrigin+"/", http.NoBody)
 	p, err := e.authn.Authenticate(withBearer(r, key))
@@ -33,7 +34,7 @@ func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
 }
 
 // useKey records key's use as a route that admitted it does.
-func (e *env) useKey(t testing.TB, key access.Secret) {
+func (e *env) useKey(t testing.TB, key masked.Secret) {
 	t.Helper()
 	if err := e.authn.RecordUse(t.Context(), e.keyPrincipal(t, key)); err != nil {
 		t.Fatalf("RecordUse: %v", err)
@@ -259,7 +260,7 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	e.createUser(t, "bob@home", userRights)
 	rootID := e.user(t, "root@home").ID
 	k1 := e.mintKey(t, "root@home", account.NewKey{Label: "k1", Rights: adminRights})
-	mintBy := func(parent access.Secret, label string, rights ...string) account.CreatedKey {
+	mintBy := func(parent masked.Secret, label string, rights ...string) account.CreatedKey {
 		created, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent)), rootID, account.NewKey{Label: label, Rights: rights})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(%s): %v", label, err)
@@ -466,7 +467,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "ci", "read"), alice))
 		resp := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Key)
-		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); Number(p.KeyID) != resp.Details.ID {
+		if p := e.keyPrincipal(t, masked.NewSecret(resp.Key)); Number(p.KeyID) != resp.Details.ID {
 			t.Errorf("the key authenticates as key %d, want %d", p.KeyID, resp.Details.ID)
 		}
 	})
@@ -478,7 +479,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		if resp.Key == key.Plaintext.Reveal() {
 			t.Fatal("the rotated key answers the old secret")
 		}
-		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); p.KeyID != key.Key.ID {
+		if p := e.keyPrincipal(t, masked.NewSecret(resp.Key)); p.KeyID != key.Key.ID {
 			t.Errorf("the rotated key authenticates as key %d, want %d", p.KeyID, key.Key.ID)
 		}
 	})
@@ -486,7 +487,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","rights":["read"]}`, root))
 		resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Token)
-		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Password: access.NewSecret(testPassword)}
+		in := account.AcceptInvite{Token: masked.NewSecret(resp.Token), Password: masked.NewSecret(testPassword)}
 		if _, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, in); err != nil {
 			t.Errorf("AcceptInvitePassword: %v", err)
 		}
@@ -589,7 +590,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if err := e.svc.RenameSession(t.Context(), rootP, account.SessionLabel{ID: rootP.SessionID, Label: "laptop"}); err != nil {
 			t.Fatalf("RenameSession: %v", err)
 		}
-		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), UserAgent: "Firefox"}, account.Credentials{Username: "alice@home", Password: access.NewSecret(testPassword)})); err != nil {
+		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), UserAgent: "Firefox"}, account.Credentials{Username: "alice@home", Password: masked.NewSecret(testPassword)})); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee@home", Rights: adminRights}, 0, account.DeliverLink); err != nil {

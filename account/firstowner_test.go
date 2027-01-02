@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/masked"
 )
 
 // fakeOwner is a FirstOwner that records each setup it joins and writes an
@@ -263,7 +264,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: limited})
 		setupToken(t, f.svc)
-		wrong := access.NewSecret("not-the-token")
+		wrong := masked.NewSecret("not-the-token")
 		for i := range 2 {
 			if ok, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); ok || err != nil {
 				t.Fatalf("wrong check %d = %t, %v; want false, nil", i, ok, err)
@@ -274,7 +275,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		}
 		other := localClient
 		other.Peer = netip.MustParseAddr("192.168.1.21")
-		if ok, err := f.svc.CheckSetupToken(t.Context(), other, access.Secret{}); ok || err != nil {
+		if ok, err := f.svc.CheckSetupToken(t.Context(), other, masked.Secret{}); ok || err != nil {
 			t.Errorf("empty token = %t, %v; want false, nil", ok, err)
 		}
 	})
@@ -355,12 +356,12 @@ func TestAdmitSetup(t *testing.T) {
 	plain.Secure = false
 	for name, tc := range map[string]struct {
 		want  error
-		token access.Secret
+		token masked.Secret
 		from  account.Client
 	}{
 		"the_live_one": {nil, tok, localClient},
-		"none":         {account.ErrSetupTokenRequired, access.Secret{}, localClient},
-		"another":      {access.ErrTokenInvalid, access.NewSecret("not-the-token"), localClient},
+		"none":         {account.ErrSetupTokenRequired, masked.Secret{}, localClient},
+		"another":      {access.ErrTokenInvalid, masked.NewSecret("not-the-token"), localClient},
 		"in_clear":     {access.ErrHTTPSRequired, tok, plain},
 	} {
 		if err := f.svc.AdmitSetup(t.Context(), tc.from, tc.token); !errors.Is(err, tc.want) {
@@ -372,7 +373,7 @@ func TestAdmitSetup(t *testing.T) {
 	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); err != nil {
 		t.Fatalf("setup with the token the calls showed: %v", err)
 	}
-	for _, token := range []access.Secret{tok, {}} {
+	for _, token := range []masked.Secret{tok, {}} {
 		if err := f.svc.AdmitSetup(t.Context(), localClient, token); !errors.Is(err, account.ErrSetupComplete) {
 			t.Errorf("AdmitSetup after the setup = %v, want ErrSetupComplete", err)
 		}

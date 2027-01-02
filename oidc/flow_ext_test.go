@@ -33,6 +33,8 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const appCallback = "https://app.example/auth/callback"
@@ -51,7 +53,7 @@ func configFor(idp *accesstest.IdP) oidc.Config {
 	return oidc.Config{
 		IssuerURL:    idp.Issuer(),
 		ClientID:     idp.ClientID(),
-		ClientSecret: access.NewSecret(idp.ClientSecret()),
+		ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL:  appCallback,
 		HTTPClient:   idp.Client(),
 		Name:         "Authelia",
@@ -460,27 +462,27 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, link)
 		clk.add(10*time.Minute + time.Second)
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, access.ErrOIDCStateLost) || !errors.Is(f.err, access.ErrSealExpired) {
-			t.Fatalf("Finish after 10 minutes = %v, want ErrOIDCStateLost wrapping access.ErrSealExpired", f.err)
+		if !errors.Is(f.err, access.ErrOIDCStateLost) || !errors.Is(f.err, sealed.ErrExpired) {
+			t.Fatalf("Finish after 10 minutes = %v, want ErrOIDCStateLost wrapping sealed.ErrExpired", f.err)
 		}
 		wantZeroFlow(t, f)
 	})
-	tampered := map[string]func(*testing.T, *access.Sealer, *http.Cookie) []*http.Cookie{
-		"forged": func(_ *testing.T, _ *access.Sealer, c *http.Cookie) []*http.Cookie {
+	tampered := map[string]func(*testing.T, *sealed.Sealer, *http.Cookie) []*http.Cookie{
+		"forged": func(_ *testing.T, _ *sealed.Sealer, c *http.Cookie) []*http.Cookie {
 			c.Value = strings.Repeat("A", len(c.Value))
 			return []*http.Cookie{c}
 		},
-		"other_purpose": func(t *testing.T, s *access.Sealer, c *http.Cookie) []*http.Cookie {
-			payload, err := s.Open("oidc-flow", c.Value, time.Now())
+		"other_purpose": func(t *testing.T, s *sealed.Sealer, c *http.Cookie) []*http.Cookie {
+			payload, _, err := s.OpenAtRest("access/oidc-flow", c.Value)
 			if err != nil {
 				t.Fatalf("Open the flow cookie: %v", err)
 			}
-			if c.Value, err = s.Seal("oidc-pending", payload, time.Now().Add(time.Minute)); err != nil {
+			if c.Value, err = s.SealAtRest("access/oidc-pending", payload); err != nil {
 				t.Fatal(err)
 			}
 			return []*http.Cookie{c}
 		},
-		"two_cookies": func(_ *testing.T, _ *access.Sealer, c *http.Cookie) []*http.Cookie {
+		"two_cookies": func(_ *testing.T, _ *sealed.Sealer, c *http.Cookie) []*http.Cookie {
 			return []*http.Cookie{c, c}
 		},
 	}
@@ -488,7 +490,7 @@ func flowCookie(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cfg := configFor(idp)
-			cfg.FlowSealer = access.NewEphemeralSealer()
+			cfg.FlowSealer = sealed.NewEphemeral()
 			p := mustProvider(t, cfg)
 			b, cb, loc := beginOnly(t, p, link)
 			r := httptest.NewRequest(http.MethodGet, loc.String(), nil)
@@ -512,7 +514,7 @@ func flowCookie(t *testing.T) {
 		t.Run("provider_edited/"+name, func(t *testing.T) {
 			t.Parallel()
 			cfg := configFor(idp)
-			cfg.FlowSealer = access.NewEphemeralSealer()
+			cfg.FlowSealer = sealed.NewEphemeral()
 			b, cb, loc := beginOnly(t, mustProvider(t, cfg), link)
 			edit(&cfg)
 			f := b.finish(mustProvider(t, cfg), cb, loc.String())
@@ -1076,11 +1078,11 @@ func flowConfig(t *testing.T) {
 			}
 		}
 	})
-	t.Run("seal_too_large", func(t *testing.T) {
+	t.Run("client_id_too_long", func(t *testing.T) {
 		t.Parallel()
 		big := accesstest.NewIdP(t, accesstest.IdPOptions{ClientID: strings.Repeat("c", 3<<10)})
-		if _, err := oidc.NewProvider(t.Context(), configFor(big)); !errors.Is(err, oidc.ErrConfigInvalid) || !errors.Is(err, access.ErrSealTooLarge) {
-			t.Errorf("NewProvider = %v, want ErrConfigInvalid wrapping access.ErrSealTooLarge", err)
+		if _, err := oidc.NewProvider(t.Context(), configFor(big)); !errors.Is(err, oidc.ErrConfigInvalid) {
+			t.Errorf("NewProvider = %v, want ErrConfigInvalid for a cookie past what a browser keeps", err)
 		}
 	})
 	t.Run("bounds_round_trip", func(t *testing.T) {
@@ -1314,7 +1316,7 @@ func TestProviderPrinting(t *testing.T) {
 	const secret = "provider-printing-client-secret-text"
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{ClientSecret: secret})
 	cfg := configFor(idp)
-	cfg.FlowSealer = access.NewEphemeralSealer()
+	cfg.FlowSealer = sealed.NewEphemeral()
 	p := mustProvider(t, cfg)
 	if f := newBrowser(t).run(idp, p, signIn); f.err != nil {
 		t.Fatalf("Finish: %v", f.err)
@@ -1343,9 +1345,9 @@ func TestProviderPrinting(t *testing.T) {
 	t.Run("type_graph", func(t *testing.T) {
 		t.Parallel()
 		allow := printcheck.Allow{
-			Masked: []reflect.Type{reflect.TypeFor[access.Secret]()},
+			Masked: []reflect.Type{reflect.TypeFor[masked.Secret]()},
 			// TestSealerPrinting pins the sealer's ring.
-			Types: []string{"access.Sealer"},
+			Types: []string{"sealed.Sealer"},
 			Fields: []string{
 				"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 				// The app's own logger.
@@ -1524,7 +1526,7 @@ func flowKeyRotation(t *testing.T) {
 		t.Run(alg, func(t *testing.T) {
 			t.Parallel()
 			idp := accesstest.NewIdP(t, accesstest.IdPOptions{Algorithm: alg})
-			sealer, clk := access.NewEphemeralSealer(), newClock()
+			sealer, clk := sealed.NewEphemeral(), newClock()
 			provider := func(kt *keyTransport) *oidc.Provider {
 				cfg := configFor(idp)
 				cfg.HTTPClient = &http.Client{Transport: kt}

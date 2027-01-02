@@ -14,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/core/masked"
 )
 
 const (
@@ -190,12 +191,12 @@ func (s *Service) setAddressIn(ctx context.Context, tx Tx, j *journal, u *access
 }
 
 // newDigits is six random digits.
-func newDigits() access.Secret {
+func newDigits() masked.Secret {
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
 		panic("account: crypto/rand failed: " + err.Error()) // it never does (Go 1.24)
 	}
-	return access.NewSecret(fmt.Sprintf("%06d", n))
+	return masked.NewSecret(fmt.Sprintf("%06d", n))
 }
 
 // sixDigits is code without its spaces, and whether that is six ASCII digits.
@@ -212,7 +213,7 @@ type digitsOnTheWay struct {
 }
 
 type digitsFor struct {
-	code    access.Secret
+	code    masked.Secret
 	session string // which asked for them; its cookie may have changed since
 	from    string // the address the user had
 	view    AddressWaiting

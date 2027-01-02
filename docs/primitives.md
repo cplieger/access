@@ -4,17 +4,29 @@ This page explains each building block of the root package and of the `totp` and
 
 ## Secrets and hashes
 
-Every plaintext credential the library hands you is an `access.Secret`, and every stored credential hash is an `access.Hash`. Every way of printing either one, the `fmt` verbs, `slog`, `encoding/json` and reflection-based printers included, shows `[redacted]` or masked bytes, so neither leaks into a log by accident. Only `Reveal()` returns the text: call it at the boundary where the value leaves your process, a cookie, a response body or a store column. `NewSecret` and `NewHash` wrap a string you decoded yourself.
+Every plaintext credential the library hands you is a `masked.Secret` of [`core/masked`](https://github.com/cplieger/go/tree/dev/core/masked), and every stored credential hash is an `access.Hash`. Every way of printing either one, the `fmt` verbs, `slog`, `encoding/json` and reflection-based printers included, shows `[redacted]` or masked bytes, so neither leaks into a log by accident. Only `Reveal()` returns the text: call it at the boundary where the value leaves your process, a cookie, a response body or a store column. `masked.NewSecret` and `NewHash` wrap a string you decoded yourself.
 
 `==` does not compile on either type. Compare hashes with `Hash.Equal`, which runs in constant time, and key an in-memory map on `Hash.Key()`. Neither type has a JSON or text decoder, so a struct holding one cannot be filled from untrusted JSON by accident.
 
-## Sealed cookies
+## What access seals
 
-`access.Sealer` seals short payloads with AES-256-GCM under a ring of 1 to 4 keys of `SealerKeySize` bytes. The first key seals and every key opens, so you rotate by putting the new key first and keeping the old one second until every cookie it sealed has expired. `GenerateSealerKey` returns a new key to persist, and `NewSealer` builds the ring from your persisted keys. `NewEphemeralSealer` uses one random key that nobody else holds, so what it sealed cannot be opened after a restart. Each `Seal` binds a purpose and an expiry, and `Open` refuses a payload sealed for another purpose or past its expiry.
+access seals with the `sealed.Sealer` of [`core/sealed`](https://github.com/cplieger/go/tree/dev/core/sealed), AES-256-GCM under your app's key. Give it the one of your app's key file:
 
-The OIDC flow cookie and the pending-link cookie are sealed this way. Pass a sealer over persisted keys where a restart should keep them working.
+```go
+keys, err := sealed.OpenKeyFile(ctx, "/data/keys/sealing.key")
+if err != nil {
+	log.Fatal(err)
+}
+// Once, before anything is stored: keys.Create(ctx)
+sealer := keys.Sealer()
+```
 
-`SealAtRest` and `OpenAtRest` seal a value your store keeps, such as a TOTP secret or a secret of your app's own. An at-rest value has no expiry, and its purpose is bound apart from a cookie's, so neither ever opens as the other. `OpenAtRest` also reports `current`, which is false when a key other than the first opened the value: write it back sealed under the first key, so the old key can leave the ring. The at-rest format is stored data, so a later release that changes it keeps a reader for this one. Every value either pair seals takes a random 96-bit nonce, so seal at most 2^32 values under one first key before you put a new key first.
+- **One key file is enough** for access and for your app's own secrets. Each value is bound to a purpose, and those of access begin with `access/`, so no value opens in the place of another.
+- **`TOTPConfig.Sealer` and `oidc.Config.LastingKeys` need the key file,** because what they seal lies in your store and has to open after a restart.
+- **`oidc.Config.FlowSealer` and `account.Config.PendingSealer` seal cookies** that live for ten minutes. Leave them nil, and each gets a key of its own that ends with the process. Where a sign-in at the provider should survive a restart of your app, give them `keys.Sealer().Derive(label)`. The label holds a random value that your app keeps with the accounts and draws anew when older accounts come back, so no cookie from before opens then ([rule 7.5](app-security-standard.md#secrets)).
+- **`access.Hash` seals nothing.** It holds the hash of a secret that nobody can turn back.
+
+[Changing the key](totp.md#changing-the-key) says how a new key takes the place of the old one.
 
 ## Passwords
 
@@ -75,7 +87,7 @@ The session verifier inside `Authenticator` refuses a session whose user is disa
 
 ## API keys
 
-`GenerateAPIKey` returns a `GeneratedKey`. Its `Plaintext` is the key, your prefix in front of 256 random bits, held as an `access.Secret`. Its `Hash` is the key's SHA-256 hash as an `access.Hash`. `DisplayPrefix` and `DisplaySuffix` are the first 8 and last 4 bytes of the key, for display. The prefix can be up to 16 ASCII letters, digits and underscores, so the display parts are ASCII too. Any other prefix returns `ErrInvalidKeyPrefix`. Store the hash and show the key once.
+`GenerateAPIKey` returns a `GeneratedKey`. Its `Plaintext` is the key, your prefix in front of 256 random bits, held as a `masked.Secret`. Its `Hash` is the key's SHA-256 hash as an `access.Hash`. `DisplayPrefix` and `DisplaySuffix` are the first 8 and last 4 bytes of the key, for display. The prefix can be up to 16 ASCII letters, digits and underscores, so the display parts are ASCII too. Any other prefix returns `ErrInvalidKeyPrefix`. Store the hash and show the key once.
 
 `VerifyAPIKey` hashes a key, looks it up in your store, compares the stored hash in constant time and checks the expiry. A missing or mismatched key returns `ErrInvalidAPIKey`, and so does a store that reports a match with no key. A key with an `ExpiresAt` is refused from that instant on, and `ExpiresAt` left at its zero value means the key never expires. A rotated key's `PreviousHash` verifies too, while `PreviousUntil` is ahead and `LastUsedAt` is zero. `VerifyAPIKey` writes nothing, so over a store of your own the old secret works until `PreviousUntil`.
 

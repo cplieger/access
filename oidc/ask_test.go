@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // asker is somebody who signed in through an IdP that is asked about people
@@ -39,7 +42,7 @@ func newAsker(t *testing.T, o accesstest.IdPOptions, edit ...func(*oidc.Config))
 	o.Now = func() time.Time { return time.Unix(a.now.Load(), 0) }
 	a.idp = accesstest.NewIdP(t, o)
 	cfg := configFor(a.idp)
-	cfg.Now, cfg.LastingKeys = o.Now, access.NewEphemeralSealer()
+	cfg.Now, cfg.LastingKeys = o.Now, sealed.NewEphemeral()
 	for _, e := range edit {
 		e(&cfg)
 	}
@@ -178,7 +181,7 @@ func TestAScopeThatTheTokenEndpointRefuses(t *testing.T) {
 	var refused atomic.Bool
 	refused.Store(true)
 	cfg := configFor(idp)
-	cfg.LastingKeys = access.NewEphemeralSealer()
+	cfg.LastingKeys = sealed.NewEphemeral()
 	cfg.HTTPClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/token" {
 			return idp.Client().Transport.RoundTrip(r)
@@ -308,6 +311,69 @@ func TestAskKeepsTheNextKeyFirst(t *testing.T) {
 	}
 }
 
+// NIST SP 800-57 Part 1 Rev. 5 section 5.3.4: a provider that keeps to one key has
+// it sealed under the app's new key with the next question, before the app lets its
+// key before go. The end that the provider stated for it stays.
+func TestAskSealsAKeyAgain(t *testing.T) {
+	t.Parallel()
+	keys, err := sealed.OpenKeyFile(t.Context(), filepath.Join(t.TempDir(), "keys", "sealing.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = keys.Close() })
+	if err := keys.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The token states another end than the provider, which wins.
+	theOne := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"exp":1893628800}`)) + ".c2ln"
+	o, says := family1, `,"refresh_token":"`+theOne+`","refresh_token_expires_in":3600`
+	o.Refresh = func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+		w.Header().Set("Content-Type", "application/json")
+		if says == "down" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"access_token":"a","token_type":"Bearer"`+says+`}`)
+	}
+	a := newAsker(t, o, func(c *oidc.Config) { c.LastingKeys = keys.Sealer() })
+	a.now.Store(1_700_000_000)
+	a.ask(t)
+	says = `,"refresh_token":"` + theOne + `"`
+	first := a.key.Sealed
+	if a.ask(t); a.key.Sealed != first {
+		t.Error("a key under the app's key of today was written again")
+	}
+	idle := sealed.ResealHook{
+		Pending: func(context.Context, sealed.ResealInput) (sealed.ResealPending, error) {
+			return sealed.ResealPending{}, nil
+		},
+		Reseal: func(context.Context, sealed.ResealInput) (int, error) { return 0, nil },
+	}
+	if code := sealed.RunRotateKey(t.Context(), sealed.RotateInput{KeyFile: keys, Hooks: map[string]sealed.ResealHook{"app": idle}}, nil, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("the change of the key ended with %d", code)
+	}
+	says = "down"
+	if got := a.ask(t); got.Outcome != wiring.OIDCNoAnswer || a.key.Sealed == first {
+		t.Fatalf("Ask = %+v, sealed again %t; want no answer, and the key sealed again all the same", got, a.key.Sealed != first)
+	}
+	says = "" // RFC 6749 section 6: no key in the answer, so the one there is goes on
+	if !a.key.Until.Equal(time.Unix(1_700_003_600, 0)) {
+		t.Errorf("it ends at %v now, want the end the provider stated", a.key.Until)
+	}
+	again := a.key.Sealed
+	if a.ask(t); a.key.Sealed != again {
+		t.Error("it was sealed a second time")
+	}
+	says = `,"refresh_token_expires_in":7200`
+	if a.ask(t); !a.key.Until.Equal(time.Unix(1_700_007_200, 0)) {
+		t.Errorf("it ends at %v, want the later end the provider states of it now", a.key.Until)
+	}
+	says = `,"refresh_token":"another"`
+	if a.ask(t); !a.key.Until.IsZero() {
+		t.Errorf("another key ends at %v, want none stated", a.key.Until)
+	}
+}
+
 // Where a claim stands is each service's own. A place that stated it at the
 // sign-in and is silent now says nothing about the person.
 func TestAskReadsEachClaimWhereItStands(t *testing.T) {
@@ -412,11 +478,13 @@ func TestKeyTimes(t *testing.T) {
 		key, more   string
 		from, until time.Time
 	}{
-		"nothing_to_read":      {key: "opaque"},
-		"rauthy":               {key: jwt(`{"nbf":1893456000,"exp":1893628800}`), from: at(1893456000), until: at(1893628800)},
-		"keycloak_without_end": {key: jwt(`{"exp":0}`)},
-		"a_broken_one":         {key: jwt(`{"nbf":"soon"}`)},
-		"google_says_it":       {key: "opaque", more: `,"refresh_token_expires_in":3600`, until: at(1_700_003_600)},
+		"nothing_to_read":        {key: "opaque"},
+		"rauthy":                 {key: jwt(`{"nbf":1893456000,"exp":1893628800}`), from: at(1893456000), until: at(1893628800)},
+		"keycloak_without_end":   {key: jwt(`{"exp":0}`)},
+		"the_last_year_there_is": {key: jwt(`{"exp":253402300799}`), until: at(253402300799)},
+		"a_broken_one":           {key: jwt(`{"nbf":"soon"}`)},
+		"longer_than_time_goes":  {key: "opaque", more: `,"refresh_token_expires_in":1e30`, until: at(1_700_000_000 + 10_000*366*24*3600)},
+		"google_says_it":         {key: "opaque", more: `,"refresh_token_expires_in":3600`, until: at(1_700_003_600)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
