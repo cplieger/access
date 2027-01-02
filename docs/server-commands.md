@@ -42,7 +42,7 @@ An admin does the same in the app for anybody but an owner ([Which way for which
 
 `--proxy` and `reset-reach` work where your app has the settings section [`reachapi`](https://github.com/cplieger/go/blob/dev/storewire/docs/reach.md) of `storewire`. The proxy is an address or a network, as in `--proxy 172.20.0.5`. The app trusts it first and saves the address then. The command says what comes with it, for example that every device of a whole network can claim any address. When the address is refused after that, the proxy stays, and the command says so. `not_in_force` means that something is saved and the app goes by it from its next start. Give `reach.Apply` as [`Landed`](signin-settings.md) of the settings of the sign-in as well, so that the ports know the new name at once.
 
-`new-key` works where your app gives `Config.NewKey`. It refuses while the key file that the app needs is there, or a file that is damaged or of another installation. It refuses too while the file is gone and the running app still has its key: put the file back then, and do not stop the app before. If there is no good copy of the right one, stop the app, move that file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
+`new-key` works where your app gives `Config.NewKey`, which `accessdb.NewKey` is for an app on `accessdb`. It refuses with `key_gone` while the running app has its key and the file has not ([below](#the-key-file-is-gone-while-the-app-runs)), and with `key_there` while the file that the app needs is there, or was one at its start that is damaged or of another installation. If there is no good copy of the right one, stop the app, move that file away, start the app and run the command again. Where one from before is there, the app goes on with that one. Start the app again after it. What people have to do then is in [When the key file is gone](totp.md#when-the-key-file-is-gone).
 
 A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
@@ -51,6 +51,16 @@ A refusal says why, with a code in brackets, and changes nothing but what it nam
 When the whole login service is gone, do not use `relink-oidc`: it would remove a link that works again once the service is back. Give an owner a temporary password. They sign in with it and change how people sign in.
 
 Offer a way to switch the password sign-in on again if your app has a setting that switches it off. Of the settings, these commands change the address and what `reset-reach` forgets, and nothing else.
+
+## The key file is gone while the app runs
+
+Somebody deleted the key file, or put another one in its place. The running app still has its key in memory, so nothing is lost until it stops. `new-key` answers `key_gone`.
+
+1. Do not stop, restart or update the app.
+2. Put the app's own key file back where the message says, from a backup or from where it went, with the same owner and rights.
+3. Run `new-key` again. When it answers `key_there`, the right file is back, and you can restart the app as usual.
+
+**If there is no copy,** the key goes with the next stop. Get ready for it first: each person with an authenticator app adds a passkey or finds their recovery code, and you look for the passwords and tokens that you once entered in the app. Then move a wrong file away, stop the app, start it and run `new-key`.
 
 ## Add them to your app
 
@@ -73,8 +83,8 @@ mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
 	// With the section of storewire's reachapi, so that --proxy and reset-reach work:
 	AddProxy:   reach.AddProxy,
 	ResetReach: reach.Reset,
-	// So that new-key works: counts with Set.CheckKey what is sealed, makes a key where no file is, or takes the one from before that is there, and tells the store with Set.NewKey:
-	NewKey: app.newKey,
+	// So that new-key works, with the key file that the app opened at its start, or nil where it could not:
+	NewKey: accessdb.NewKey(store, keys, keyFile),
 }))
 srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
 defer srv.Close()

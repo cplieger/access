@@ -96,7 +96,7 @@ func main() {
 		map[string]http.Handler{"me": http.HandlerFunc(me), "notes": readNotes(db)},
 	)))
 
-	commands := serveCommands(svc, func(ctx context.Context) (int, error) { return newKey(ctx, set, keys) })
+	commands := serveCommands(svc, accessdb.NewKey(set, keys, keyFile)) // `./notes admin new-key` for a lost key file
 	accessadmin.LogSetup(ctx, slog.Default(), svc, "./notes", origin) // until somebody has set the app up
 	server := &http.Server{Addr: "localhost:8443", Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
@@ -159,31 +159,6 @@ func openKeys(ctx context.Context, set *sqlitestore.Set) (*sealed.KeyFile, accou
 }
 
 func noKey(keys *sealed.KeyFile) bool { return keys.Sealer().KeyIDs().Current == "" }
-
-// newKey is `./notes admin new-key`, for a key file that is lost for good: it makes another one,
-// or goes on with one from before that is there. It answers how many stored values that can cost.
-func newKey(ctx context.Context, set *sqlitestore.Set, keys *sealed.KeyFile) (int, error) {
-	if keys == nil {
-		return 0, accessadmin.ErrKeyThere // damaged: a person moves it away first
-	}
-	k, err := set.CheckKey(ctx, keys.Sealer())
-	if err != nil {
-		return 0, err
-	}
-	if _, err := sealed.OpenKeyFileReadOnly(ctx, keyFile); errors.Is(err, sealed.ErrNoKey) && !noKey(keys) && !k.Foreign {
-		return 0, accessadmin.ErrKeyGone // the file was deleted, and the running app alone has the key
-	}
-	switch {
-	case k.Foreign, !noKey(keys) && k.Newer.IsZero():
-		return 0, accessadmin.ErrKeyThere
-	case noKey(keys):
-		err = keys.Create(ctx)
-	}
-	if err != nil {
-		return 0, err
-	}
-	return k.Sealed, set.NewKey(ctx, keys.Sealer())
-}
 
 // serveCommands answers `notes admin ...` on a socket that only the app's own user reaches.
 func serveCommands(svc *account.Service, newKey func(context.Context) (int, error)) *http.Server {

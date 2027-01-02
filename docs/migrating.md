@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The key file is gone while the app runs
 
-Somebody deletes the key file while your app runs, and types `new-key`. The command said that a file is there, and to stop the app. The stop is what loses the key then. Answer `accessadmin.ErrKeyGone` from your `Config.NewKey` where no file is and your app still has its key ([A whole small app](first-app.md) shows how). The command then says to put the file back first.
+Somebody deletes the key file while your app runs, and types `new-key`. The command said that a file is there, and to stop the app. The stop is what loses the key then. It now says to put the file back first, and also where the file is damaged or that of another installation. An app on `accessdb` takes `accessdb.NewKey(set, keys, path)` for `accessadmin.Config.NewKey`, and its own function for it goes ([A whole small app](first-app.md)). Any other app answers `accessadmin.KeyGoneError` while it has its key and the file has not.
 
 ## An app that nobody has set up has an error of its own
 
