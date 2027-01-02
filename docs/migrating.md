@@ -68,6 +68,10 @@ Without `Puzzle`, `login_task` is false and `authLoginTask` answers 404.
 
 `authLoginTask`, `login_task` in `authState`, `solved_task` in the body of `authLoginPassword` and the code `auth_task_required` are new.
 
+## The key file is gone while the app runs
+
+Somebody deletes the key file while your app runs, and types `new-key`. The command said that a file is there, and to stop the app. The stop is what loses the key then. It now says to put the file back first, and also where the file is damaged or that of another installation. An app on `accessdb` takes `accessdb.NewKey(set, keys, path)` for `accessadmin.Config.NewKey`, and its own function for it goes ([A whole small app](first-app.md)). Any other app answers `accessadmin.KeyGoneError` while it has its key and the file has not.
+
 ## An app that nobody has set up has an error of its own
 
 Before the first setup `Service.Owner`, `Service.CreateUser` and `Service.FindUser` without a name answer `account.ErrNotSetUp`. Ask for it where your code asks the first and the last for `ErrNotFound`, or `CreateUser` for `ErrNoOwner`. `ErrNoOwner` now means a broken store alone. It is set up and has no owner, or in an app of one person another account is enabled beside the owner.
