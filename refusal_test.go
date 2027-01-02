@@ -29,10 +29,10 @@ var specCodes = []struct {
 	{"auth_invalid_credentials", "The credentials are not valid.", 403},
 	{"auth_key_invalid", "The API key is not valid.", 401},
 	{"auth_recent_auth_required", "Confirm it is you to continue.", 403},
-	{"person_required", "Only a signed-in person can do this, not an API key.", 403},
+	{"person_required", "An API key cannot do this. Sign in to the app in a browser.", 403},
 	{"auth_right_required", "Your account or your API key has no permission for this.", 403},
 	{"auth_key_required", "This route needs an API key.", 403},
-	{"auth_https_required", "This request needs HTTPS.", 403},
+	{"auth_https_required", "This request needs HTTPS. Use the app's https:// address.", 403},
 	{"auth_forbidden", "This action is not allowed.", 403},
 	{"rate_limited", "Too many attempts. Try again later.", 429},
 	{"auth_task_required", "Solve a task first, then send the same sign-in again with its proof.", 403},
@@ -82,7 +82,7 @@ var specCodes = []struct {
 	{"auth_sso_only", "Use your organisation's sign-in.", 403},
 	{"not_found", "Not found.", 404},
 	{"method_not_allowed", "Method not allowed.", 405},
-	{"internal_error", "The server could not finish this request. The server's log says why.", 500},
+	{"internal_error", "The server could not finish this request. Look into the server's log.", 500},
 }
 
 // specRetryAfter is the Retry-After the spec gives the 503 codes that carry
@@ -200,7 +200,7 @@ func TestErrorFor(t *testing.T) {
 		{name: "key_user_disabled", err: &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrAccountDisabled, KeyID: 7}, code: "auth_key_invalid", status: 401, detail: "The API key is not valid."},
 		{name: "session_user_disabled", err: &access.InvalidCredentialError{Method: access.MethodPassword, Err: access.ErrAccountDisabled}, code: "auth_required", status: 401, detail: "Sign in to continue."},
 		{name: "custom_verifier_refusal", err: &access.InvalidCredentialError{Method: "agent"}, code: "auth_required", status: 401, detail: "Sign in to continue."},
-		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This request needs HTTPS."},
+		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This request needs HTTPS. Use the app's https:// address."},
 		{name: "key_needs_https", err: access.ErrKeyNeedsHTTPS, code: "auth_https_required", reason: "key_manages", status: 403, detail: "An API key that may manage people, API keys or backups, or set up the sign-in, works over HTTPS alone. This one was sent in clear: make a new one, and delete it."},
 		{name: "secret_needs_https", err: access.ErrSecretNeedsHTTPS, code: "auth_https_required", reason: "secret_in_clear", status: 403, detail: "This call can carry a password or another secret, so it works over HTTPS alone. If one was sent, it has crossed the network in clear: change it."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
