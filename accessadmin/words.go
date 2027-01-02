@@ -52,7 +52,8 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNoAddress, "no_address_setting", "this app does not keep its address in its settings"},
 		{errNoReach, "no_reach_settings", "this app does not keep its proxies in its settings"},
 		{errNoKey, "no_key_file", "this app has no key file"},
-		{ErrKeyThere, "key_there", "a key file is there. If it is the right one, the app needs no other one. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
+		{ErrKeyGone, "key_gone", "the app still has its key, but the file at " + keyPlace(err) + " is missing, damaged, another one, or one that the app may not read. Do not stop or restart the app: its key would be lost. Put the app's own key file back first, from a backup or from where it went. Then run this again before you restart: it says key_there once the right file is back. If you have no copy, get ready while the app still runs: everybody with an authenticator app, you too, adds a passkey, and you look for the passwords and tokens that you entered in the app. Then stop the app, move a wrong file away, start the app and run this again"},
+		{ErrKeyThere, "key_there", "a key file is there, or was when the app started. If it is the right one, the app needs no other one and goes by it from its next start. If the app may not read it, give it the right owner first. If it is damaged or of another installation, and there is no good copy, stop the app, move the file away, start the app and run this again"},
 		{account.ErrRulesInvalid, "rules_refuse", "the app's sign-in settings do not go with this address"},
 	} {
 		if errors.Is(err, w.err) {
@@ -129,6 +130,14 @@ func (h *handler) warning(c errcode.Code) string {
 
 func (h *handler) back() string {
 	return "To begin anew, use " + h.cfg.Program + " admin " + resetReach + ", which forgets every other proxy, the certificate of another program and the names for monitoring too."
+}
+
+// keyPlace is where the key file belongs, as far as err says it.
+func keyPlace(err error) string {
+	if e, ok := errors.AsType[*KeyGoneError](err); ok {
+		return e.File
+	}
+	return "its place"
 }
 
 // missing says what is not there: the user, or what the command takes from
