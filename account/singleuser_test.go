@@ -81,7 +81,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 }
 
 // TestServiceOwner: Owner answers the one enabled
-// admin when it alone carries the flag, ErrNotFound before setup, New's
+// admin when it alone carries the flag, ErrNotSetUp before setup, New's
 // error or the restart error on a store changed under it, and
 // ErrNotSingleUser under a multi-user Policy.
 func TestServiceOwner(t *testing.T) {
@@ -90,7 +90,7 @@ func TestServiceOwner(t *testing.T) {
 		t.Helper()
 		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotSetUp) || u != nil {
-			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
+			t.Errorf("Owner before setup = %v, %v; want ErrNotSetUp and no user", u, err)
 		}
 		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
@@ -106,7 +106,7 @@ func TestServiceOwner(t *testing.T) {
 		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		was := storeUser(t, f.mem, access.User{Username: "old@home", CreatedAt: time.Now()})
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotSetUp) || u != nil {
-			t.Errorf("Owner of a restored app = %v, %v; want ErrNotFound: setup has not run", u, err)
+			t.Errorf("Owner of a restored app = %v, %v; want ErrNotSetUp", u, err)
 		}
 		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
 		if err != nil {
@@ -115,6 +115,17 @@ func TestServiceOwner(t *testing.T) {
 		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "new@home", Password: masked.NewSecret(goodPassword)}))
 		if err != nil || in.User.ID != was.ID {
 			t.Errorf("setup under another address = %+v, %v; want the only account's number, %d", in.User, err, was.ID)
+		}
+	})
+	t.Run("edited_to_nobody_enabled", func(t *testing.T) {
+		t.Parallel()
+		f, first := setUp(t)
+		first.Enabled = false
+		if err := f.mem.UpdateUser(t.Context(), first); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		if u, err := f.svc.Owner(t.Context()); u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "0 enabled accounts") {
+			t.Errorf("Owner = %v, %v; want the error naming no enabled account, since the app is set up", u, err)
 		}
 	})
 	t.Run("edited_to_two_enabled", func(t *testing.T) {

@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## An app that nobody has set up has an error of its own
 
-Before the first setup `Service.Owner` and `Service.CreateUser` answer `account.ErrNotSetUp`. Ask for it where your code asks the first for `ErrNotFound` or the second for `ErrNoOwner`. `ErrNoOwner` now means a broken store alone: one that is set up and has no owner.
+Before the first setup `Service.Owner`, `Service.CreateUser` and `Service.FindUser` without a name answer `account.ErrNotSetUp`. Ask for it where your code asks the first and the last for `ErrNotFound`, or `CreateUser` for `ErrNoOwner`. `ErrNoOwner` now means a broken store alone. It is set up and has no owner, or in an app of one person another account is enabled beside the owner.
 
 ## A new password leaves the API keys alone
 

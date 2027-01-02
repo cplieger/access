@@ -438,7 +438,7 @@ What ends API keys is the end of their time, somebody who takes them away, and a
 
 ### Owners
 
-An owner is an enabled admin that carries `access.User.Owner`, the break-glass account ([Identity and single sign-on](identity.md#owners) gives the practice). Setup creates its account as an owner. Every change keeps the last enabled one, so a store that is set up always has an owner. `account.New` refuses any other store with `account.ErrNoOwner`, whose text names the repair: restore a backup, or repair the store while the app is stopped. `Service.BreakGlass` reports an owner that lacks the break-glass path ([Break-glass sign-in](identity.md#break-glass-sign-in)).
+An owner is an enabled admin that carries `access.User.Owner`, the break-glass account ([Identity and single sign-on](identity.md#owners) gives the practice). Setup creates its account as an owner. Every change keeps the last enabled one, so a store that is set up always has an owner. `account.New` refuses a store that is set up and has none with `account.ErrNoOwner`, whose text names the repair: restore a backup, or repair the store while the app is stopped. `Service.BreakGlass` reports an owner that lacks the break-glass path ([Break-glass sign-in](identity.md#break-glass-sign-in)).
 
 Under a single-user Policy the store must hold exactly one enabled account, which is its only owner. `New` refuses any other store with the same error, naming what it found.
 
