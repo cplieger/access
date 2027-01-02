@@ -1016,7 +1016,7 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			t.Parallel()
 			w := newLinkWorld(t, linkRules())
 			ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); err != nil {
+			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); err != nil {
 				t.Fatalf("SetCredentialPassword = %v", err)
 			}
 			note(logOf(t, w.mem))

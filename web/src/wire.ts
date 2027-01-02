@@ -232,12 +232,10 @@ export interface PasswordRequest {
   readonly code?: string;
 }
 
-/** current_password is required when the user holds a password. */
+/** current_password is required when the user holds a password. Their API keys stay. */
 export interface PasswordChangeRequest {
   readonly current_password?: string;
   readonly password: string;
-  /** Keep the user's API keys and the invites they gave, which end otherwise. */
-  readonly keep_keys?: boolean;
 }
 
 export interface PasswordRemoveRequest {
@@ -296,20 +294,10 @@ export interface PasswordForgotRequest {
   readonly username: string;
 }
 
-/**
- * A set_credential ticket and the password its holder chose. keep_keys keeps the API keys and
- * the invites that otherwise end with the old password after a link by mail (Pending.by_link).
- */
+/** A set_credential ticket and the password its holder chose. */
 export interface SetPasswordRequest {
   readonly ticket: string;
   readonly password: string;
-  readonly keep_keys?: boolean;
-}
-
-/** A set_credential ticket; keep_keys is SetPasswordRequest's. */
-export interface SetPasskeyBeginRequest {
-  readonly ticket: string;
-  readonly keep_keys?: boolean;
 }
 
 export interface StepUpCodeRequest {
@@ -395,11 +383,6 @@ export interface PendingLinkByAdminRequest {
   readonly temporary_password: string;
 }
 
-export interface TemporaryPasswordRequest {
-  /** Keep the user's API keys, which end otherwise. */
-  readonly keep_keys?: boolean;
-}
-
 /** A temporary password, shown once: the person enters it at the sign-in and then sets their own. */
 export interface TemporaryPasswordResponse {
   readonly temporary_password: string;
@@ -456,8 +439,6 @@ export interface LostRequest {
   readonly recovery_code?: boolean;
   /** IDs of FactorsView. */
   readonly passkeys?: readonly number[];
-  /** Keep the person's API keys and the invites they gave, which end otherwise. */
-  readonly keep_keys?: boolean;
 }
 
 /**
@@ -860,24 +841,16 @@ export interface Pending {
   readonly by_link?: PendingByLink;
 }
 
-/**
- * Whose new password the page asks for, which a password manager needs beside the field, and how
- * many API keys and invites end with the old one unless the person keeps them (keep_keys). Both
- * are counted at set_credential, once the second factor is passed, and 0 before it.
- */
+/** Whose new password the page asks for, which a password manager needs beside the field. */
 export interface PendingByLink {
   readonly username: string;
-  readonly api_keys: number;
-  readonly invites: number;
 }
 export const parsePending: Validator<Pending> = object({
   ticket: req(str),
   next: req(oneOf(...NEXT_STEPS)),
   methods: req(list(oneOf(...PENDING_METHODS))),
   recovered: opt(bool),
-  by_link: opt(
-    object<PendingByLink>({ username: req(str), api_keys: req(count), invites: req(count) }),
-  ),
+  by_link: opt(object<PendingByLink>({ username: req(str) })),
 });
 
 /**

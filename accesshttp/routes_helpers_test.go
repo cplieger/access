@@ -254,9 +254,9 @@ func (v vanishing) SetOwner(ctx context.Context, a account.Actor, userID int64, 
 	return v.accountAPI.SetOwner(ctx, a, userID, owner)
 }
 
-func (v vanishing) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error) {
+func (v vanishing) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64) (account.IssuedTemporaryPassword, error) {
 	v.dropActor(ctx, account.As(p))
-	return v.accountAPI.GiveTemporaryPassword(ctx, p, userID, keepKeys)
+	return v.accountAPI.GiveTemporaryPassword(ctx, p, userID)
 }
 
 func (v vanishing) ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error {

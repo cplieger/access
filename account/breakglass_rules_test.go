@@ -298,7 +298,7 @@ func TestDisabledOwnerIsHelpedAsAnOwner(t *testing.T) {
 	}
 	out, err := f.step1(t.Context(), localClient, "ann@home", issued.Password.Reveal())
 	step := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-	set, err := f.svc.SetCredentialPassword(t.Context(), localClient, step.Ticket, masked.NewSecret(chosenPassword), false)
+	set, err := f.svc.SetCredentialPassword(t.Context(), localClient, step.Ticket, masked.NewSecret(chosenPassword))
 	if err != nil || set.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the password set", set, err)
 	}
