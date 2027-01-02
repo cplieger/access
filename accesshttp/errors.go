@@ -62,6 +62,7 @@ var sentinelCodes = []struct {
 	// New's and Service.Owner's answers reach no route; an app handler
 	// mapping one answers a store or a wiring the operator must repair.
 	{account.ErrNoOwner, access.CodeAccountsUnavailable, ""},
+	{account.ErrNotSetUp, access.CodeAccountsUnavailable, ""},
 	{account.ErrNotSingleUser, access.CodeAccountsUnavailable, ""},
 	{account.ErrTTLTooLong, access.CodeInvalidBody, ReasonTTLTooLong},
 	{account.ErrTTLNegative, access.CodeInvalidBody, ReasonTTLNegative},

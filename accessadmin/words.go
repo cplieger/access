@@ -37,7 +37,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 		{errNotOpen, codeUnavailable, "the accounts are not open; the server's log says why"},
 		{account.ErrServiceClosed, codeUnavailable, "the server is stopping"},
 		{access.ErrAuthBackend, codeUnavailable, "the accounts cannot be read or written: the disk may be full or the file damaged; the server's log names the kind of error"},
-		{errSetUpFirst, "setup_required", "nobody has set the app up yet; use " + admin + setupToken + ", which prints the code for its owner. Whoever sets it up with the address of somebody in the backup is that person again, as the owner. Then repeat this command for " + user},
+		{account.ErrNotSetUp, "setup_required", "nobody has set the app up yet; use " + admin + setupToken + ", which prints the code for its owner. Whoever sets it up with the address of somebody in the backup is that person again, as the owner. Then repeat this command for " + user},
 		{account.ErrNotSingleUser, "user_required", "there are several owners; name the one the key belongs to"},
 		{account.ErrSetupComplete, "setup_complete", "the app is set up already; for somebody who cannot sign in, use " + admin + temporaryPassword + " <user>"},
 		{account.ErrSSOLinked, "sso_linked", user + " signs in by single sign-on. If their account there is lost, use " + admin + relinkOIDC + " " + typed + ". If the whole login service is gone, give an owner a temporary password: they can change the app's sign-in settings"},

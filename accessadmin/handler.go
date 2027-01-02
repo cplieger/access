@@ -148,11 +148,10 @@ func write(w http.ResponseWriter, status int, a *answer) {
 }
 
 var (
-	errNotOpen    = errors.New("accessadmin: the accounts are not open")
-	errSetUpFirst = errors.New("accessadmin: nobody has set the app up")
-	errNoAddress  = errors.New("accessadmin: Config.SetAddress is nil")
-	errNoReach    = errors.New("accessadmin: Config.AddProxy or Config.ResetReach is nil")
-	errNoKey      = errors.New("accessadmin: Config.NewKey is nil")
+	errNotOpen   = errors.New("accessadmin: the accounts are not open")
+	errNoAddress = errors.New("accessadmin: Config.SetAddress is nil")
+	errNoReach   = errors.New("accessadmin: Config.AddProxy or Config.ResetReach is nil")
+	errNoKey     = errors.New("accessadmin: Config.NewKey is nil")
 )
 
 // ErrKeyThere is what Config.NewKey answers while a key file is there that it neither takes
@@ -185,7 +184,7 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	d := done{user: u}
 	if !u.Enabled && (req.Verb == temporaryPassword || req.Verb == relinkOIDC) {
 		if st, stateErr := s.State(ctx, account.Client{}); stateErr != nil || st.SetupRequired {
-			return d, cmp.Or(stateErr, errSetUpFirst)
+			return d, cmp.Or(stateErr, account.ErrNotSetUp)
 		}
 	}
 	options := account.TemporaryPasswordOptions{ResetSecondFactor: req.ResetSecondFactor}

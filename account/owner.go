@@ -77,7 +77,7 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 }
 
 // Owner returns the owner of a single-user app, its one enabled account. A store
-// with nobody enabled is ErrNotFound and a nil user, since setup has not run. A
+// with nobody enabled is ErrNotSetUp and a nil user, since setup has not run. A
 // store changed under the running Service that no longer fits answers the
 // ErrNoOwner New would refuse it with. Under a multi-user Policy it is
 // ErrNotSingleUser whatever the store holds.
@@ -93,7 +93,7 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	case err != nil:
 		return nil, err
 	case !anyEnabled(users):
-		return nil, ErrNotFound
+		return nil, ErrNotSetUp
 	}
 	owner, err := soleOwner(users)
 	if err != nil {

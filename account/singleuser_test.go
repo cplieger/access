@@ -89,7 +89,7 @@ func TestServiceOwner(t *testing.T) {
 	setUp := func(t *testing.T) (*fixture, *access.User) {
 		t.Helper()
 		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
+		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotSetUp) || u != nil {
 			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
 		}
 		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: masked.NewSecret(goodPassword)}))
@@ -105,7 +105,7 @@ func TestServiceOwner(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		was := storeUser(t, f.mem, access.User{Username: "old@home", CreatedAt: time.Now()})
-		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
+		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotSetUp) || u != nil {
 			t.Errorf("Owner of a restored app = %v, %v; want ErrNotFound: setup has not run", u, err)
 		}
 		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
