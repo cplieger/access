@@ -35,11 +35,12 @@ type AuthenticatorStore interface {
 // Authenticator resolves an HTTP request to a [Principal].
 // Create with [New].
 type Authenticator struct {
-	// proxyWarn limits the unlisted-proxy WARN Authenticate logs.
-	proxyWarn warnlimit.Limiter
-	sessions  *sessionVerifier
-	keys      *apiKeyVerifier
-	holds     holds.Registry
+	// proxyWarn limits the unlisted-proxy WARN Authenticate logs, and clearWarn the one
+	// about a key that manages, sent in clear.
+	proxyWarn, clearWarn warnlimit.Limiter
+	sessions             *sessionVerifier
+	keys                 *apiKeyVerifier
+	holds                holds.Registry
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
@@ -181,7 +182,8 @@ var syntheticAdminUser = User{
 // Rights; else the first [ErrUnauthenticated] a verifier returned, or bare
 // ErrUnauthenticated, and any other verifier error at once. A nil or disabled
 // User, or an empty Method, is an [*InvalidCredentialError]. A plain request
-// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then one
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), but for an API key that
+// [Config.PlainKeys] lets in, then one
 // carrying more than one credential [ErrMixedCredentials], before the bypass. It writes a session's
 // activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
@@ -198,7 +200,7 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
-		return Principal{}, ErrHTTPSRequired
+		return a.plainKey(r, ca)
 	}
 	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
 		return Principal{}, ErrMixedCredentials
@@ -239,6 +241,48 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 		return Principal{}, unusable
 	}
 	return Principal{}, ErrUnauthenticated
+}
+
+// plainKey authenticates r, a plain request, by its API key where Config.PlainKeys lets
+// ca send one, and refuses every other before it reads anything.
+func (a *Authenticator) plainKey(r *http.Request, ca ClientAddr) (Principal, error) {
+	if !a.plainKeyOf(r, ca) {
+		return Principal{}, ErrHTTPSRequired
+	}
+	p, _, err := a.keys.Verify(r.Context(), r)
+	if err == nil {
+		p, err = a.there(r.Context(), p)
+	}
+	if err != nil {
+		return Principal{}, err
+	}
+	p.IP = ca.IP()
+	granted, err := a.grant(p)
+	if errors.Is(err, ErrKeyNeedsHTTPS) { // only the script sees the refusal
+		a.clearWarn.On(a.cfg.log()).Warn("access.api_key.sent_in_clear", "key_id", p.KeyID, "peer", ca.IP(), "detail", "an API key that may manage people or API keys came over plain HTTP; delete it and make a new one")
+	}
+	return granted, err
+}
+
+// TakesPlainKey reports whether [Authenticator.Authenticate] reads r although it came over
+// plain HTTP: it carries one Bearer credential and no cookie of access, and
+// [Config.PlainKeys] lets its client send it so. False over HTTPS. A guard that refuses
+// plain requests before it reads a credential asks this first.
+func (a *Authenticator) TakesPlainKey(r *http.Request) bool {
+	ca := a.ClientAddr(r)
+	return !ca.Secure && a.plainKeyOf(r, ca)
+}
+
+// plainKeyOf is TakesPlainKey of a plain request of ca's.
+func (a *Authenticator) plainKeyOf(r *http.Request, ca ClientAddr) bool {
+	_, ok := bearerToken(r)
+	return ok && a.cfg.PlainKeys != nil && !a.anyCookie(r) && a.cfg.PlainKeys(ca)
+}
+
+// anyCookie reports whether r, which has a Bearer credential, carries a cookie of access
+// beside it.
+func (a *Authenticator) anyCookie(r *http.Request) bool {
+	return slices.ContainsFunc(a.cfg.Cookie.Names(), func(name string) bool { return bearer.Mixed(r, name) })
 }
 
 // Recheck re-validates p for a long-lived connection and returns it with
@@ -325,6 +369,9 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 func (a *Authenticator) grant(p Principal) (Principal, error) {
 	if err := refuseGrant(&p); err != nil {
 		return Principal{}, err
+	}
+	if p.source == sourceAPIKey && !p.Secure && (slices.Contains(p.Rights, RightUsers) || slices.Contains(p.Rights, RightAPIKeys)) {
+		return Principal{}, ErrKeyNeedsHTTPS
 	}
 	p.User = p.User.Clone()
 	p.Rights = slices.Clone(p.Rights)

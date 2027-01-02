@@ -231,9 +231,10 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 
 // KeySelf is the stored key p was authenticated by, for a program that wants to
 // know what its key may do and when it ends; it needs no right. Any principal
-// but a built-in API key is ErrKeyRequired, and a key revoked since ErrNotFound.
+// but a built-in API key is ErrKeyRequired, and a key revoked since ErrNotFound. It is the
+// one operation that serves a key over plain HTTP (access.Config.PlainKeys).
 func (s *Service) KeySelf(ctx context.Context, p access.Principal) (access.Key, error) {
-	if _, err := s.beginOver(p.Secure); err != nil {
+	if _, err := s.begin(); err != nil {
 		return access.Key{}, err
 	}
 	if !p.IsAPIKey() {

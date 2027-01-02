@@ -199,6 +199,8 @@ func TestErrorFor(t *testing.T) {
 		{name: "session_user_disabled", err: &access.InvalidCredentialError{Method: access.MethodPassword, Err: access.ErrAccountDisabled}, code: "auth_invalid_credentials", status: 401, detail: "The credentials are not valid."},
 		{name: "custom_verifier_refusal", err: &access.InvalidCredentialError{Method: "agent"}, code: "auth_invalid_credentials", status: 401, detail: "The credentials are not valid."},
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This needs HTTPS."},
+		{name: "key_needs_https", err: access.ErrKeyNeedsHTTPS, code: "auth_https_required", reason: "key_manages", status: 403, detail: "An API key that may manage people or API keys works over HTTPS alone. This one was sent in clear: make a new one, and delete it."},
+		{name: "secret_needs_https", err: access.ErrSecretNeedsHTTPS, code: "auth_https_required", reason: "secret_in_clear", status: 403, detail: "This call can carry a password or another secret, so it works over HTTPS alone. If one was sent, it has crossed the network in clear: change it."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
 		// RFC 6585 section 4: a client past a limit gets 429, under the fleet's

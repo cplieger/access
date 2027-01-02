@@ -51,7 +51,8 @@ type Config struct {
 	// one request, and gate.forbidden for a 403 or a handler's refusal. A
 	// request with no credential, a 503, and the refusals made before any
 	// credential is read (auth_https_required, auth_cross_origin, a 404 and
-	// a 405) send none. Nil is none.
+	// a 405) send none, nor does the auth_https_required of an API key that
+	// manages, which the log has. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Origins answers the origins an unsafe request on a Session or Either
 	// row may name in its Origin header when it sends no Sec-Fetch-Site,
@@ -129,12 +130,13 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 	return rw
 }
 
-// securedOnly answers a plain request before the origin check next runs,
-// so the transport is decided first (the standard's rule 5.1).
+// securedOnly keeps a plain request from the origin check next runs, so the
+// transport is decided first (the standard's rule 5.1). An API key of the home network
+// (access.Config.PlainKeys) goes through that check as over HTTPS.
 func (rw *row) securedOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := admission.Plain(rw.g.cfg.Authenticator, r); err != nil {
-			rw.g.unauthenticated(w, r, &rw.route, err)
+		if authn := rw.g.cfg.Authenticator; !authn.ClientAddr(r).Secure && !authn.TakesPlainKey(r) {
+			rw.g.unauthenticated(w, r, &rw.route, admission.Plain(authn, r))
 			return
 		}
 		next.ServeHTTP(w, r)

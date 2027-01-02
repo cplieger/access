@@ -354,6 +354,59 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 	}
 }
 
+// TestAKeyInClearEveryClass: where the app takes keys of the home network in clear, a row
+// admits one as over HTTPS, a write too, asks where it comes from as there, and admits
+// nothing else.
+func TestAKeyInClearEveryClass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	authn, err := access.New(f.store, access.Config{Logger: f.logger(), Cookie: access.CookieConfig{Name: "gate_session"}, PlainKeys: func(access.ClientAddr) bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: authn}, classRoutes, s)
+	for _, rt := range classRoutes {
+		if rt.Class == gate.Public {
+			continue
+		}
+		for who, tc := range map[string]struct {
+			c, from cred
+			same    bool // as over HTTPS
+		}{
+			"key": {keyReadCred, nonBrowser, true}, "key_from_another_website": {keyReadCred, crossSite, true},
+			"session": {sessionCred, nonBrowser, false}, "none": {noCred, nonBrowser, false},
+		} {
+			t.Run(rt.Name+"_"+who, func(t *testing.T) {
+				t.Parallel()
+				a, over := doPlain(t, f, g, rt.Method, rt.Path, tc.c, tc.from), do(t, f, g, rt.Method, rt.Path, tc.c, tc.from)
+				if tc.same && (a.status != over.status || a.code != over.code) {
+					t.Errorf("in clear %s %s = %d %q, over HTTPS %d %q; want the same", rt.Method, rt.Path, a.status, a.code, over.status, over.code)
+				}
+				if !tc.same && (a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired) {
+					t.Errorf("in clear %s %s as %s = %d %q, want 403 auth_https_required", rt.Method, rt.Path, who, a.status, a.code)
+				}
+			})
+		}
+	}
+}
+
+// TestAKeyInClearIsAskedAboutOnce: an app may change its mind about a client between two
+// questions. A no is the answer then, and no way around the check of where a write comes from.
+func TestAKeyInClearIsAskedAboutOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	asked := 0
+	authn, err := access.New(f.store, access.Config{Logger: f.logger(), Cookie: access.CookieConfig{Name: "gate_session"}, PlainKeys: func(access.ClientAddr) bool { asked++; return asked > 1 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := mustGate(t, gate.Config{Authenticator: authn}, classRoutes, &served{})
+	if a := doPlain(t, f, g, http.MethodPost, "/scoped", keyReadCred, crossSite); a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {
+		t.Errorf("a write from another website = %d %q, want 403 auth_https_required", a.status, a.code)
+	}
+}
+
 // TestPlainDecidedBeforeOrigin pins standard rule 5.1's order on a gate
 // write: the transport is decided before rule 11.3's origin check, so a
 // plain request on an unsafe Session or Scoped row gets 403

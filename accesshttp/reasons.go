@@ -50,6 +50,14 @@ const (
 	// cookie it had before its last change came back after the new one was in
 	// use, so two hold copies of it. Say so on the sign-in page.
 	ReasonOldCookie = failreason.OldCookie
+	// ReasonKeyManages is auth_https_required: the API key may manage people or API keys,
+	// so it works over HTTPS alone, where another key works over plain HTTP at home
+	// (access.Config.PlainKeys). It was sent in clear: say that a new one is due.
+	ReasonKeyManages = failreason.KeyManages
+	// ReasonSecretInClear is auth_https_required on a row of the app's own, by the guard of
+	// accesswire: the call can carry a secret, so an API key makes it over HTTPS alone. If
+	// it did, the secret was sent in clear: say that it has to be changed.
+	ReasonSecretInClear = failreason.SecretInClear
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -61,7 +69,7 @@ var ownReasons = []string{
 	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie,
+	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie, ReasonKeyManages, ReasonSecretInClear,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which

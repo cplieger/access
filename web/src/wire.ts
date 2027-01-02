@@ -1938,6 +1938,8 @@ export const REASONS = [
   "enable_without_second_factor",
   "full_sign_in",
   "old_cookie",
+  "key_manages",
+  "secret_in_clear",
   "too_short",
   "too_long",
   "contains_username",
