@@ -3,7 +3,6 @@ package account
 import (
 	"cmp"
 	"context"
-	"fmt"
 
 	"github.com/cplieger/access"
 )
@@ -22,7 +21,7 @@ type NewUser struct {
 // the Update (ErrSessionGone). A key is re-read there too (key_not_current),
 // and needs its current secret (key_retiring). The user's MadeBy names the
 // actor's user and key, nobody for an out-of-band actor. The rights are bounded
-// as UpdateUser bounds them. Before the first setup it is ErrNoOwner.
+// as UpdateUser bounds them. Before the first setup it is ErrNotSetUp.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -59,9 +58,6 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	return user.Clone(), nil
 }
 
-// errNobodySetUp is CreateUser's refusal before the first setup.
-var errNobodySetUp = fmt.Errorf("%w yet: first setup makes the first account", ErrNoOwner)
-
 // createUserIn is CreateUser's Update: a's authority, the Policy on the
 // user set read in tx, and the user.
 func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, user *access.User) error {
@@ -76,7 +72,7 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules
 	// Somebody else first would stand in an app that has no owner and takes no
 	// setup any more.
 	if open, setErr := s.toSetUp(ctx, tx); setErr != nil || open {
-		return cmp.Or(setErr, refuse(errNobodySetUp))
+		return cmp.Or(setErr, refuse(ErrNotSetUp))
 	}
 	users, err := tx.ListUsers(ctx)
 	if err != nil {

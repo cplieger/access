@@ -59,7 +59,7 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 			return w.code, w.say
 		}
 	}
-	if errors.Is(err, account.ErrNotFound) {
+	if errors.Is(err, account.ErrNotFound) || errors.Is(err, account.ErrNotSetUp) {
 		return missing(req, u != nil, user, admin, typed)
 	}
 	if e, ok := errors.AsType[*account.TextError](err); ok && e.Field == account.TextFieldLabel {
