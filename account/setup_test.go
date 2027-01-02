@@ -741,8 +741,8 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	f := newFixture(t, options{})
 	oob := account.OutOfBand("admin-socket")
 	// Before the first setup: an account that is no owner would shut it for good.
-	if u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "alice@home", Rights: adminRights}); !errors.Is(err, account.ErrNoOwner) || userCount(t, f) != 0 {
-		t.Fatalf("CreateUser in an app that nobody has set up = %+v, %v; want ErrNoOwner and nobody", u, err)
+	if u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "alice@home", Rights: adminRights}); !errors.Is(err, account.ErrNotSetUp) || userCount(t, f) != 0 {
+		t.Fatalf("CreateUser in an app that nobody has set up = %+v, %v; want ErrNotSetUp and nobody", u, err)
 	}
 	mustOwner(t, f.mem, "root@home")
 	u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "Alice@home", Rights: adminRights})
