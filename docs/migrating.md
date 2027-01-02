@@ -77,6 +77,7 @@ Until now some changes were a person's alone. An API key makes them too now, onc
 9. **Over plain HTTP at home** a key with `sign_in` or `backups` is refused like one that manages people.
 10. **The security log** has the changes of the sign-in settings now, by a person and by a key: `signin.address_changed`, `signin.factors_changed`, `signin.stay_changed`, `signin.mail_changed` and `signin.mail_tested`, and one for each section of your own there, such as `signin.reach_changed` for the trusted proxies ([What the log says](signin-settings.md#what-the-log-says)). Give each a sentence where you show the log, or take the shared ones of `@cplieger/ui`. The history of the settings names a key beside its person, `owner@example.org (API key Setup)`.
 11. **`account.Right` has one field more,** `KeysOnly`. Name the fields where you write one without their names.
+12. **How long somebody stays signed in** (`signin.stay`) has `other_ms` in place of `other_minutes`, in milliseconds: 30 minutes are `1800000`. Your page shows minutes as before. Whoever had changed this time sets it again.
 
 Four smaller changes of the standard:
 

@@ -85,10 +85,10 @@ The other calls of a set, such as its history, are those of [`settingsapi`](http
 ```
 
 ```json
-{ "value": { "trusted_days": 7, "other_minutes": 30 } }
+{ "value": { "trusted_days": 7, "other_ms": 1800000 } }
 ```
 
-`address` is empty or an `https` origin as a browser writes it, with a name that has a dot. A number, `localhost` and a single word are no address. `aliases` are up to 32 other names. `trusted_days` counts for a device that somebody called trusted at the sign-in, and `other_minutes` for any other, both since the last use.
+`address` is empty or an `https` origin as a browser writes it, with a name that has a dot. A number, `localhost` and a single word are no address. `aliases` are up to 32 other names. `trusted_days` counts for a device that somebody called trusted at the sign-in, and `other_ms` for any other, in milliseconds and at least a minute, both since the last use.
 
 ## What a save of the address refuses
 
