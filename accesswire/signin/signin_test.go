@@ -124,7 +124,7 @@ func TestEveryChangeIsAnOwners(t *testing.T) {
 	if w.dump(t) != before {
 		t.Error("a refused call changed something")
 	}
-	w.tag(t, "/address") // the owner's page has read who is signed in
+	w.send(t, "owner", at(home), http.MethodGet, "/address", "", nil) // so its page knows who is signed in
 	for i := range changes {
 		for _, who := range []string{"owner", "key, sign-in"} {
 			if got := empty(who, &changes[i]); got.code == http.StatusUnauthorized || got.code == http.StatusForbidden {
