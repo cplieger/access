@@ -158,11 +158,11 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.secret("the temporary password", issued.Password)
 	scan.add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
 	set := ticket(other, "alice@home", issued.Password.Reveal())
-	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Password, false)
+	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Password)
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
-	if _, err := f.svc.SetCredentialPassword(ctx, other, set, masked.NewSecret(chosen), false); err != nil {
+	if _, err := f.svc.SetCredentialPassword(ctx, other, set, masked.NewSecret(chosen)); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
 	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice@home", chosen)))

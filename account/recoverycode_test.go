@@ -358,7 +358,7 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 		}
 		out, err := f.step1(t.Context(), localClient, "root@home", issued.Password.Reveal())
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, masked.NewSecret(chosenPassword), false)
+		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, masked.NewSecret(chosenPassword))
 		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if ids := lacking(t, f); !slices.Equal(ids, []int64{root.u.ID}) {
 			t.Errorf("BreakGlass before the enrolment = %v, want the owner", ids)

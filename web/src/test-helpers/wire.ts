@@ -63,7 +63,6 @@ import type {
   NewUserRequest,
   DeleteRequest,
   OwnerRequest,
-  TemporaryPasswordRequest,
   PasswordChangeRequest,
   PasswordRemoveRequest,
   PasswordRequest,
@@ -80,7 +79,6 @@ import type {
   SSORequest,
   SecondFactorProof,
   PasswordForgotRequest,
-  SetPasskeyBeginRequest,
   SetPasswordRequest,
   SetupPasswordRequest,
   StepUpCodeRequest,
@@ -131,7 +129,6 @@ const parseLostRequest: Validator<LostRequest> = object({
   totp: opt(bool),
   recovery_code: opt(bool),
   passkeys: opt(numberList),
-  keep_keys: opt(bool),
 });
 
 const parseAddressRequest: Validator<AddressRequest> = object({ username: req(str) });
@@ -148,7 +145,6 @@ const parsePasswordRequest: Validator<PasswordRequest> = object({
 const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
   current_password: opt(str),
   password: req(str),
-  keep_keys: opt(bool),
 });
 
 const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
@@ -198,12 +194,6 @@ const parsePasswordForgotRequest: Validator<PasswordForgotRequest> = object({
 const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
   ticket: req(str),
   password: req(str),
-  keep_keys: opt(bool),
-});
-
-const parseSetPasskeyBeginRequest: Validator<SetPasskeyBeginRequest> = object({
-  ticket: req(str),
-  keep_keys: opt(bool),
 });
 
 const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
@@ -298,9 +288,6 @@ const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = obj
   temporary_password: req(str),
 });
 
-const parseTemporaryPasswordRequest: Validator<TemporaryPasswordRequest> = object({
-  keep_keys: opt(bool),
-});
 const parseOwnerRequest: Validator<OwnerRequest> = object({
   owner: req(bool),
 });
@@ -338,7 +325,6 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   DeleteRequest: parseDeleteRequest,
   DeletedResponse: parseDeletedResponse,
   OwnerRequest: parseOwnerRequest,
-  TemporaryPasswordRequest: parseTemporaryPasswordRequest,
   PendingAttemptRequest: parsePendingAttemptRequest,
   PendingCreateRequest: parsePendingCreateRequest,
   PendingLinkByAdminRequest: parsePendingLinkByAdminRequest,
@@ -363,7 +349,6 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   BrowserView: parseBrowserView,
   SessionView: parseSessionView,
   PasswordForgotRequest: parsePasswordForgotRequest,
-  SetPasskeyBeginRequest: parseSetPasskeyBeginRequest,
   SetPasswordRequest: parseSetPasswordRequest,
   SetupPasswordRequest: parseSetupPasswordRequest,
   Signals: parseWebAuthnSignals,

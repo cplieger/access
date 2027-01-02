@@ -189,7 +189,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, userID int64, acto
 }
 
 // endInvitesIn is withdrawInvites, journalled: for an admin's or the host's end
-// of every session of userID, and the deletion of its keys at a new credential.
+// of every session of userID.
 func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	withdrawn, err := s.withdrawInvites(ctx, tx, userID, actor)
 	j.add(withdrawn...)
@@ -381,6 +381,11 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 	if polErr := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: tok.Rights}); polErr != nil {
 		return refuse(polErr)
 	}
+	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser) // first: an invite of somebody away is kept
+	if err != nil || giver == nil {
+		acc.spent = err == nil
+		return err
+	}
 	if tok.IssuedByKey != 0 {
 		var current bool
 		decision := Decision{Op: OpInvite, Rights: tok.Rights}
@@ -388,11 +393,6 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 			acc.spent = err == nil
 			return err
 		}
-	}
-	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser)
-	if err != nil || giver == nil {
-		acc.spent = err == nil
-		return err
 	}
 	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
 	if tok.Mailed {
@@ -433,17 +433,17 @@ func (s *Service) giverIn(ctx context.Context, tx Tx, userID int64) (*access.Use
 // Update that consumes it: keyAuthority under
 // access.RightUsers, then the issuing operation's d again with that actor. It
 // calls keyAuthority, not currentKeyActor,
-// because the issuer is not the change's actor. current is false on any
-// refusal; err is the store's.
+// because the issuer is not the change's actor. current is false for a key that gives
+// no more; err is the store's or that of the rules.
 func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision) (key *access.Key, current bool, err error) {
 	if issuer, found, readErr := tx.APIKeyByID(ctx, keyID); readErr != nil || found && issuer.Off() {
 		return nil, false, cmp.Or(readErr, refuse(access.ErrTokenInvalid)) // spends nothing: the key may be resumed
 	}
 	actor, key, err := s.keyAuthority(ctx, tx, d.Op, access.KeyRef{ID: keyID}, access.RightUsers)
-	if _, refused := errors.AsType[*refusal](err); refused {
+	if _, refused := errors.AsType[*PolicyError](err); refused {
 		return nil, false, nil
 	}
-	if err != nil {
+	if err != nil { // rules that cannot be read say nothing about the key
 		return nil, false, err
 	}
 	d.Actor = actor

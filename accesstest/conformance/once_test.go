@@ -120,7 +120,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authLoginSetPassword", "", jsonOf(t, accesshttp.SetPasswordRequest{Ticket: ticket.Reveal(), Password: newPassword}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, masked.NewSecret(newPassword), false)
+					_, err := w.svc.SetCredentialPassword(ctx, client(), ticket, masked.NewSecret(newPassword))
 					return err
 				},
 			}
@@ -129,7 +129,7 @@ func proofCases() []proofCase {
 		// policy holds no other account.
 		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
 			w.createUser(t, "alice@home", userRights, false)
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")), false)
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 			}

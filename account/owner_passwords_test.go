@@ -172,7 +172,7 @@ func TestOwnerPasswordsOnlyTemporaryPassword(t *testing.T) {
 	f, root, alice := ownerOnlyWorld(t, ownerOnly)
 	out, err := f.step1(t.Context(), localClient, "alice@home", issueTemp(t, f, account.OutOfBand("cli"), alice))
 	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPasskey).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); !errors.Is(err, account.ErrPasswordOwnerOnly) {
+	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); !errors.Is(err, account.ErrPasswordOwnerOnly) {
 		t.Errorf("SetCredentialPassword = %v, want ErrPasswordOwnerOnly", err)
 	}
 	dev := accesstest.NewPasskeyDevice(t)
@@ -184,7 +184,7 @@ func TestOwnerPasswordsOnlyTemporaryPassword(t *testing.T) {
 	}
 	out, err = f.step1(t.Context(), localClient, "root@home", issueTemp(t, f, account.OutOfBand("cli"), root))
 	ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword), false); err != nil {
+	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(chosenPassword)); err != nil {
 		t.Errorf("root's new password = %v", err)
 	}
 }

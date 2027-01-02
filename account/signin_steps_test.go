@@ -239,7 +239,7 @@ func ceremonyRoutes() []ceremonyRoute {
 				ticket: ticket,
 				c:      localClient,
 				begin: func(ctx context.Context, c account.Client, ticket masked.Secret) (account.PendingCeremony, error) {
-					return f.svc.SetCredentialPasskeyBegin(ctx, c, ticket, false)
+					return f.svc.SetCredentialPasskeyBegin(ctx, c, ticket)
 				},
 				finish: func(ctx context.Context, id string, body io.Reader) (bool, error) {
 					out, err := f.svc.SetCredentialPasskeyFinish(ctx, localClient, id, body)
