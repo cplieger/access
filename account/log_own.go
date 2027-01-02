@@ -114,7 +114,7 @@ func activityOf(e *LogEntry, userID int64) Activity {
 }
 
 func (s *Service) failedTriesIn(ctx context.Context, tx Tx, u *access.User) ([]FailedTries, error) {
-	name := failureName(s.failureMAC(), u.ID, u.Username)
+	name := s.failureName(u.ID, u.Username)
 	tries := []FailedTries{}
 	for _, m := range countedMethods {
 		rec, err := failureIn(ctx, tx, FailureRef{Name: name, Method: m})
