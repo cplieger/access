@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/cplieger/access"
@@ -8,8 +9,8 @@ import (
 
 // FindUser is the user a command on the server names, for an out-of-band actor
 // only: any other is refused before any store call. It reads username as a
-// sign-in does. The empty username is the one enabled owner, and
-// ErrNotSingleUser where there are several. Nobody is ErrNotFound.
+// sign-in does. The empty username is the one enabled owner, ErrNotSingleUser where
+// there are several, and ErrNotSetUp before the first setup. Nobody is ErrNotFound.
 func (s *Service) FindUser(ctx context.Context, a Actor, username string) (*access.User, error) {
 	if !a.isOutOfBand() {
 		return nil, refuse(&PolicyError{Reason: ReasonOutOfBandOnly})
@@ -29,7 +30,12 @@ func (s *Service) FindUser(ctx context.Context, a Actor, username string) (*acce
 }
 
 func (s *Service) onlyOwner(ctx context.Context) (*access.User, error) {
-	users, err := read(ctx, s, func(tx Tx) ([]access.User, error) { return tx.ListUsers(ctx) })
+	users, err := read(ctx, s, func(tx Tx) ([]access.User, error) {
+		if open, err := s.toSetUp(ctx, tx); err != nil || open {
+			return nil, cmp.Or(err, refuse(ErrNotSetUp))
+		}
+		return tx.ListUsers(ctx)
+	})
 	if err != nil {
 		return nil, err
 	}

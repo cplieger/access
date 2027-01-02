@@ -315,6 +315,15 @@ func TestATemporaryPasswordLeavesTheKeys(t *testing.T) {
 	}
 }
 
+// TestAKeyBeforeTheSetup: who asks for an API key of an app that nobody has set up is
+// told what comes first.
+func TestAKeyBeforeTheSetup(t *testing.T) {
+	t.Parallel()
+	if code, out, say := newHost(t).run(t, "create-key", "--label", "x", "--right", access.RightView); code != 1 || out != "" || !strings.Contains(say, "(no_owner)") || !strings.Contains(say, "app admin setup-token") {
+		t.Errorf("create-key = %d, %q, %q; want no_owner and the command for the setup code", code, out, say)
+	}
+}
+
 // TestSomebodySwitchedOff gets a password that says when it works.
 func TestSomebodySwitchedOff(t *testing.T) {
 	t.Parallel()
