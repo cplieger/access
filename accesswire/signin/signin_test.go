@@ -127,7 +127,7 @@ func TestEveryChangeIsAnOwners(t *testing.T) {
 	w.send(t, "owner", at(home), http.MethodGet, "/address", "", nil) // so its page knows who is signed in
 	for i := range changes {
 		for _, who := range []string{"owner", "key, sign-in"} {
-			if got := empty(who, &changes[i]); got.code == http.StatusUnauthorized || got.code == http.StatusForbidden {
+			if got := empty(who, &changes[i]); !slices.Contains([]string{"if_match_required", "settings_file_foreign", "to=required value=required"}, got.says()) {
 				t.Errorf("%q on %s = %d %s, want it let in and refused for its empty body alone", who, changes[i].Name, got.code, got.says())
 			}
 		}
