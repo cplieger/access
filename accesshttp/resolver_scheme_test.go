@@ -11,7 +11,7 @@ import (
 
 // RFC 9110 sec. 4.2.2: a request the client sent over "http" crossed the
 // network in clear. Through a trusted proxy that reaches the app over TLS
-// and says X-Forwarded-Proto: http, accesswire.ClientAddr reads it plain,
+// and says X-Forwarded-Proto: http, httpserver's Ports.Visitor reads it plain,
 // so a sign-in is refused before its body is read and the temporary
 // password it carried is neither verified nor spent.
 func TestProxySchemeRefusesPlainSignIn(t *testing.T) {

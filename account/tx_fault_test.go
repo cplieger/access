@@ -29,6 +29,8 @@ type storeState struct {
 	tokens   []access.OneTimeToken
 	failures []account.FailureCount
 	log      []account.LogEntry
+	temps    []access.TemporaryPassword
+	checks   []account.ProviderCheck
 	hashes   []string
 }
 
@@ -71,6 +73,16 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 			st.browsers = append(st.browsers, b)
 		}
 		st.passkeys = append(st.passkeys, passkeysOf(t, w.mem, u.ID)...)
+		if rec, found := tempRecord(t, w.mem, u.ID); found {
+			st.hashes = append(st.hashes, revealed(rec.Hash))
+			rec.Hash = access.Hash{}
+			st.temps = append(st.temps, rec)
+		}
+		if rec, found, err := w.mem.ProviderCheckByUserID(ctx, u.ID); err != nil {
+			t.Fatalf("ProviderCheckByUserID: %v", err)
+		} else if found {
+			st.checks = append(st.checks, rec)
+		}
 		if rec, found := totpRecord(t, w.mem, u.ID); found {
 			st.totps = append(st.totps, rec)
 		}
@@ -89,7 +101,7 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 		k.KeyHash = access.Hash{}
 		st.keys = append(st.keys, k)
 	}
-	toks, err := w.mem.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite}, time.Time{})
+	toks, err := w.mem.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, access.PurposePasswordLink}, time.Time{})
 	if err != nil {
 		t.Fatalf("LiveOneTimeTokens: %v", err)
 	}
@@ -140,6 +152,8 @@ func stateDiff(a, b storeState) []string {
 	add("tokens", a.tokens, b.tokens)
 	add("failures", a.failures, b.failures)
 	add("log", a.log, b.log)
+	add("temporary passwords", a.temps, b.temps)
+	add("provider checks", a.checks, b.checks)
 	add("hashes", a.hashes, b.hashes)
 	return out
 }
@@ -210,14 +224,57 @@ func txScenarios() []txScenario {
 			}
 			return acceptCall(w, inv), acceptedCheck(w, inv)
 		}},
-		{name: "set_password_revoking_keys", counted: "alice@home", prep: setPasswordRevoking(goodPassword)},
-		{name: "first_password_revoking_keys", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		{name: "set_password", counted: "alice@home", prep: setPasswordCheck(goodPassword)},
+		{name: "first_password", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			u := storedUser(t, w.mem, w.alice.ID)
 			u.PasswordHash = access.Hash{}
 			if err := w.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			return setPasswordRevoking("")(t, w)
+			return setPasswordCheck("")(t, w)
+		}},
+		{name: "temporary_password_on_the_server", prep: wayBack(func(ctx context.Context, w *opWorld, _ access.Principal) error {
+			_, err := w.svc.SetTemporaryPassword(ctx, account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
+			return err
+		})},
+		{name: "temporary_password_by_an_admin", prep: wayBack(func(ctx context.Context, w *opWorld, admin access.Principal) error {
+			_, err := w.svc.GiveTemporaryPassword(ctx, admin, w.alice.ID)
+			return err
+		})},
+		{name: "lost_phone", prep: wayBack(func(ctx context.Context, w *opWorld, admin access.Principal) error {
+			_, err := w.svc.RemoveFactors(ctx, admin, w.alice.ID, account.Lost{TOTP: true})
+			return err
+		})},
+		{name: "relink", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+			call, done := wayBack(func(ctx context.Context, w *opWorld, _ access.Principal) error {
+				_, err := w.svc.AdminRelinkOIDC(ctx, account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{})
+				return err
+			})(t, w)
+			return call, func(t *testing.T) {
+				done(t)
+				if _, found, err := w.mem.ProviderCheckByUserID(t.Context(), w.alice.ID); err != nil || found || !storedUser(t, w.mem, w.alice.ID).OIDC.IsZero() {
+					t.Errorf("her link or its check is still there (%t, %v)", found, err)
+				}
+			}
+		}},
+		{name: "link_by_mail_used", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+			if _, err := w.mem.DeleteUserPasskeys(t.Context(), w.alice.ID); err != nil { // the link would ask for hers first
+				t.Fatalf("DeleteUserPasskeys: %v", err)
+			}
+			secret := w.passwordLink(t)
+			putSession(t, w.mem, liveSession(t, w.alice))
+			knownCookie(t, w.mem, w.alice)
+			w.storedKey(t, w.alice, "read")
+			out, err := w.svc.OpenLink(t.Context(), localClient, secret)
+			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			return func(ctx context.Context) error {
+					_, err := w.svc.SetCredentialPassword(ctx, localClient, ticket, masked.NewSecret(newPassword))
+					return err
+				}, func(t *testing.T) {
+					if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 0 {
+						t.Error("want the new password, the key and no session")
+					}
+				}
 		}},
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
@@ -339,17 +396,40 @@ func txScenarios() []txScenario {
 	}
 }
 
-// setPasswordRevoking is SetPassword from a recent session of alice, who
+// wayBack is call for alice, who has an authenticator app, a link to the login service,
+// a session and a key: she gets a temporary password, and only the key stays as it is.
+func wayBack(call func(ctx context.Context, w *opWorld, admin access.Principal) error) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+	return func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		storeTOTP(t, w.mem, w.alice)
+		linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+		if err := w.mem.SetProviderCheck(t.Context(), account.ProviderCheck{UserID: w.alice.ID, SignedInAt: time.Now(), GoodAt: time.Now()}); err != nil {
+			t.Fatalf("SetProviderCheck: %v", err)
+		}
+		putSession(t, w.mem, liveSession(t, w.alice))
+		w.storedKey(t, w.alice, "read")
+		admin := w.recent(t, w.root)
+		return func(ctx context.Context) error { return call(ctx, w, admin) }, func(t *testing.T) {
+			if _, found := tempRecord(t, w.mem, w.alice.ID); !found || !storedUser(t, w.mem, w.alice.ID).PasswordHash.IsZero() {
+				t.Error("want a temporary password in place of hers")
+			}
+			if len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 0 {
+				t.Error("want the key and no session")
+			}
+		}
+	}
+}
+
+// setPasswordCheck is SetPassword from a recent session of alice, who
 // holds another session and a key, proving current.
-func setPasswordRevoking(current string) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+func setPasswordCheck(current string) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 	return func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 		p := w.recent(t, w.alice)
 		putSession(t, w.mem, liveSession(t, w.alice))
 		w.storedKey(t, w.alice, "read")
 		return func(ctx context.Context) error { _, err := w.setPassword(ctx, p, current, newPassword); return err },
 			func(t *testing.T) {
-				if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 0 || len(sessionsOf(t, w.mem, w.alice.ID)) != 1 {
-					t.Error("want the new password, no key and only the rotated session")
+				if !w.verifies(t, w.alice, newPassword) || len(keysOf(t, w.mem, w.alice.ID)) != 1 || len(sessionsOf(t, w.mem, w.alice.ID)) != 1 {
+					t.Error("want the new password, the key and only the rotated session")
 				}
 			}
 	}

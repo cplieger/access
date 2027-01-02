@@ -97,7 +97,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		t.Parallel()
 		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
 		storeMode(t, f.mem, account.SSOAlongside)
-		issued, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, false)
+		issued, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID)
 		if err != nil {
 			t.Fatalf("GiveTemporaryPassword = %v", err)
 		}
@@ -688,18 +688,16 @@ func TestAdminRelinkOIDC(t *testing.T) {
 			})
 		}
 	})
-	// With keep_keys the target's keys stay, with revoke_passkeys its
-	// passkeys go, and with neither the keys go and the passkeys stay.
+	// The target's API keys stay, and the passkeys go only with ResetSecondFactor.
 	t.Run("options", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			name           string
-			in             account.TemporaryPasswordOptions
-			keys, passkeys bool
+			name     string
+			in       account.TemporaryPasswordOptions
+			passkeys int
 		}{
-			{name: "neither", keys: false, passkeys: true},
-			{name: "keep_keys", in: account.TemporaryPasswordOptions{KeepKeys: true}, keys: true, passkeys: true},
-			{name: "revoke_passkeys", in: account.TemporaryPasswordOptions{ResetSecondFactor: true}, keys: false, passkeys: false},
+			{name: "link_alone", passkeys: 1},
+			{name: "reset_second_factor", in: account.TemporaryPasswordOptions{ResetSecondFactor: true}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -717,8 +715,8 @@ func TestAdminRelinkOIDC(t *testing.T) {
 				if err != nil {
 					t.Fatalf("PasskeysByUserID: %v", err)
 				}
-				if (len(keys) > 0) != tc.keys || (len(passkeys) > 0) != tc.passkeys {
-					t.Errorf("keys %d, passkeys %d; want keys %t, passkeys %t", len(keys), len(passkeys), tc.keys, tc.passkeys)
+				if len(keys) != 1 || len(passkeys) != tc.passkeys {
+					t.Errorf("keys %d, passkeys %d; want 1 and %d", len(keys), len(passkeys), tc.passkeys)
 				}
 			})
 		}

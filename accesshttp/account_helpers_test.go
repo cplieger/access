@@ -225,15 +225,15 @@ func (s stubAccount) OpenLink(ctx context.Context, c account.Client, secret mask
 	})
 }
 
-func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client, ticket, password masked.Secret, keepKeys bool) (account.LoginResult, error) {
+func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client, ticket, password masked.Secret) (account.LoginResult, error) {
 	return stubbed(s, "SetCredentialPassword", func() (account.LoginResult, error) {
-		return s.accountAPI.SetCredentialPassword(ctx, c, ticket, password, keepKeys)
+		return s.accountAPI.SetCredentialPassword(ctx, c, ticket, password)
 	})
 }
 
-func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket masked.Secret, keepKeys bool) (account.PendingCeremony, error) {
+func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket masked.Secret) (account.PendingCeremony, error) {
 	return stubbed(s, "SetCredentialPasskeyBegin", func() (account.PendingCeremony, error) {
-		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket, keepKeys)
+		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket)
 	})
 }
 
@@ -422,9 +422,9 @@ func (s stubAccount) DeleteUsers(ctx context.Context, p access.Principal, d acco
 	return stubbed(s, "DeleteUsers", func() (account.Deleted, error) { return s.accountAPI.DeleteUsers(ctx, p, d) })
 }
 
-func (s stubAccount) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error) {
+func (s stubAccount) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64) (account.IssuedTemporaryPassword, error) {
 	return stubbed(s, "GiveTemporaryPassword", func() (account.IssuedTemporaryPassword, error) {
-		return s.accountAPI.GiveTemporaryPassword(ctx, p, userID, keepKeys)
+		return s.accountAPI.GiveTemporaryPassword(ctx, p, userID)
 	})
 }
 

@@ -123,8 +123,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 1 {
 			t.Errorf("passkeys = %d, want the one kept without ResetSecondFactor", len(pks))
 		}
-		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 0 {
-			t.Errorf("keys = %d, want none without KeepKeys", len(keys))
+		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 1 {
+			t.Errorf("keys = %d, want the one kept", len(keys))
 		}
 		if n := len(sessionsOf(t, f.mem, l.user.ID)); n != 0 {
 			t.Errorf("sessions = %d, want none", n)
@@ -133,12 +133,12 @@ func TestSetTemporaryPassword(t *testing.T) {
 			t.Error("the password lock survived the issue")
 		}
 		evs := f.events.all()
-		want := []account.EventKind{account.EventTemporaryPasswordSet, account.EventKeyRevoked, account.EventUserSessionsRevoked}
+		want := []account.EventKind{account.EventTemporaryPasswordSet, account.EventUserSessionsRevoked}
 		if !slices.Equal(kinds(evs), want) {
 			t.Fatalf("events = %v, want %v", kinds(evs), want)
 		}
-		if evs[1].KeyID != l.key.ID || !slices.Equal(evs[2].SessionIDs, []string{l.session.ID}) {
-			t.Errorf("key_revoked names %d, sessions %v; want %d, [%s]", evs[1].KeyID, evs[2].SessionIDs, l.key.ID, l.session.ID)
+		if !slices.Equal(evs[1].SessionIDs, []string{l.session.ID}) {
+			t.Errorf("the sessions ended = %v, want [%s]", evs[1].SessionIDs, l.session.ID)
 		}
 		for i := range evs {
 			if evs[i].UserID != l.user.ID || evs[i].Actor != (account.EventActor{OutOfBand: "cli"}) {
@@ -147,20 +147,20 @@ func TestSetTemporaryPassword(t *testing.T) {
 		}
 	})
 	// ResetSecondFactor deletes them, journalling passkey_removed for
-	// each; KeepKeys keeps the keys.
+	// each, and the API key stays.
 	t.Run("options", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root@home")
 		l := loadUser(t, f, "alice@home")
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true, KeepKeys: true}); err != nil {
+		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
 		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 0 {
 			t.Errorf("passkeys = %d, want none under ResetSecondFactor", len(pks))
 		}
 		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 1 {
-			t.Errorf("keys = %d, want the one KeepKeys keeps", len(keys))
+			t.Errorf("keys = %d, want the one kept", len(keys))
 		}
 		removed := eventsOf(f.events, account.EventPasskeyRemoved)
 		if len(removed) != 1 || removed[0].PasskeyID != l.passkey.ID || len(eventsOf(f.events, account.EventKeyRevoked)) != 0 {
@@ -274,9 +274,8 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		if _, held, _ := f.mem.RecoveryCodeByUserID(t.Context(), l.user.ID); !held {
 			t.Error("the dormant recovery code went")
 		}
-		// The explicit options still apply.
-		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 0 {
-			t.Errorf("keys = %d, want none without KeepKeys", len(keys))
+		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 1 {
+			t.Errorf("keys = %d, want the one kept", len(keys))
 		}
 		if n := len(sessionsOf(t, f.mem, l.user.ID)); n != 0 {
 			t.Errorf("sessions = %d, want none", n)
@@ -437,7 +436,7 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	alice := mustUser(t, f.mem, "alice@home", userRights)
 	bob := mustUser(t, f.mem, "bob@home", userRights)
 	storeTOTP(t, f.mem, alice)
-	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{KeepKeys: true, ResetSecondFactor: true})
+	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}

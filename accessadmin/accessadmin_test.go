@@ -161,7 +161,7 @@ func TestSomebodyCannotSignIn(t *testing.T) {
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
 		t.Fatalf("the sign-in with it = %+v, %v; want a password of her own asked", out.Pending, err)
 	}
-	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, masked.NewSecret(password), false); err != nil {
+	if _, err := h.accounts.SetCredentialPassword(t.Context(), client, out.Pending.Ticket, masked.NewSecret(password)); err != nil {
 		t.Fatalf("her own password = %v", err)
 	}
 	if out, err = h.accounts.PasswordLogin(t.Context(), client, account.Credentials{Username: "alice@home", Password: masked.NewSecret(password)}); err != nil || out.SignedIn.User == nil {
@@ -291,40 +291,27 @@ func TestALostSecondFactor(t *testing.T) {
 	if err := h.store.UpdateUser(t.Context(), bob); err != nil {
 		t.Fatal(err)
 	}
-	h.secret(t, "relink-oidc", "bob@home", "--keep-keys")
+	h.secret(t, "relink-oidc", "bob@home")
 	if u, _, err := h.store.UserByID(t.Context(), bob.ID); err != nil || !u.OIDC.IsZero() {
 		t.Errorf("the link = %+v, %v; want it gone", u.OIDC, err)
 	}
 }
 
-// Whoever only forgot their password is told that their programs stop with it.
-func TestATemporaryPasswordSaysWhichKeysEnd(t *testing.T) {
+// TestATemporaryPasswordLeavesTheKeys: whoever only forgot their password keeps their
+// programs running.
+func TestATemporaryPasswordLeavesTheKeys(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		keys  int
-		flags []string
-		says  string // empty: nothing about keys
-	}{
-		"none":    {},
-		"one":     {keys: 1, says: "Their API key has ended"},
-		"several": {keys: 3, says: "Their 3 API keys have ended"},
-		"kept":    {keys: 3, flags: []string{"--keep-keys"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newHost(t)
-			h.user(t, "alice@home", true)
-			bob := h.user(t, "bob@home", false, access.RightView)
-			for i := range tc.keys {
-				if err := h.store.CreateAPIKey(t.Context(), &access.Key{UserID: bob.ID, Label: fmt.Sprint(i), KeyHash: access.NewHash(fmt.Sprint("key", i)), Rights: []string{access.RightView}, CreatedAt: time.Now()}); err != nil {
-					t.Fatalf("CreateAPIKey: %v", err)
-				}
-			}
-			code, out, say := h.run(t, append([]string{"temporary-password", "bob@home"}, tc.flags...)...)
-			if code != 0 || out == "" || !strings.Contains(say, tc.says) || strings.Contains(say, "API key") != (tc.says != "") {
-				t.Errorf("temporary-password = %d, %q; want %q about the keys", code, say, tc.says)
-			}
-		})
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	bob := h.user(t, "bob@home", false, access.RightView)
+	if err := h.store.CreateAPIKey(t.Context(), &access.Key{UserID: bob.ID, Label: "backup", KeyHash: access.NewHash("sentinel"), Rights: []string{access.RightView}, CreatedAt: time.Now()}); err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if code, out, say := h.run(t, "temporary-password", "bob@home"); code != 0 || out == "" {
+		t.Errorf("temporary-password = %d, %q, %q; want a password", code, out, say)
+	}
+	if keys, err := h.store.ListAPIKeysByUserID(t.Context(), bob.ID); err != nil || len(keys) != 1 {
+		t.Errorf("bob has %d API keys (%v), want the one of before", len(keys), err)
 	}
 }
 
@@ -477,7 +464,7 @@ func TestANewKey(t *testing.T) {
 	})
 	h.open = false
 	if code, out, say := h.run(t, "new-key"); code != 0 || out != "" || !strings.Contains(say, "may no longer open: 7 at most.") ||
-		!strings.Contains(say, "For somebody who has neither, an owner too, use app admin temporary-password --reset-second-factor --keep-keys <user>.") {
+		!strings.Contains(say, "For somebody who has neither, an owner too, use app admin temporary-password --reset-second-factor <user>.") {
 		t.Errorf("new-key = %d, %q, %q", code, out, say)
 	}
 	if code, _, say := h.run(t, "new-key"); code != 1 || !strings.Contains(say, "(key_there)") {
@@ -564,7 +551,7 @@ func TestCommandLine(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
 		"none": nil, "an_unknown_one": {"make-tea"}, "no_user": {"temporary-password"}, "two_users": {"temporary-password", "a", "b"},
-		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
+		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--reset-second-factor"}, "a_flag_of_before": {"temporary-password", "a", "--keep-keys"},
 		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
 		"no_address": {"set-address"}, "two_addresses": {"set-address", "https://a.example", "https://b.example"},
 		"an_empty_argument": {"reset-reach", ""}, "a_mark_as_proxy": {"set-address", "https://a.example", "--proxy", "--"},
