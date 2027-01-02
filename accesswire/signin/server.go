@@ -2,15 +2,12 @@ package signin
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/settings"
 )
 
 // FirstOwner is account.Config.FirstOwner: the first setup saves the name it was
@@ -31,23 +28,13 @@ func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.First
 	if !ok {
 		return errStore
 	}
-	_, err := f.s.changeAddress(ctx, t, first.Owner.Username, func(v *Address) {
+	_, err := f.s.address.Repair(ctx, t, first.Owner.Username, func(v *Address) error {
 		if v.usable().Address == "" { // one that is there outlives the accounts
 			v.move(Origin(at.String()))
 		}
-	})
+		return nil
+	}, "address")
 	return err
-}
-
-// changeAddress is Change of the address, and begins anew with one that nobody can read any
-// of. Change refuses that, and then neither the server nor the first setup could repair it.
-func (s *Set) changeAddress(ctx context.Context, tx *sqlitestore.Tx, who string, do func(*Address)) (settings.Stored[Address], error) {
-	st, err := s.address.Change(ctx, tx, who, func(v *Address) error { do(v); return nil }, "address")
-	if !errors.Is(err, settings.ErrInvalid) {
-		return st, err
-	}
-	do(&st.Value)
-	return s.address.Set(ctx, tx, who, settings.Input[Address]{Tag: st.Tag, Value: st.Value})
 }
 
 // move makes to the address and keeps the old one as a further name. What is no
@@ -73,7 +60,7 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	if to != "" && !Origin(to).isAddress() { // Change says nothing of one that is stored already
+	if to != "" && !Origin(to).isAddress() { // Repair says nothing of one that is stored already
 		return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
 	}
 	var takes account.RulesImpact
@@ -85,16 +72,26 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 		return account.RulesImpact{}, err
 	}
 	if err := s.landed(ctx); err != nil {
-		return takes, fmt.Errorf("signin: the address is saved, and the app does not go by it yet: %w", err)
+		return takes, savedError{err}
 	}
 	return takes, nil
 }
+
+// savedError says to accessadmin that the address is saved, and why the app does not go by
+// it yet.
+type savedError struct{ err error }
+
+func (e savedError) Error() string {
+	return "signin: the address is saved, and the app does not go by it yet: " + e.err.Error()
+}
+func (e savedError) Unwrap() error { return e.err }
+func (savedError) Saved() bool     { return true }
 
 func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.Service, to Origin) (account.RulesImpact, error) {
 	if err := s.catchUp(ctx, tx); err != nil {
 		return account.RulesImpact{}, err
 	}
-	st, err := s.changeAddress(ctx, tx, "server", func(v *Address) { v.move(to) })
+	st, err := s.address.Repair(ctx, tx, "server", func(v *Address) error { v.move(to); return nil }, "address")
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
