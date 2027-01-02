@@ -328,7 +328,7 @@ _With `backups`, for an admin within a recent full sign-in, or their API key:_
 
 _With the right the app names for it, for a person within a recent sign-in, or an API key:_
 
-- connecting another service or changing its address (`connections`, rule 4.6), creating an API key (`api_keys`, rule 3.4), and erasing the history of the app's jobs (a right of the app's own). Nobody erases the security log or another record of who did what.
+- creating an API key (`api_keys`, rule 3.4), and erasing the history of the app's jobs (a right of the app's own). Nobody erases the security log or another record of who did what.
 
 _For people alone, whatever a key has:_
 
@@ -394,7 +394,7 @@ API: `NewTrustedProxies` in `cplieger/go/httpserver` refuses an entry that names
 - **A test** tells a key without `sign_in` whether the connection works and what kind of failure it met, never what the other side answered, or the app would read the home network to it.
 - **Who it was.** The app MUST write each change into the security log, a key's with its name, and the address as scheme, host and port alone (rule 7.3). The page of a connection names who changed it last, a key beside its person.
 
-A person with the right `connections` MUST confirm with a recent sign-in when they connect something new or change an address, since a stolen session has every right of its person and nobody handed it out.
+**A person** with the right `connections` MAY do the same within the same bounds, without a recent sign-in. What asks a key for `sign_in` is an owner's within a recent full sign-in (rule 4.2). Where the other side decides what runs in the app, the person MUST confirm with a recent sign-in.
 
 **4.7. The security log, the records of refused sign-ins, and every client address, user agent or label of somebody else MUST be readable only by an admin. Everybody else MUST see the entries about their own account and nothing more.** In an app for one person the admin is its owner, and an API key they gave `api_keys`.
 
