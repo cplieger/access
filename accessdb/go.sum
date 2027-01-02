@@ -6,8 +6,8 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.32 h1:UZzS75mxOOwcBPduwjDfqD5lTyx31b
 github.com/cplieger/go/health/v2 v2.1.0-dev.32/go.mod h1:/LG7DLU7CD8/IA5hHjQmuAHqusU8DDFq/a7YUaz1HDY=
 github.com/cplieger/go/measure/v3 v3.0.0-dev.9 h1:rPUm6YXfTVRlvGbZFMOJZoWYL7cgbz7BIe73txPxO6M=
 github.com/cplieger/go/measure/v3 v3.0.0-dev.9/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.77 h1:q6ZnA4miiLyxQzlcZrqPZA2cBgM1LG7jKpy9lRyb4Pw=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.77/go.mod h1:BBNWdA36lJNvc1Y3ve60zn0DI9ESC+M958WaxmO/wGk=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.79 h1:ixBL5kBNCCyfNHYYDG5X8Uy/2b0S4piV3YVZXL1eArI=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.79/go.mod h1:BBNWdA36lJNvc1Y3ve60zn0DI9ESC+M958WaxmO/wGk=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
