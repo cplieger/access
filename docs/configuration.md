@@ -85,11 +85,11 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
-An app on [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) takes [`accesswire.ClientAddr`](accesswire.md), which reads all of this from the request and the proxies your app trusts:
+An app that opens its ports with `OpenPorts` of [`httpserver`](https://github.com/cplieger/go/tree/main/httpserver) asks `ports.Visitor(r)`, which says all of this as the port judged the request when it arrived:
 
 ```go
 access.Config{
-	ClientAddr: func(r *http.Request) access.ClientAddr { return accesswire.ClientAddr(r, trusted()...) }, // the proxies of now
+	ClientAddr: func(r *http.Request) access.ClientAddr { return access.ClientAddr(ports.Visitor(r)) },
 }
 ```
 
