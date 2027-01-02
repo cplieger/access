@@ -347,8 +347,10 @@ func (s *Service) recentAuth(r opRules, p access.Principal) error {
 
 // RequireRecentFullAuth is access.RequireRecentFullAuth with the current
 // Rules().RecentAuth and Config.Now, for an app's own change to how anyone
-// signs in, who the app believes a client is, or where a secret goes. An
-// invalid Rules() value is ErrRulesInvalid.
+// signs in, who the app believes a client is, or where a secret goes. It asks how
+// fresh the sign-in is and not who may: such a change is an owner's, so the row takes
+// access.RightSignIn and the write asks [Service.RequireRightIn]. An invalid Rules()
+// value is ErrRulesInvalid.
 func (s *Service) RequireRecentFullAuth(p access.Principal) error {
 	r, err := s.begin()
 	if err != nil {
