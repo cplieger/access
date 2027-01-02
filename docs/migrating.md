@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## Where a request comes from, read by one function
 
-An app on `httpserver` that maps the answer of `ResolveClient` to an `access.ClientAddr` by itself takes `accesswire.ClientAddr(r, trusted...)` in its place ([Where a request comes from](accesswire.md#where-a-request-comes-from)). It is the function that stood in the guide. Nothing breaks if you keep yours.
+An app that opens its ports with `OpenPorts` of `httpserver` v3.0.0-dev.104, and maps the answer of `ResolveClient` to an `access.ClientAddr` by itself, takes `access.ClientAddr(ports.Visitor(r))` in its place ([Authenticator configuration](configuration.md#authenticator-configuration)). It does what the function in the guide did. Nothing breaks if you keep yours.
 
 ## Failed sign-ins are counted without a key of your app
 
